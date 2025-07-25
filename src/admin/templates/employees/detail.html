@@ -1,0 +1,423 @@
+{% extends "base.html" %}
+
+{% block title %}{{ employee.full_name }} - Employee Details{% endblock %}
+{% block page_title %}Employee Details{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2>{{ employee.full_name }}</h2>
+        <p class="text-muted">{{ employee.job_title or 'Employee' }} - {{ employee.employee_id }}</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="/admin/employees" class="btn btn-secondary">
+            <i class="fas fa-arrow-left"></i>
+            Back to Employees
+        </a>
+        <button class="btn btn-primary" onclick="editEmployee('{{ employee.id }}')">
+            <i class="fas fa-edit"></i>
+            Edit Employee
+        </button>
+    </div>
+</div>
+
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
+    
+    <!-- Personal Information -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">👤 Personal Information</h3>
+        </div>
+        <div style="padding: 1.5rem;">
+            <div class="info-grid">
+                <div class="info-item">
+                    <label>Full Name:</label>
+                    <span class="value">{{ employee.full_name }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Display Name:</label>
+                    <span class="value">{{ employee.display_name }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Employee ID:</label>
+                    <span class="value"><code>{{ employee.employee_id }}</code></span>
+                </div>
+                <div class="info-item">
+                    <label>Email:</label>
+                    <span class="value">{{ employee.email }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Phone:</label>
+                    <span class="value">{{ employee.phone or 'Not provided' }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Mobile:</label>
+                    <span class="value">{{ employee.mobile or 'Not provided' }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Gender:</label>
+                    <span class="value">{{ employee.gender or 'Not specified' }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Date of Birth:</label>
+                    <span class="value">{{ employee.date_of_birth.strftime('%Y-%m-%d') if employee.date_of_birth else 'Not provided' }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Nationality:</label>
+                    <span class="value">{{ employee.nationality or 'Not specified' }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Marital Status:</label>
+                    <span class="value">{{ employee.marital_status or 'Not specified' }}</span>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Employment Information -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">💼 Employment Information</h3>
+        </div>
+        <div style="padding: 1.5rem;">
+            <div class="info-grid">
+                <div class="info-item">
+                    <label>Job Title:</label>
+                    <span class="value">{{ employee.job_title or 'Not specified' }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Department:</label>
+                    <span class="value">
+                        {% if department %}
+                            {{ department.name }} ({{ department.code }})
+                        {% else %}
+                            <span class="text-muted">Not assigned</span>
+                        {% endif %}
+                    </span>
+                </div>
+                <div class="info-item">
+                    <label>Employment Type:</label>
+                    <span class="badge badge-info">{{ employee.employment_type }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Status:</label>
+                    <span class="badge {% if employee.status == 'ACTIVE' %}badge-success{% else %}badge-warning{% endif %}">
+                        {{ employee.status }}
+                    </span>
+                </div>
+                <div class="info-item">
+                    <label>Date Joined:</label>
+                    <span class="value">{{ employee.date_joined.strftime('%Y-%m-%d') }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Years of Service:</label>
+                    <span class="value">{{ employee.years_of_service }} years</span>
+                </div>
+                <div class="info-item">
+                    <label>New Hire:</label>
+                    <span class="badge {% if employee.is_new_hire %}badge-warning{% else %}badge-success{% endif %}">
+                        {% if employee.is_new_hire %}Yes - Probation{% else %}No{% endif %}
+                    </span>
+                </div>
+                <div class="info-item">
+                    <label>Permission Level:</label>
+                    <span class="badge badge-primary">{{ employee.permission_level }}</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- System Access & Roles -->
+<div class="card" style="margin-top: 1.5rem;">
+    <div class="card-header">
+        <h3 class="card-title">🔑 System Access & Roles ({{ roles|length }})</h3>
+    </div>
+    
+    <div class="table-container">
+        <table class="table" id="roles-table">
+            <thead>
+                <tr>
+                    <th>Role</th>
+                    <th>Type</th>
+                    <th>Assigned Date</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if roles %}
+                    {% for role in roles %}
+                    <tr>
+                        <td>
+                            <div>
+                                <strong>{{ role.display_name }}</strong>
+                                <br>
+                                <small class="text-muted">{{ role.name }}</small>
+                            </div>
+                        </td>
+                        <td>
+                            <span class="badge badge-info">{{ role.role_type }}</span>
+                        </td>
+                        <td>
+                            {{ role.assigned_at.strftime('%Y-%m-%d') if role.assigned_at else 'Unknown' }}
+                        </td>
+                        <td>
+                            <span class="badge {% if role.is_active %}badge-success{% else %}badge-error{% endif %}">
+                                {% if role.is_active %}Active{% else %}Inactive{% endif %}
+                            </span>
+                        </td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary" 
+                                    onclick="viewRole('{{ role.id }}')"
+                                    title="View Role Details">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="5" class="text-center text-muted">
+                            <div style="padding: 2rem;">
+                                <i class="fas fa-user-shield fa-3x mb-3"></i>
+                                <h4>No Roles Assigned</h4>
+                                <p>This employee has no roles assigned yet.</p>
+                                <button class="btn btn-primary" onclick="assignRoles('{{ employee.id }}')">
+                                    <i class="fas fa-plus"></i>
+                                    Assign Roles
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Work Assignment & Location -->
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-top: 1.5rem;">
+    
+    <!-- Location & Assignment -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">🏢 Work Assignment</h3>
+        </div>
+        <div style="padding: 1.5rem;">
+            <div class="info-grid">
+                <div class="info-item">
+                    <label>Base Location:</label>
+                    <span class="value">
+                        {% if base_location %}
+                            {{ base_location.name }} ({{ base_location.city }}, {{ base_location.country }})
+                        {% else %}
+                            <span class="text-muted">Not assigned</span>
+                        {% endif %}
+                    </span>
+                </div>
+                <div class="info-item">
+                    <label>Work Location:</label>
+                    <span class="value">
+                        {% if work_location %}
+                            {{ work_location.name }} ({{ work_location.city }}, {{ work_location.country }})
+                            {% if work_location.name == "Remote - Global" %}
+                                <br><small class="badge badge-info">Remote Work</small>
+                            {% endif %}
+                        {% else %}
+                            <span class="text-muted">Not assigned</span>
+                        {% endif %}
+                    </span>
+                </div>
+                <div class="info-item">
+                    <label>Current Project:</label>
+                    <span class="value">
+                        {% if project %}
+                            {{ project.name }} ({{ project.project_code }})
+                            <br>
+                            <small class="badge badge-info">{{ project.status }}</small>
+                        {% else %}
+                            <span class="text-muted">Not assigned</span>
+                        {% endif %}
+                    </span>
+                </div>
+                <div class="info-item">
+                    <label>Direct Manager:</label>
+                    <span class="value">
+                        {% if manager %}
+                            <a href="/admin/employees/{{ manager.id }}" class="link">
+                                {{ manager.full_name }} ({{ manager.employee_id }})
+                            </a>
+                            <br>
+                            <small class="text-muted">{{ manager.job_title }}</small>
+                        {% else %}
+                            <span class="text-muted">Not assigned</span>
+                        {% endif %}
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- System Flags -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">⚙️ System Flags</h3>
+        </div>
+        <div style="padding: 1.5rem;">
+            <div class="flags-grid">
+                <div class="flag-item">
+                    <label>System User:</label>
+                    <span class="badge {% if employee.is_system_user %}badge-success{% else %}badge-error{% endif %}">
+                        {% if employee.is_system_user %}Yes{% else %}No{% endif %}
+                    </span>
+                </div>
+                <div class="flag-item">
+                    <label>Admin Access:</label>
+                    <span class="badge {% if employee.is_admin %}badge-warning{% else %}badge-secondary{% endif %}">
+                        {% if employee.is_admin %}Yes{% else %}No{% endif %}
+                    </span>
+                </div>
+                <div class="flag-item">
+                    <label>HR Access:</label>
+                    <span class="badge {% if employee.is_hr %}badge-info{% else %}badge-secondary{% endif %}">
+                        {% if employee.is_hr %}Yes{% else %}No{% endif %}
+                    </span>
+                </div>
+                <div class="flag-item">
+                    <label>Manager:</label>
+                    <span class="badge {% if employee.is_manager %}badge-primary{% else %}badge-secondary{% endif %}">
+                        {% if employee.is_manager %}Yes{% else %}No{% endif %}
+                    </span>
+                </div>
+                <div class="flag-item">
+                    <label>Active:</label>
+                    <span class="badge {% if employee.is_active %}badge-success{% else %}badge-error{% endif %}">
+                        {% if employee.is_active %}Yes{% else %}No{% endif %}
+                    </span>
+                </div>
+                <div class="flag-item">
+                    <label>Last Login:</label>
+                    <span class="value">
+                        {% if employee.last_login %}
+                            {{ employee.last_login.strftime('%Y-%m-%d %H:%M') }}
+                        {% else %}
+                            <span class="text-muted">Never</span>
+                        {% endif %}
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Emergency Contact -->
+<div class="card" style="margin-top: 1.5rem;">
+    <div class="card-header">
+        <h3 class="card-title">🚨 Emergency Contact</h3>
+    </div>
+    <div style="padding: 1.5rem;">
+        <div class="info-grid">
+            <div class="info-item">
+                <label>Contact Name:</label>
+                <span class="value">{{ employee.emergency_contact_name or 'Not provided' }}</span>
+            </div>
+            <div class="info-item">
+                <label>Contact Phone:</label>
+                <span class="value">{{ employee.emergency_contact_phone or 'Not provided' }}</span>
+            </div>
+            <div class="info-item">
+                <label>Relationship:</label>
+                <span class="value">{{ employee.emergency_contact_relation or 'Not specified' }}</span>
+            </div>
+            <div class="info-item">
+                <label>Created:</label>
+                <span class="value">{{ employee.created_at.strftime('%Y-%m-%d %H:%M') if employee.created_at else 'Unknown' }}</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.info-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+}
+
+.info-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.info-item label {
+    font-weight: 600;
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.info-item .value {
+    font-weight: 500;
+}
+
+.flags-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+}
+
+.flag-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.5rem;
+    background: var(--bg-secondary);
+    border-radius: 4px;
+}
+
+.flag-item label {
+    font-weight: 500;
+    font-size: 0.9rem;
+}
+
+.badge {
+    font-size: 0.7rem;
+    padding: 0.25rem 0.5rem;
+}
+
+.table td {
+    vertical-align: middle;
+}
+
+.link {
+    color: var(--accent-primary);
+    text-decoration: none;
+}
+
+.link:hover {
+    text-decoration: underline;
+}
+</style>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function viewRole(roleId) {
+    window.location.href = `/admin/roles/${roleId}`;
+}
+
+function editEmployee(employeeId) {
+    alert('Employee editing functionality will be implemented in the next version.');
+}
+
+function assignRoles(employeeId) {
+    alert('Role assignment functionality will be implemented in the next version.');
+}
+
+console.log('👤 Employee detail page loaded');
+console.log(`🔑 Employee has ${document.querySelectorAll('#roles-table tbody tr').length} roles assigned`);
+</script>
+{% endblock %}

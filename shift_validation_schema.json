@@ -1,0 +1,179 @@
+{
+  "file_info": {
+    "file_name": "shift-masked.xlsx",
+    "file_type": "Excel Roster/Shift Schedule",
+    "total_rows": 20,
+    "total_columns": 38,
+    "data_rows": 19,
+    "analysis_date": "2025-07-24T11:09:08.224102"
+  },
+  "structure": {
+    "header_row": 1,
+    "data_start_row": 2,
+    "fixed_columns_count": 7,
+    "date_columns_count": 31,
+    "total_columns": 38
+  },
+  "fixed_columns": {
+    "SL. NO.": {
+      "position": 0,
+      "data_type": "float64",
+      "required": true,
+      "unique_values": 19,
+      "non_null_count": 19,
+      "allowed_values": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0],
+      "sample_values": [1.0, 2.0, 3.0, 4.0, 5.0],
+      "description": "Sequential employee number (1-based index)"
+    },
+    "CLIENT": {
+      "position": 1,
+      "data_type": "object",
+      "required": false,
+      "unique_values": 1,
+      "non_null_count": 19,
+      "allowed_values": ["Apple"],
+      "sample_values": ["Apple", "Apple", "Apple", "Apple", "Apple"],
+      "description": "Client organization name"
+    },
+    "EMP. ID": {
+      "position": 2,
+      "data_type": "object",
+      "required": true,
+      "unique_values": 19,
+      "non_null_count": 19,
+      "allowed_values": ["EMPID4563", "EMPID4564", "EMPID4565", "EMPID4566", "EMPID4567", "EMPID4568", "EMPID4569", "EMPID4570", "EMPID4571", "EMPID4572", "EMPID4573", "EMPID4574", "EMPID4575", "EMPID4576", "EMPID4577", "EMPID4578", "EMPID4579", "EMPID4580", "EMPID4581"],
+      "sample_values": ["EMPID4563", "EMPID4564", "EMPID4565", "EMPID4566", "EMPID4567"],
+      "description": "Unique employee identifier"
+    },
+    "Location": {
+      "position": 3,
+      "data_type": "object",
+      "required": false,
+      "unique_values": 4,
+      "non_null_count": 19,
+      "allowed_values": ["CHE", "HYD", "MUM", "CHN"],
+      "sample_values": ["CHE", "HYD", "MUM", "HYD", "HYD"],
+      "description": "Work location code"
+    },
+    "Department": {
+      "position": 4,
+      "data_type": "object",
+      "required": false,
+      "unique_values": 3,
+      "non_null_count": 18,
+      "allowed_values": ["Endpoint Security", "IDM Security", "Network Security"],
+      "sample_values": ["Endpoint Security", "Endpoint Security", "Endpoint Security", "Endpoint Security", "Endpoint Security"],
+      "description": "Department/team assignment"
+    },
+    "Role": {
+      "position": 5,
+      "data_type": "object",
+      "required": false,
+      "unique_values": 4,
+      "non_null_count": 19,
+      "allowed_values": ["L1", "L2", "L3", "DM Lead"],
+      "sample_values": ["L1", "L2", "L2", "L2", "L1"],
+      "description": "Job role/level"
+    },
+    "NAME": {
+      "position": 6,
+      "data_type": "object",
+      "required": true,
+      "unique_values": 19,
+      "non_null_count": 19,
+      "allowed_values": ["Aarav Sharma", "Priya Iyer", "Rohan Mehta", "Kavya Nair", "Arjun Verma", "Sneha Reddy", "Vivaan Kapoor", "Ananya Joshi", "Krish Patel", "Meera Das", "Aditya Rao", "Nisha Malhotra", "Dev Sen", "Ishita Jain", "Kunal Bhatia", "Tanya Menon", "Rahul Chatterjee", "Pooja Agarwal", "Neel Joshi"],
+      "sample_values": ["Aarav Sharma", "Priya Iyer", "Rohan Mehta", "Kavya Nair", "Arjun Verma"],
+      "description": "Employee full name"
+    }
+  },
+  "date_columns": {
+    "description": "Daily shift assignment columns",
+    "format": "YYYY-MM-DD datetime objects in Excel",
+    "range": {
+      "start_date": "2025-05-01",
+      "end_date": "2025-05-31",
+      "total_days": 31
+    }
+  },
+  "shift_types": {
+    "valid_shifts": ["Afternoon", "General", "Holiday", "WO", "Night", "Morning", "Comp OFF", "Nigt", "Genral", " "],
+    "shift_distribution": {
+      "Afternoon": 79,
+      "General": 191,
+      "Holiday": 4,
+      "WO": 162,
+      "Night": 62,
+      "Morning": 32,
+      "Comp OFF": 4,
+      "Nigt": 2,
+      "Genral": 2,
+      " ": 6
+    },
+    "total_assignments": 544,
+    "standard_shifts": ["General", "Morning", "Afternoon", "Night"],
+    "special_codes": ["WO", "Holiday", "Comp OFF"],
+    "potential_typos": ["Nigt", "Genral", " "]
+  },
+  "validation_rules": {
+    "file_structure": {
+      "header_row_required": true,
+      "min_columns": 38,
+      "fixed_columns_required": 7,
+      "date_columns_pattern": "Consecutive dates for full month"
+    },
+    "employee_data": {
+      "sl_no": {
+        "type": "integer",
+        "required": true,
+        "unique": true,
+        "min_value": 1
+      },
+      "client": {
+        "type": "string",
+        "required": true,
+        "allowed_values": ["Apple"]
+      },
+      "emp_id": {
+        "type": "string",
+        "required": true,
+        "unique": true,
+        "pattern": "EMPID[0-9]+",
+        "min_length": 5
+      },
+      "location": {
+        "type": "string",
+        "required": true,
+        "allowed_values": ["CHE", "HYD", "MUM", "CHN"]
+      },
+      "department": {
+        "type": "string",
+        "required": false,
+        "allowed_values": ["Endpoint Security", "IDM Security", "Network Security"]
+      },
+      "role": {
+        "type": "string",
+        "required": true,
+        "allowed_values": ["L1", "L2", "L3", "DM Lead"]
+      },
+      "name": {
+        "type": "string",
+        "required": true,
+        "min_length": 2,
+        "max_length": 50
+      }
+    },
+    "shift_assignments": {
+      "allowed_values": ["General", "Morning", "Afternoon", "Night", "WO", "Holiday", "Comp OFF"],
+      "optional": true,
+      "weekend_handling": "WO (Week Off) typically assigned",
+      "holiday_handling": "Holiday or Comp OFF codes used",
+      "typo_prevention": {
+        "watch_for": ["Nigt", "Genral", "empty_spaces"],
+        "suggestions": {
+          "Nigt": "Night",
+          "Genral": "General"
+        }
+      }
+    }
+  }
+}

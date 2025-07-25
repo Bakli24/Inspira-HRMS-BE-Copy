@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Admin Portal{% endblock %} - Inspira HRMS</title>
+    
+    <!-- Styles -->
+    <link rel="stylesheet" href="/admin/static/css/admin.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Favicon -->
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚀</text></svg>">
+    
+    {% block extra_head %}{% endblock %}
+</head>
+<body>
+    <div id="alerts"></div>
+    
+    <div class="admin-container">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <a href="/admin" class="logo">
+                    Inspira HRMS Admin
+                </a>
+            </div>
+            
+            <nav class="nav-menu">
+                <div class="nav-group">
+                    <div class="nav-group-title">Dashboard</div>
+                    <a href="/admin" class="nav-item {% if active_page == 'dashboard' %}active{% endif %}">
+                        <i class="fas fa-tachometer-alt"></i>
+                        Overview
+                    </a>
+                    <a href="/admin/system-health" class="nav-item {% if active_page == 'health' %}active{% endif %}">
+                        <i class="fas fa-heartbeat"></i>
+                        System Health
+                    </a>
+                </div>
+
+                <div class="nav-group">
+                    <div class="nav-group-title">Employee Management</div>
+                    <a href="/admin/employees" class="nav-item {% if active_page == 'employees' %}active{% endif %}">
+                        <i class="fas fa-id-card"></i>
+                        All Employees
+                    </a>
+                    <a href="/admin/roles" class="nav-item {% if active_page == 'roles' %}active{% endif %}">
+                        <i class="fas fa-user-shield"></i>
+                        Roles & Permissions
+                    </a>
+                    <a href="/admin/audit-logs" class="nav-item {% if active_page == 'audit' %}active{% endif %}">
+                        <i class="fas fa-clipboard-list"></i>
+                        Audit Logs
+                    </a>
+                </div>
+
+                <div class="nav-group">
+                    <div class="nav-group-title">Organization</div>
+                    <a href="/admin/departments" class="nav-item {% if active_page == 'departments' %}active{% endif %}">
+                        <i class="fas fa-sitemap"></i>
+                        Departments
+                    </a>
+                    <a href="/admin/locations" class="nav-item {% if active_page == 'locations' %}active{% endif %}">
+                        <i class="fas fa-map-marker-alt"></i>
+                        Locations
+                    </a>
+                    <a href="/admin/projects" class="nav-item {% if active_page == 'projects' %}active{% endif %}">
+                        <i class="fas fa-project-diagram"></i>
+                        Projects
+                    </a>
+                    <a href="/admin/shifts" class="nav-item {% if active_page == 'shifts' %}active{% endif %}">
+                        <i class="fas fa-clock"></i>
+                        Shifts
+                    </a>
+                    <a href="/admin/rosters" class="nav-item {% if active_page == 'rosters' %}active{% endif %}">
+                        <i class="fas fa-calendar-alt"></i>
+                        Rosters
+                    </a>
+                </div>
+
+                <div class="nav-group">
+                    <div class="nav-group-title">System</div>
+                    <a href="/admin/database" class="nav-item {% if active_page == 'database' %}active{% endif %}">
+                        <i class="fas fa-database"></i>
+                        Database
+                    </a>
+                    <a href="/admin/migrations" class="nav-item {% if active_page == 'migrations' %}active{% endif %}">
+                        <i class="fas fa-code-branch"></i>
+                        Migrations
+                    </a>
+                    <a href="/admin/seeds" class="nav-item {% if active_page == 'seeds' %}active{% endif %}">
+                        <i class="fas fa-seedling"></i>
+                        Data Seeding
+                    </a>
+                </div>
+
+                <div class="nav-group">
+                    <div class="nav-group-title">Developer Tools</div>
+                    <a href="/admin/jwt-generator" class="nav-item {% if active_page == 'jwt-generator' %}active{% endif %}">
+                        <i class="fas fa-key"></i>
+                        JWT Token Generator
+                    </a>
+                    <a href="/admin/api-docs" class="nav-item {% if active_page == 'api-docs' %}active{% endif %}">
+                        <i class="fas fa-code"></i>
+                        API Documentation
+                    </a>
+                    <a href="/admin/logs" class="nav-item {% if active_page == 'logs' %}active{% endif %}">
+                        <i class="fas fa-file-alt"></i>
+                        Application Logs
+                    </a>
+                    <a href="/admin/settings" class="nav-item {% if active_page == 'settings' %}active{% endif %}">
+                        <i class="fas fa-cog"></i>
+                        Settings
+                    </a>
+                </div>
+            </nav>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <header class="header">
+                <div class="header-left">
+                    <button class="sidebar-toggle d-md-none">
+                        <i class="fas fa-bars"></i>
+                    </button>
+                    <h1 class="header-title">{% block page_title %}Dashboard{% endblock %}</h1>
+                </div>
+                
+                <div class="header-actions">
+                    <div class="connection-status" id="connection-status" title="API Connection Status">
+                        <i class="fas fa-circle"></i>
+                    </div>
+                    
+                    <input type="text" 
+                           class="form-control global-search" 
+                           placeholder="Search... (Ctrl+K)" 
+                           style="width: 250px;">
+                    
+                    <div class="user-menu">
+                        <div class="user-avatar">{{ current_user.full_name[0] if current_user else 'SA' }}</div>
+                        <div>
+                            <div style="font-weight: 600; font-size: 0.875rem;">
+                                {{ current_user.full_name if current_user else 'Super Admin' }}
+                            </div>
+                            <div class="text-muted" style="font-size: 0.75rem;">
+                                {{ current_user.email if current_user else 'admin@inspira.com' }}
+                            </div>
+                        </div>
+                        <a href="/admin/logout" class="btn btn-sm btn-secondary">
+                            <i class="fas fa-sign-out-alt"></i>
+                        </a>
+                    </div>
+                </div>
+            </header>
+
+            <div class="content">
+                {% if messages %}
+                    {% for message in messages %}
+                        <div class="alert alert-{{ message.type }}">
+                            {{ message.content }}
+                        </div>
+                    {% endfor %}
+                {% endif %}
+
+                {% block content %}{% endblock %}
+            </div>
+        </main>
+    </div>
+
+    <!-- Scripts -->
+    <script src="/admin/static/js/admin.js"></script>
+    {% block extra_scripts %}{% endblock %}
+    
+    <!-- Connection Status Styles -->
+    <style>
+        .connection-status {
+            display: flex;
+            align-items: center;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            margin-right: 1rem;
+        }
+        
+        .connection-status.connected i {
+            color: var(--success);
+        }
+        
+        .connection-status.disconnected i {
+            color: var(--error);
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .global-search {
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border-color);
+            padding: 0.5rem 1rem;
+            border-radius: 6px;
+            color: var(--text-primary);
+        }
+        
+        .global-search:focus {
+            border-color: var(--accent-primary);
+            outline: none;
+        }
+    </style>
+</body>
+</html>

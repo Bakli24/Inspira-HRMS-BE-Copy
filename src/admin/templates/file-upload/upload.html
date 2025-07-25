@@ -1,0 +1,325 @@
+{% extends "base.html" %}
+
+{% block title %}File Upload{% endblock %}
+{% block page_title %}Excel File Upload{% endblock %}
+
+{% block content %}
+<div class="upload-container">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Upload Excel File</h2>
+            <p class="card-subtitle">Upload shift schedules or other Excel files for processing</p>
+        </div>
+        
+        <form action="/admin/file-upload/submit" method="post" enctype="multipart/form-data" class="upload-form">
+            <div class="form-group">
+                <label for="file" class="form-label required">Select Excel File</label>
+                <div class="file-input-wrapper">
+                    <input type="file" id="file" name="file" class="file-input" accept=".xlsx,.xls,.csv" required>
+                    <div class="file-input-display">
+                        <i class="fas fa-cloud-upload-alt"></i>
+                        <span class="file-text">Choose file or drag and drop</span>
+                        <span class="file-hint">Supported formats: .xlsx, .xls, .csv (Max: 10MB)</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="form-group">
+                <label for="category" class="form-label required">File Category</label>
+                <select id="category" name="category" class="form-control" required>
+                    <option value="">Select category</option>
+                    <option value="shifts">Shift Schedules</option>
+                    <option value="uploads">General Uploads</option>
+                    <option value="reports">Reports</option>
+                    <option value="imports">Data Imports</option>
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label for="description" class="form-label">Description</label>
+                <textarea id="description" name="description" class="form-control" rows="3" 
+                          placeholder="Optional description for this upload..."></textarea>
+            </div>
+            
+            <div class="form-actions">
+                <button type="button" class="btn btn-secondary" onclick="window.history.back()">
+                    <i class="fas fa-arrow-left"></i> Cancel
+                </button>
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-upload"></i> Upload File
+                </button>
+            </div>
+        </form>
+        
+        <div class="upload-info">
+            <h3>Upload Guidelines</h3>
+            <ul>
+                <li><strong>File Types:</strong> Excel files (.xlsx, .xls) and CSV files (.csv)</li>
+                <li><strong>Size Limit:</strong> Maximum 10MB per file</li>
+                <li><strong>Security:</strong> Files are automatically scanned and sanitized</li>
+                <li><strong>Storage:</strong> Files are stored securely with audit tracking</li>
+                <li><strong>Processing:</strong> Shift schedules are automatically parsed and validated</li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+<style>
+.upload-container {
+    max-width: 800px;
+    margin: 0 auto;
+}
+
+.upload-form {
+    padding: 2rem;
+}
+
+.form-group {
+    margin-bottom: 1.5rem;
+}
+
+.form-label {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+.form-label.required::after {
+    content: " *";
+    color: var(--error);
+}
+
+.form-control {
+    width: 100%;
+    padding: 0.75rem;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-size: 0.9rem;
+    transition: border-color 0.2s ease;
+}
+
+.form-control:focus {
+    outline: none;
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.1);
+}
+
+.file-input-wrapper {
+    position: relative;
+    border: 2px dashed var(--border-color);
+    border-radius: 8px;
+    padding: 2rem;
+    text-align: center;
+    background: var(--bg-secondary);
+    transition: all 0.2s ease;
+    cursor: pointer;
+}
+
+.file-input-wrapper:hover {
+    border-color: var(--accent-primary);
+    background: var(--bg-hover);
+}
+
+.file-input-wrapper.drag-over {
+    border-color: var(--accent-primary);
+    background: rgba(88, 166, 255, 0.1);
+}
+
+.file-input {
+    position: absolute;
+    opacity: 0;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+}
+
+.file-input-display i {
+    font-size: 3rem;
+    color: var(--accent-primary);
+    margin-bottom: 1rem;
+    display: block;
+}
+
+.file-text {
+    display: block;
+    font-size: 1.1rem;
+    font-weight: 500;
+    color: var(--text-primary);
+    margin-bottom: 0.5rem;
+}
+
+.file-hint {
+    display: block;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+.form-actions {
+    display: flex;
+    gap: 1rem;
+    justify-content: flex-end;
+    margin-top: 2rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border-color);
+}
+
+.btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1.5rem;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    text-decoration: none;
+    font-size: 0.9rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.btn:hover {
+    background: var(--bg-hover);
+}
+
+.btn-primary {
+    background: var(--accent-primary);
+    border-color: var(--accent-primary);
+    color: white;
+}
+
+.btn-primary:hover {
+    background: var(--accent-primary-dark);
+    border-color: var(--accent-primary-dark);
+}
+
+.btn-secondary {
+    background: var(--bg-secondary);
+}
+
+.upload-info {
+    padding: 1.5rem;
+    background: var(--bg-secondary);
+    border-radius: 8px;
+    margin-top: 1.5rem;
+}
+
+.upload-info h3 {
+    margin-bottom: 1rem;
+    color: var(--text-primary);
+    font-size: 1.1rem;
+}
+
+.upload-info ul {
+    margin: 0;
+    padding-left: 1.5rem;
+}
+
+.upload-info li {
+    margin-bottom: 0.5rem;
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+}
+
+.upload-info strong {
+    color: var(--text-primary);
+}
+
+/* File selected state */
+.file-input-wrapper.has-file {
+    border-color: var(--success);
+    background: rgba(35, 134, 54, 0.1);
+}
+
+.file-input-wrapper.has-file .file-text {
+    color: var(--success);
+}
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const fileInput = document.getElementById('file');
+    const wrapper = document.querySelector('.file-input-wrapper');
+    const fileText = document.querySelector('.file-text');
+    const originalText = fileText.textContent;
+    
+    // Handle file selection
+    fileInput.addEventListener('change', function(e) {
+        const files = e.target.files;
+        if (files.length > 0) {
+            const file = files[0];
+            fileText.textContent = `Selected: ${file.name}`;
+            wrapper.classList.add('has-file');
+        } else {
+            fileText.textContent = originalText;
+            wrapper.classList.remove('has-file');
+        }
+    });
+    
+    // Handle drag and drop
+    wrapper.addEventListener('dragover', function(e) {
+        e.preventDefault();
+        wrapper.classList.add('drag-over');
+    });
+    
+    wrapper.addEventListener('dragleave', function(e) {
+        e.preventDefault();
+        wrapper.classList.remove('drag-over');
+    });
+    
+    wrapper.addEventListener('drop', function(e) {
+        e.preventDefault();
+        wrapper.classList.remove('drag-over');
+        
+        const files = e.dataTransfer.files;
+        if (files.length > 0) {
+            fileInput.files = files;
+            const file = files[0];
+            fileText.textContent = `Selected: ${file.name}`;
+            wrapper.classList.add('has-file');
+        }
+    });
+    
+    // Form validation
+    document.querySelector('.upload-form').addEventListener('submit', function(e) {
+        const file = fileInput.files[0];
+        const category = document.getElementById('category').value;
+        
+        if (!file) {
+            e.preventDefault();
+            alert('Please select a file to upload.');
+            return;
+        }
+        
+        if (!category) {
+            e.preventDefault();
+            alert('Please select a file category.');
+            return;
+        }
+        
+        // Check file size (10MB limit)
+        const maxSize = 10 * 1024 * 1024;
+        if (file.size > maxSize) {
+            e.preventDefault();
+            alert('File size exceeds 10MB limit.');
+            return;
+        }
+        
+        // Check file type
+        const allowedTypes = ['.xlsx', '.xls', '.csv'];
+        const fileName = file.name.toLowerCase();
+        const isValidType = allowedTypes.some(type => fileName.endsWith(type));
+        
+        if (!isValidType) {
+            e.preventDefault();
+            alert('Please select a valid Excel or CSV file (.xlsx, .xls, .csv).');
+            return;
+        }
+    });
+});
+</script>
+{% endblock %}

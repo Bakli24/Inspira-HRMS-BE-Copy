@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+
+{% block title %}Projects{% endblock %}
+{% block page_title %}Project Management{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2>Projects</h2>
+        <p class="text-muted">Manage client projects and team assignments</p>
+    </div>
+    <a href="/admin/projects/create" class="btn btn-primary">
+        <i class="fas fa-plus"></i>
+        Add Project
+    </a>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <div class="d-flex justify-content-between align-items-center">
+            <div>
+                <h3 class="card-title">All Projects</h3>
+                <p class="card-subtitle">{{ projects|length }} projects found</p>
+            </div>
+            <div class="d-flex gap-2">
+                <input type="text" 
+                       class="form-control" 
+                       placeholder="Search projects..." 
+                       data-search="#projects-table"
+                       style="width: 250px;">
+                <select class="form-select" id="status-filter" style="width: 150px;">
+                    <option value="">All Status</option>
+                    <option value="planning">Planning</option>
+                    <option value="active">Active</option>
+                    <option value="on_hold">On Hold</option>
+                    <option value="completed">Completed</option>
+                    <option value="cancelled">Cancelled</option>
+                </select>
+            </div>
+        </div>
+    </div>
+    
+    <div class="table-container">
+        <table class="table" id="projects-table">
+            <thead>
+                <tr>
+                    <th>Project</th>
+                    <th>Client</th>
+                    <th>Manager</th>
+                    <th>Team</th>
+                    <th>Timeline</th>
+                    <th>Status</th>
+                    <th>Value</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for project in projects %}
+                <tr data-searchable>
+                    <td>
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="project-icon" style="width: 32px; height: 32px; background: #6c757d; color: white; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 0.8rem;">
+                                <i class="fas fa-project-diagram"></i>
+                            </div>
+                            <div>
+                                <div style="font-weight: 500;">{{ project.name }}</div>
+                                <div class="text-muted" style="font-size: 0.8rem;">{{ project.project_code }}</div>
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        <div>
+                            <div style="font-weight: 500;">{{ project.client_name }}</div>
+                            {% if project.domain %}
+                                <div class="text-muted" style="font-size: 0.8rem;">{{ project.domain }}</div>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td>
+                        <div>
+                            <div style="font-size: 0.9rem;">{{ project.project_manager }}</div>
+                            {% if project.technical_lead != "Not assigned" %}
+                                <div class="text-muted" style="font-size: 0.8rem;">Lead: {{ project.technical_lead }}</div>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="badge badge-info">{{ project.employee_count }} active</span>
+                            {% if project.planned_team_size %}
+                                <span class="text-muted" style="font-size: 0.8rem;">/ {{ project.planned_team_size }} planned</span>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td>
+                        <div style="font-size: 0.85rem;">
+                            <div>Start: {{ project.start_date.strftime('%Y-%m-%d') if project.start_date else 'TBD' }}</div>
+                            {% if project.planned_end_date %}
+                                <div class="text-muted">End: {{ project.planned_end_date.strftime('%Y-%m-%d') }}</div>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td>
+                        <span class="badge 
+                            {% if project.status == 'PLANNING' %}badge-secondary
+                            {% elif project.status == 'ACTIVE' %}badge-success
+                            {% elif project.status == 'ON_HOLD' %}badge-warning
+                            {% elif project.status == 'COMPLETED' %}badge-primary
+                            {% elif project.status == 'CANCELLED' %}badge-danger
+                            {% else %}badge-secondary{% endif %}">
+                            {{ project.status.title().replace('_', ' ') }}
+                        </span>
+                        {% if not project.is_active %}
+                            <div><span class="badge badge-warning">Inactive</span></div>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if project.contract_value %}
+                            <div style="font-size: 0.9rem;">{{ project.currency }} {{ "{:,.0f}".format(project.contract_value) }}</div>
+                            {% if project.is_billable %}
+                                <span class="badge badge-success" style="font-size: 0.7rem;">Billable</span>
+                            {% else %}
+                                <span class="badge badge-secondary" style="font-size: 0.7rem;">Non-billable</span>
+                            {% endif %}
+                        {% else %}
+                            <span class="text-muted">-</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div class="d-flex gap-1">
+                            <a href="/admin/projects/{{ project.id }}" 
+                               class="btn btn-sm btn-secondary"
+                               title="View Details">
+                                <i class="fas fa-eye"></i>
+                            </a>
+                            <a href="/admin/projects/{{ project.id }}/edit" 
+                               class="btn btn-sm btn-primary"
+                               title="Edit">
+                                <i class="fas fa-edit"></i>
+                            </a>
+                            <button class="btn btn-sm btn-danger" 
+                                    onclick="deleteProject('{{ project.id }}')"
+                                    title="Delete">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="8" class="text-center text-muted">
+                        <div style="padding: 2rem;">
+                            <i class="fas fa-project-diagram fa-3x mb-3"></i>
+                            <h4>No Projects Found</h4>
+                            <p>No projects have been created yet.</p>
+                            <a href="/admin/projects/create" class="btn btn-primary">
+                                <i class="fas fa-plus"></i>
+                                Create First Project
+                            </a>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+function deleteProject(projectId) {
+    if (confirm('Are you sure you want to delete this project? This action cannot be undone and will affect all assigned employees.')) {
+        fetch(`/admin/projects/${projectId}/delete`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            }
+        })
+        .then(response => {
+            if (response.ok) {
+                location.reload();
+            } else {
+                alert('Failed to delete project. It may have employees assigned to it.');
+            }
+        })
+        .catch(error => {
+            alert('Error deleting project: ' + error.message);
+        });
+    }
+}
+
+// Enhanced search and filter functionality
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.querySelector('input[data-search]');
+    const statusFilter = document.getElementById('status-filter');
+    const table = document.querySelector('#projects-table');
+    const rows = table.querySelectorAll('tbody tr[data-searchable]');
+
+    function filterTable() {
+        const searchTerm = searchInput.value.toLowerCase();
+        const statusTerm = statusFilter.value.toLowerCase();
+        
+        rows.forEach(row => {
+            const text = row.textContent.toLowerCase();
+            const statusMatch = !statusTerm || text.includes(statusTerm);
+            const searchMatch = !searchTerm || text.includes(searchTerm);
+            
+            row.style.display = (statusMatch && searchMatch) ? '' : 'none';
+        });
+    }
+
+    if (searchInput) {
+        searchInput.addEventListener('input', filterTable);
+    }
+    
+    if (statusFilter) {
+        statusFilter.addEventListener('change', filterTable);
+    }
+});
+</script>
+{% endblock %}

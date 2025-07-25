@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inspira HRMS - Welcome</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --secondary-color: #3498db;
+            --accent-color: #e74c3c;
+            --success-color: #27ae60;
+            --warning-color: #f39c12;
+            --light-bg: #f8f9fa;
+            --card-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, var(--light-bg) 0%, #e3f2fd 100%);
+            min-height: 100vh;
+        }
+
+        .navbar {
+            background: var(--primary-color) !important;
+            box-shadow: var(--card-shadow);
+        }
+
+        .navbar-brand {
+            font-weight: 600;
+            font-size: 1.5rem;
+        }
+
+        .hero-section {
+            padding: 80px 0 60px;
+            text-align: center;
+        }
+
+        .hero-title {
+            color: var(--primary-color);
+            font-weight: 700;
+            font-size: 3.5rem;
+            margin-bottom: 1rem;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.1);
+        }
+
+        .hero-subtitle {
+            color: #6c757d;
+            font-size: 1.3rem;
+            margin-bottom: 3rem;
+            font-weight: 300;
+        }
+
+        .service-card {
+            background: white;
+            border-radius: 15px;
+            padding: 2.5rem;
+            margin-bottom: 2rem;
+            box-shadow: var(--card-shadow);
+            transition: all 0.3s ease;
+            border: none;
+            height: 100%;
+        }
+
+        .service-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.15);
+        }
+
+        .service-icon {
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 1.5rem;
+            font-size: 2rem;
+            color: white;
+        }
+
+        .admin-icon {
+            background: linear-gradient(135deg, var(--accent-color), #c0392b);
+        }
+
+        .jwt-icon {
+            background: linear-gradient(135deg, var(--success-color), #229954);
+        }
+
+        .api-icon {
+            background: linear-gradient(135deg, var(--secondary-color), #2980b9);
+        }
+
+        .service-title {
+            color: var(--primary-color);
+            font-weight: 600;
+            font-size: 1.4rem;
+            margin-bottom: 1rem;
+        }
+
+        .service-description {
+            color: #6c757d;
+            line-height: 1.6;
+            margin-bottom: 1.5rem;
+        }
+
+        .btn-custom {
+            padding: 12px 30px;
+            border-radius: 25px;
+            font-weight: 500;
+            text-decoration: none;
+            transition: all 0.3s ease;
+            border: none;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .btn-admin {
+            background: linear-gradient(135deg, var(--accent-color), #c0392b);
+            color: white;
+        }
+
+        .btn-admin:hover {
+            background: linear-gradient(135deg, #c0392b, #a93226);
+            color: white;
+            transform: translateY(-2px);
+        }
+
+        .btn-jwt {
+            background: linear-gradient(135deg, var(--success-color), #229954);
+            color: white;
+        }
+
+        .btn-jwt:hover {
+            background: linear-gradient(135deg, #229954, #1e8449);
+            color: white;
+            transform: translateY(-2px);
+        }
+
+        .btn-api {
+            background: linear-gradient(135deg, var(--secondary-color), #2980b9);
+            color: white;
+        }
+
+        .btn-api:hover {
+            background: linear-gradient(135deg, #2980b9, #2471a3);
+            color: white;
+            transform: translateY(-2px);
+        }
+
+        .footer {
+            background: var(--primary-color);
+            color: white;
+            padding: 40px 0;
+            margin-top: 60px;
+        }
+
+        .system-info {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            margin-top: 40px;
+            box-shadow: var(--card-shadow);
+        }
+
+        .status-badge {
+            display: inline-block;
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 500;
+            margin-left: 10px;
+        }
+
+        .status-healthy {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .features-grid {
+            margin-top: 3rem;
+        }
+
+        .feature-item {
+            display: flex;
+            align-items: center;
+            padding: 10px 0;
+            color: #6c757d;
+        }
+
+        .feature-item i {
+            color: var(--success-color);
+            margin-right: 10px;
+            width: 20px;
+        }
+
+        @media (max-width: 768px) {
+            .hero-title {
+                font-size: 2.5rem;
+            }
+            .hero-subtitle {
+                font-size: 1.1rem;
+            }
+            .service-card {
+                padding: 2rem 1.5rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Navigation -->
+    <nav class="navbar navbar-expand-lg navbar-dark">
+        <div class="container">
+            <a class="navbar-brand" href="/">
+                <i class="fas fa-building me-2"></i>
+                Inspira HRMS
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav ms-auto">
+                    <li class="nav-item">
+                        <a class="nav-link" href="/health">
+                            <i class="fas fa-heartbeat me-1"></i>
+                            System Health
+                        </a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Hero Section -->
+    <section class="hero-section">
+        <div class="container">
+            <h1 class="hero-title">
+                <i class="fas fa-users-cog"></i>
+                Inspira HRMS
+            </h1>
+            <p class="hero-subtitle">
+                Human Resource Management System - Backend API Portal
+            </p>
+            
+            <!-- System Status -->
+            <div class="system-info">
+                <div class="row text-start">
+                    <div class="col-md-6">
+                        <h6 class="mb-2"><i class="fas fa-server me-2"></i>System Status</h6>
+                        <p class="mb-1">
+                            <strong>API Status:</strong>
+                            <span class="status-badge status-healthy">
+                                <i class="fas fa-check-circle"></i> Healthy
+                            </span>
+                        </p>
+                        <p class="mb-1"><strong>Version:</strong> FastAPI Backend v1.0</p>
+                        <p class="mb-0"><strong>Environment:</strong> Production Ready</p>
+                    </div>
+                    <div class="col-md-6">
+                        <h6 class="mb-2"><i class="fas fa-cogs me-2"></i>Quick Features</h6>
+                        <div class="feature-item">
+                            <i class="fas fa-shield-alt"></i>
+                            <span>JWT Authentication System</span>
+                        </div>
+                        <div class="feature-item">
+                            <i class="fas fa-database"></i>
+                            <span>PostgreSQL Database</span>
+                        </div>
+                        <div class="feature-item">
+                            <i class="fas fa-lock"></i>
+                            <span>Role-Based Access Control</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Services Section -->
+    <section class="services-section">
+        <div class="container">
+            <div class="row">
+                <!-- Admin Portal Card -->
+                <div class="col-lg-4 col-md-6">
+                    <div class="service-card">
+                        <div class="service-icon admin-icon">
+                            <i class="fas fa-user-shield"></i>
+                        </div>
+                        <h3 class="service-title">Admin Portal</h3>
+                        <p class="service-description">
+                            Comprehensive administration interface for managing employees, roles, permissions, 
+                            departments, locations, and projects. Full system oversight and control.
+                        </p>
+                        <div class="features-grid">
+                            <div class="feature-item">
+                                <i class="fas fa-users"></i>
+                                <span>Employee Management</span>
+                            </div>
+                            <div class="feature-item">
+                                <i class="fas fa-user-tag"></i>
+                                <span>Role & Permission Control</span>
+                            </div>
+                            <div class="feature-item">
+                                <i class="fas fa-building"></i>
+                                <span>Department Organization</span>
+                            </div>
+                            <div class="feature-item">
+                                <i class="fas fa-project-diagram"></i>
+                                <span>Project Management</span>
+                            </div>
+                        </div>
+                        <div class="text-center mt-3">
+                            <a href="/admin" class="btn btn-custom btn-admin">
+                                <i class="fas fa-sign-in-alt me-2"></i>
+                                Access Admin Portal
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- JWT Generator Card -->
+                <div class="col-lg-4 col-md-6">
+                    <div class="service-card">
+                        <div class="service-icon jwt-icon">
+                            <i class="fas fa-key"></i>
+                        </div>
+                        <h3 class="service-title">JWT Token Generator</h3>
+                        <p class="service-description">
+                            Standalone JWT token generation tool for API testing and development. 
+                            Authenticate users and generate secure access tokens with custom expiration.
+                        </p>
+                        <div class="features-grid">
+                            <div class="feature-item">
+                                <i class="fas fa-clock"></i>
+                                <span>Custom Token Expiration</span>
+                            </div>
+                            <div class="feature-item">
+                                <i class="fas fa-user-check"></i>
+                                <span>User Authentication</span>
+                            </div>
+                            <div class="feature-item">
+                                <i class="fas fa-code"></i>
+                                <span>API Testing Ready</span>
+                            </div>
+                            <div class="feature-item">
+                                <i class="fas fa-shield-alt"></i>
+                                <span>Secure Token Generation</span>
+                            </div>
+                        </div>
+                        <div class="text-center mt-3">
+                            <a href="/jwt-generator" class="btn btn-custom btn-jwt">
+                                <i class="fas fa-key me-2"></i>
+                                Generate JWT Token
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- API Documentation Card -->
+                <div class="col-lg-4 col-md-12">
+                    <div class="service-card">
+                        <div class="service-icon api-icon">
+                            <i class="fas fa-book"></i>
+                        </div>
+                        <h3 class="service-title">API Documentation</h3>
+                        <p class="service-description">
+                            Interactive API documentation powered by FastAPI's automatic OpenAPI generation. 
+                            Explore endpoints, test requests, and understand response schemas.
+                        </p>
+                        <div class="features-grid">
+                            <div class="feature-item">
+                                <i class="fas fa-play-circle"></i>
+                                <span>Interactive Testing</span>
+                            </div>
+                            <div class="feature-item">
+                                <i class="fas fa-file-code"></i>
+                                <span>OpenAPI Schema</span>
+                            </div>
+                            <div class="feature-item">
+                                <i class="fas fa-rocket"></i>
+                                <span>Swagger UI Interface</span>
+                            </div>
+                            <div class="feature-item">
+                                <i class="fas fa-download"></i>
+                                <span>Downloadable Specs</span>
+                            </div>
+                        </div>
+                        <div class="text-center mt-3">
+                            <a href="/docs" class="btn btn-custom btn-api">
+                                <i class="fas fa-book me-2"></i>
+                                View API Docs
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <div class="container">
+            <div class="row">
+                <div class="col-md-8">
+                    <h5 class="mb-3">
+                        <i class="fas fa-building me-2"></i>
+                        Inspira HRMS Backend
+                    </h5>
+                    <p class="mb-2">
+                        Professional Human Resource Management System built with FastAPI, PostgreSQL, and modern security practices.
+                    </p>
+                    <p class="mb-0">
+                        <small class="text-muted">
+                            Powered by FastAPI • Secured with JWT • PostgreSQL Database
+                        </small>
+                    </p>
+                </div>
+                <div class="col-md-4 text-md-end">
+                    <h6 class="mb-3">Quick Links</h6>
+                    <div>
+                        <a href="/health" class="text-light text-decoration-none me-3">
+                            <i class="fas fa-heartbeat me-1"></i>Health Check
+                        </a>
+                    </div>
+                    <div class="mt-2">
+                        <a href="/api/v1/openapi.json" class="text-light text-decoration-none me-3">
+                            <i class="fas fa-file-code me-1"></i>OpenAPI JSON
+                        </a>
+                    </div>
+                </div>
+            </div>
+            <hr class="my-4">
+            <div class="row align-items-center">
+                <div class="col-md-6">
+                    <small class="text-muted">
+                        © 2024 Inspira HRMS. Built for enterprise-grade HR management.
+                    </small>
+                </div>
+                <div class="col-md-6 text-md-end">
+                    <small class="text-muted">
+                        <i class="fas fa-code me-1"></i>
+                        FastAPI • Python • PostgreSQL
+                    </small>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

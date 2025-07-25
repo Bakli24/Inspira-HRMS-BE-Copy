@@ -1,0 +1,398 @@
+{% extends "base.html" %}
+
+{% block title %}{{ project.name }} - Project{% endblock %}
+{% block page_title %}Project Details{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item"><a href="/admin">Dashboard</a></li>
+                <li class="breadcrumb-item"><a href="/admin/projects">Projects</a></li>
+                <li class="breadcrumb-item active">{{ project.name }}</li>
+            </ol>
+        </nav>
+        <h2>{{ project.name }}</h2>
+        <p class="text-muted">{{ project.client_name }} • {{ project.project_code }}</p>
+    </div>
+    <div>
+        <a href="/admin/projects/{{ project.id }}/edit" class="btn btn-primary">
+            <i class="fas fa-edit"></i>
+            Edit Project
+        </a>
+        <a href="/admin/projects" class="btn btn-secondary">
+            <i class="fas fa-arrow-left"></i>
+            Back to List
+        </a>
+    </div>
+</div>
+
+<!-- Project Statistics -->
+<div class="row mb-4">
+    <div class="col-md-3">
+        <div class="card stat-card">
+            <div class="card-body">
+                <div class="d-flex align-items-center">
+                    <div class="stat-icon bg-primary">
+                        <i class="fas fa-users"></i>
+                    </div>
+                    <div>
+                        <h3 class="stat-number">{{ stats.total_employees }}</h3>
+                        <p class="stat-label">Total Team Members</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stat-card">
+            <div class="card-body">
+                <div class="d-flex align-items-center">
+                    <div class="stat-icon bg-success">
+                        <i class="fas fa-user-check"></i>
+                    </div>
+                    <div>
+                        <h3 class="stat-number">{{ stats.active_employees }}</h3>
+                        <p class="stat-label">Active Members</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stat-card">
+            <div class="card-body">
+                <div class="d-flex align-items-center">
+                    <div class="stat-icon bg-info">
+                        <i class="fas fa-chart-line"></i>
+                    </div>
+                    <div>
+                        <h3 class="stat-number">{{ stats.team_utilization or 0 }}%</h3>
+                        <p class="stat-label">Team Utilization</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stat-card">
+            <div class="card-body">
+                <div class="d-flex align-items-center">
+                    <div class="stat-icon bg-warning">
+                        <i class="fas fa-calendar-alt"></i>
+                    </div>
+                    <div>
+                        <h3 class="stat-number">{{ stats.project_duration_days or 'N/A' }}</h3>
+                        <p class="stat-label">Duration (Days)</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <!-- Project Information -->
+    <div class="col-md-6">
+        <div class="card mb-4">
+            <div class="card-header">
+                <h3 class="card-title">Project Information</h3>
+            </div>
+            <div class="card-body">
+                <div class="info-group">
+                    <label>Project Name</label>
+                    <p>{{ project.name }}</p>
+                </div>
+                <div class="info-group">
+                    <label>Project Code</label>
+                    <p><code>{{ project.project_code }}</code></p>
+                </div>
+                <div class="info-group">
+                    <label>Description</label>
+                    <p>{{ project.description or 'No description provided' }}</p>
+                </div>
+                <div class="info-group">
+                    <label>Domain</label>
+                    <p>{{ project.domain or 'Not specified' }}</p>
+                </div>
+                <div class="info-group">
+                    <label>Status</label>
+                    <p>
+                        <span class="badge 
+                            {% if project.status == 'PLANNING' %}badge-secondary
+                            {% elif project.status == 'ACTIVE' %}badge-success
+                            {% elif project.status == 'ON_HOLD' %}badge-warning
+                            {% elif project.status == 'COMPLETED' %}badge-primary
+                            {% elif project.status == 'CANCELLED' %}badge-danger
+                            {% else %}badge-secondary{% endif %}">
+                            {{ project.status.title().replace('_', ' ') }}
+                        </span>
+                        {% if not project.is_active %}
+                            <span class="badge badge-warning">Inactive</span>
+                        {% endif %}
+                        {% if project.is_billable %}
+                            <span class="badge badge-success">Billable</span>
+                        {% else %}
+                            <span class="badge badge-secondary">Non-billable</span>
+                        {% endif %}
+                    </p>
+                </div>
+                <div class="info-group">
+                    <label>Location</label>
+                    <p>{{ project.location }}</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header">
+                <h3 class="card-title">Client Information</h3>
+            </div>
+            <div class="card-body">
+                <div class="info-group">
+                    <label>Client Name</label>
+                    <p>{{ project.client_name }}</p>
+                </div>
+                {% if project.client_contact_email %}
+                <div class="info-group">
+                    <label>Contact Email</label>
+                    <p><a href="mailto:{{ project.client_contact_email }}">{{ project.client_contact_email }}</a></p>
+                </div>
+                {% endif %}
+                {% if project.client_contact_phone %}
+                <div class="info-group">
+                    <label>Contact Phone</label>
+                    <p><a href="tel:{{ project.client_contact_phone }}">{{ project.client_contact_phone }}</a></p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-6">
+        <div class="card mb-4">
+            <div class="card-header">
+                <h3 class="card-title">Project Team</h3>
+            </div>
+            <div class="card-body">
+                <div class="info-group">
+                    <label>Project Manager</label>
+                    <p>{{ project.project_manager }}</p>
+                </div>
+                <div class="info-group">
+                    <label>Technical Lead</label>
+                    <p>{{ project.technical_lead }}</p>
+                </div>
+                <div class="info-group">
+                    <label>Presales</label>
+                    <p>{{ project.presales }}</p>
+                </div>
+                <div class="info-group">
+                    <label>Sales</label>
+                    <p>{{ project.sales }}</p>
+                </div>
+                <div class="info-group">
+                    <label>Delivery Head</label>
+                    <p>{{ project.delivery_head }}</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header">
+                <h3 class="card-title">Timeline & Budget</h3>
+            </div>
+            <div class="card-body">
+                <div class="info-group">
+                    <label>Start Date</label>
+                    <p>{{ project.start_date.strftime('%B %d, %Y') if project.start_date else 'Not set' }}</p>
+                </div>
+                {% if project.planned_end_date %}
+                <div class="info-group">
+                    <label>Planned End Date</label>
+                    <p>{{ project.planned_end_date.strftime('%B %d, %Y') }}</p>
+                </div>
+                {% endif %}
+                {% if project.actual_end_date %}
+                <div class="info-group">
+                    <label>Actual End Date</label>
+                    <p>{{ project.actual_end_date.strftime('%B %d, %Y') }}</p>
+                </div>
+                {% endif %}
+                <div class="info-group">
+                    <label>Team Size</label>
+                    <p>{{ stats.total_employees }} / {{ project.planned_team_size or 'Not planned' }}</p>
+                </div>
+                {% if project.contract_value %}
+                <div class="info-group">
+                    <label>Contract Value</label>
+                    <p>{{ project.currency }} {{ "{:,.2f}".format(project.contract_value) }}</p>
+                </div>
+                {% endif %}
+                {% if project.sow_document_url %}
+                <div class="info-group">
+                    <label>SOW Document</label>
+                    <p><a href="{{ project.sow_document_url }}" target="_blank">View Document <i class="fas fa-external-link-alt"></i></a></p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Project Team Members -->
+<div class="card">
+    <div class="card-header">
+        <div class="d-flex justify-content-between align-items-center">
+            <h3 class="card-title">Team Members ({{ stats.total_employees }})</h3>
+            <div>
+                <input type="text" 
+                       class="form-control" 
+                       placeholder="Search team members..." 
+                       data-search="#team-table"
+                       style="width: 200px;">
+            </div>
+        </div>
+    </div>
+    
+    <div class="table-container">
+        <table class="table" id="team-table">
+            <thead>
+                <tr>
+                    <th>Employee</th>
+                    <th>Department</th>
+                    <th>Location</th>
+                    <th>Manager</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for employee in employees %}
+                <tr data-searchable>
+                    <td>
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="user-avatar">{{ employee.full_name[0] }}</div>
+                            <div>
+                                <div style="font-weight: 500;">{{ employee.full_name }}</div>
+                                <div class="text-muted" style="font-size: 0.8rem;">{{ employee.job_title or 'Not specified' }}</div>
+                            </div>
+                        </div>
+                    </td>
+                    <td>{{ employee.department }}</td>
+                    <td>{{ employee.location }}</td>
+                    <td>{{ employee.manager }}</td>
+                    <td>
+                        {% if employee.is_active %}
+                            <span class="badge badge-success">Active</span>
+                        {% else %}
+                            <span class="badge badge-warning">Inactive</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <a href="/admin/employees/{{ employee.id }}" 
+                           class="btn btn-sm btn-secondary"
+                           title="View Employee">
+                            <i class="fas fa-eye"></i>
+                        </a>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" class="text-center text-muted">
+                        <div style="padding: 2rem;">
+                            <i class="fas fa-users fa-2x mb-3"></i>
+                            <h5>No Team Members</h5>
+                            <p>No employees are assigned to this project yet.</p>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<style>
+.stat-card {
+    border: none;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    margin-bottom: 1rem;
+}
+
+.stat-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-right: 1rem;
+    color: white;
+    font-size: 1.2rem;
+}
+
+.stat-number {
+    font-size: 2rem;
+    font-weight: 700;
+    margin: 0;
+    color: var(--text-primary);
+}
+
+.stat-label {
+    margin: 0;
+    font-size: 0.875rem;
+    color: var(--text-muted);
+}
+
+.info-group {
+    margin-bottom: 1.5rem;
+}
+
+.info-group label {
+    font-weight: 600;
+    color: var(--text-muted);
+    font-size: 0.875rem;
+    margin-bottom: 0.25rem;
+    display: block;
+}
+
+.info-group p {
+    margin: 0;
+    color: var(--text-primary);
+}
+
+.user-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--accent-primary);
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    font-size: 0.875rem;
+}
+</style>
+
+<script>
+// Simple search functionality
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.querySelector('input[data-search]');
+    if (searchInput) {
+        searchInput.addEventListener('input', function() {
+            const searchTerm = this.value.toLowerCase();
+            const table = document.querySelector(this.dataset.search);
+            const rows = table.querySelectorAll('tbody tr[data-searchable]');
+            
+            rows.forEach(row => {
+                const text = row.textContent.toLowerCase();
+                row.style.display = text.includes(searchTerm) ? '' : 'none';
+            });
+        });
+    }
+});
+</script>
+{% endblock %}
