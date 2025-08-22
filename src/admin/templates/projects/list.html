@@ -1,0 +1,510 @@
+{% extends "base.html" %}
+
+{% block title %}Projects{% endblock %}
+{% block page_title %}Project Management{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="/admin/static/css/components/pagination.css">
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="header-content">
+        <h2 class="page-title">Projects</h2>
+        <p class="page-subtitle">Manage client projects and team assignments</p>
+    </div>
+    <div class="header-actions">
+        <a href="/admin/projects/create" class="action-btn primary">
+            <i class="fas fa-plus"></i>
+            Add Project
+        </a>
+    </div>
+</div>
+
+<div class="list-card">
+    <div class="list-header">
+        <div class="header-info">
+            <h3 class="list-title">All Projects</h3>
+            <p class="list-subtitle">{{ total }} projects found</p>
+        </div>
+        <div class="header-controls">
+            <form method="get" class="search-form">
+                <input type="text" 
+                       class="search-input" 
+                       name="search"
+                       value="{{ current_search }}"
+                       placeholder="Search projects...">
+                <select class="filter-select" name="status" onchange="this.form.submit()">
+                    <option value="">All Status</option>
+                    <option value="planning" {% if current_status == "planning" %}selected{% endif %}>Planning</option>
+                    <option value="active" {% if current_status == "active" %}selected{% endif %}>Active</option>
+                    <option value="on_hold" {% if current_status == "on_hold" %}selected{% endif %}>On Hold</option>
+                    <option value="completed" {% if current_status == "completed" %}selected{% endif %}>Completed</option>
+                    <option value="cancelled" {% if current_status == "cancelled" %}selected{% endif %}>Cancelled</option>
+                </select>
+                <input type="hidden" name="page" value="1">
+            </form>
+        </div>
+    </div>
+    
+    <div class="table-container">
+        <table class="data-table" id="projects-table">
+            <thead>
+                <tr>
+                    <th>Project</th>
+                    <th>Client</th>
+                    <th>Manager</th>
+                    <th>Team</th>
+                    <th>Timeline</th>
+                    <th>Status</th>
+                    <th>Value</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for project in projects %}
+                <tr data-searchable>
+                    <td>
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="project-icon" style="width: 32px; height: 32px; background: #6c757d; color: white; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 0.8rem;">
+                                <i class="fas fa-project-diagram"></i>
+                            </div>
+                            <div>
+                                <div style="font-weight: 500;">{{ project.name }}</div>
+                                <div class="text-muted" style="font-size: 0.8rem;">{{ project.project_code }}</div>
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        <div>
+                            <div style="font-weight: 500;">{{ project.client_name }}</div>
+                            {% if project.domain %}
+                                <div class="text-muted" style="font-size: 0.8rem;">{{ project.domain }}</div>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td>
+                        <div>
+                            <div style="font-size: 0.9rem;">{{ project.project_manager }}</div>
+                            {% if project.technical_lead != "Not assigned" %}
+                                <div class="text-muted" style="font-size: 0.8rem;">Lead: {{ project.technical_lead }}</div>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td>
+                        <div class="team-info">
+                            <span class="count-badge">{{ project.employee_count }} active</span>
+                            {% if project.planned_team_size %}
+                                <span class="team-planned">/ {{ project.planned_team_size }} planned</span>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td>
+                        <div style="font-size: 0.85rem;">
+                            <div>Start: {{ project.start_date.strftime('%Y-%m-%d') if project.start_date else 'TBD' }}</div>
+                            {% if project.planned_end_date %}
+                                <div class="text-muted">End: {{ project.planned_end_date.strftime('%Y-%m-%d') }}</div>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td>
+                        <span class="status-badge 
+                            {% if project.status == 'PLANNING' %}secondary
+                            {% elif project.status == 'ACTIVE' %}active
+                            {% elif project.status == 'ON_HOLD' %}warning
+                            {% elif project.status == 'COMPLETED' %}primary
+                            {% elif project.status == 'CANCELLED' %}danger
+                            {% else %}secondary{% endif %}">
+                            {{ project.status.title().replace('_', ' ') }}
+                        </span>
+                        {% if not project.is_active %}
+                            <div><span class="status-badge inactive">Inactive</span></div>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if project.contract_value %}
+                            <div style="font-size: 0.9rem;">{{ project.currency }} {{ "{:,.0f}".format(project.contract_value) }}</div>
+                            {% if project.is_billable %}
+                                <span class="badge badge-success" style="font-size: 0.7rem;">Billable</span>
+                            {% else %}
+                                <span class="badge badge-secondary" style="font-size: 0.7rem;">Non-billable</span>
+                            {% endif %}
+                        {% else %}
+                            <span class="text-muted">-</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div class="action-buttons">
+                            <a href="/admin/projects/{{ project.id }}" 
+                               class="table-action view"
+                               title="View Details">
+                                <i class="fas fa-eye"></i>
+                            </a>
+                            <a href="/admin/projects/{{ project.id }}/edit" 
+                               class="table-action edit"
+                               title="Edit">
+                                <i class="fas fa-edit"></i>
+                            </a>
+                            <button class="table-action delete" 
+                                    onclick="deleteProject('{{ project.id }}')"
+                                    title="Delete">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="8" class="empty-state">
+                        <div class="empty-content">
+                            <i class="fas fa-project-diagram empty-icon"></i>
+                            <h4 class="empty-title">No Projects Found</h4>
+                            <p class="empty-text">No projects have been created yet.</p>
+                            <a href="/admin/projects/create" class="action-btn primary">
+                                <i class="fas fa-plus"></i>
+                                Create First Project
+                            </a>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    
+    <!-- Pagination -->
+    {% set item_type = "projects" %}
+    {% include "components/pagination.html" %}
+</div>
+
+<script>
+function deleteProject(projectId) {
+    if (confirm('Are you sure you want to delete this project? This action cannot be undone and will affect all assigned employees.')) {
+        fetch(`/admin/projects/${projectId}/delete`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            }
+        })
+        .then(response => {
+            if (response.ok) {
+                location.reload();
+            } else {
+                alert('Failed to delete project. It may have employees assigned to it.');
+            }
+        })
+        .catch(error => {
+            alert('Error deleting project: ' + error.message);
+        });
+    }
+}
+
+// Search functionality with form submission
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.querySelector('input[name="search"]');
+    const searchForm = document.querySelector('.search-form');
+    
+    if (searchInput && searchForm) {
+        let searchTimeout;
+        
+        searchInput.addEventListener('input', function() {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => {
+                searchForm.submit();
+            }, 500); // Debounce search for 500ms
+        });
+    }
+});
+</script>
+
+<style>
+/* Page Header */
+.page-header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2rem;
+    align-items: start;
+    margin-bottom: 2rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border-default);
+}
+
+.header-content {
+    min-width: 0;
+}
+
+.page-title {
+    font-size: 1.875rem;
+    font-weight: 700;
+    margin: 0 0 0.5rem 0;
+    color: var(--text-primary);
+}
+
+.page-subtitle {
+    color: var(--text-secondary);
+    margin: 0;
+    font-size: 0.875rem;
+}
+
+.header-actions {
+    display: flex;
+    gap: 0.75rem;
+    flex-shrink: 0;
+}
+
+.action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    border-radius: 6px;
+    text-decoration: none;
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: all 0.2s ease;
+    border: none;
+    cursor: pointer;
+}
+
+.action-btn.primary {
+    background: var(--color-primary);
+    color: white;
+    border: 1px solid var(--color-primary);
+}
+
+.action-btn.primary:hover {
+    background: var(--color-primary-dark);
+    border-color: var(--color-primary-dark);
+    text-decoration: none;
+    color: white;
+}
+
+/* List Card */
+.list-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.list-header {
+    background: var(--bg-subtle);
+    border-bottom: 1px solid var(--border-default);
+    padding: 1.5rem;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2rem;
+    align-items: start;
+}
+
+.header-info {
+    min-width: 0;
+}
+
+.list-title {
+    font-size: 1.25rem;
+    font-weight: 600;
+    margin: 0 0 0.25rem 0;
+    color: var(--text-primary);
+}
+
+.list-subtitle {
+    margin: 0;
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+}
+
+.header-controls {
+    display: flex;
+    gap: 0.75rem;
+    flex-shrink: 0;
+}
+
+.search-form {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+}
+
+.search-input, .filter-select {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: 0.875rem;
+}
+
+.search-input {
+    width: 250px;
+}
+
+.filter-select {
+    width: 150px;
+}
+
+.search-input:focus, .filter-select:focus {
+    outline: none;
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px var(--color-primary-alpha);
+}
+
+/* Data Table */
+.table-container {
+    overflow-x: auto;
+}
+
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+}
+
+.data-table th {
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+    font-weight: 600;
+    padding: 0.75rem 1rem;
+    text-align: left;
+    border-bottom: 1px solid var(--border-default);
+    font-size: 0.8125rem;
+    text-transform: uppercase;
+    letter-spacing: 0.025em;
+}
+
+.data-table td {
+    padding: 1rem;
+    border-bottom: 1px solid var(--border-default);
+    color: var(--text-primary);
+}
+
+.data-table tr:hover {
+    background: var(--bg-subtle);
+}
+
+/* Project specific styles */
+.team-info {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.count-badge {
+    background: var(--info-bg);
+    color: var(--info-text);
+    padding: 0.25rem 0.75rem;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.team-planned {
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+}
+
+.status-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.75rem;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.status-badge.active {
+    background: var(--success-bg);
+    color: var(--success-text);
+}
+
+.status-badge.inactive {
+    background: var(--warning-bg);
+    color: var(--warning-text);
+}
+
+.status-badge.warning {
+    background: var(--warning-bg);
+    color: var(--warning-text);
+}
+
+.status-badge.danger {
+    background: var(--error-bg);
+    color: var(--error-text);
+}
+
+.status-badge.primary {
+    background: var(--color-primary);
+    color: white;
+}
+
+.status-badge.secondary {
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+}
+
+/* Action Buttons */
+.action-buttons {
+    display: flex;
+    gap: 0.25rem;
+}
+
+.table-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    color: var(--text-secondary);
+    text-decoration: none;
+    border: none;
+    background: transparent;
+    transition: all 0.2s ease;
+    cursor: pointer;
+}
+
+.table-action:hover {
+    background: var(--bg-subtle);
+}
+
+.table-action.view:hover {
+    color: var(--color-primary);
+}
+
+.table-action.edit:hover {
+    color: var(--color-success);
+}
+
+.table-action.delete:hover {
+    color: var(--color-danger);
+}
+
+/* Empty State */
+.empty-state {
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+.empty-content {
+    padding: 3rem 2rem;
+}
+
+.empty-icon {
+    font-size: 3rem;
+    margin-bottom: 1rem;
+    opacity: 0.5;
+}
+
+.empty-title {
+    font-size: 1.25rem;
+    font-weight: 600;
+    margin: 0 0 0.5rem 0;
+    color: var(--text-primary);
+}
+
+.empty-text {
+    margin: 0 0 1.5rem 0;
+    font-size: 0.875rem;
+}
+</style>
+{% endblock %}

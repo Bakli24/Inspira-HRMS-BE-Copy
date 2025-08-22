@@ -1,0 +1,547 @@
+{% extends "base.html" %}
+
+{% block title %}Leave Application Details{% endblock %}
+{% block page_title %}Leave Application{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="header-content">
+        <div class="breadcrumb">
+            <a href="/admin/leaves" class="breadcrumb-link">Leave Management</a>
+            <span class="breadcrumb-separator">/</span>
+            <span class="breadcrumb-current">Application Details</span>
+        </div>
+        <h2 class="page-title">{{ leave.employee.name }}'s Leave Application</h2>
+        <p class="page-subtitle">{{ leave.leave_type.name }} • {{ leave.start_date.strftime('%d %b %Y') }} to {{ leave.end_date.strftime('%d %b %Y') }}</p>
+    </div>
+    <div class="header-actions">
+        {% if leave.status.value == 'PENDING' %}
+        <button class="action-btn success" onclick="approveLeave('{{ leave.id }}')">
+            <i class="fas fa-check"></i>
+            Approve
+        </button>
+        <button class="action-btn danger" onclick="rejectLeave('{{ leave.id }}')">
+            <i class="fas fa-times"></i>
+            Reject
+        </button>
+        {% endif %}
+        <a href="/admin/leaves" class="action-btn secondary">
+            <i class="fas fa-arrow-left"></i>
+            Back to List
+        </a>
+    </div>
+</div>
+
+<div class="detail-grid">
+    <!-- Main Info Card -->
+    <div class="detail-card main-card">
+        <div class="card-header">
+            <h3 class="card-title">Leave Application Details</h3>
+            <div class="status-container">
+                {% if leave.status.value == 'PENDING' %}
+                    <span class="status-badge pending">Pending</span>
+                {% elif leave.status.value == 'APPROVED' %}
+                    <span class="status-badge approved">Approved</span>
+                {% elif leave.status.value == 'REJECTED' %}
+                    <span class="status-badge rejected">Rejected</span>
+                {% elif leave.status.value == 'CANCELLED' %}
+                    <span class="status-badge cancelled">Cancelled</span>
+                {% elif leave.status.value == 'WITHDRAWN' %}
+                    <span class="status-badge withdrawn">Withdrawn</span>
+                {% else %}
+                    <span class="status-badge">{{ leave.status.value.title() }}</span>
+                {% endif %}
+            </div>
+        </div>
+        <div class="card-content">
+            <div class="info-grid">
+                <div class="info-item">
+                    <label class="info-label">Leave Type</label>
+                    <div class="info-value leave-type-badge">{{ leave.leave_type.name }}</div>
+                </div>
+                <div class="info-item">
+                    <label class="info-label">Duration</label>
+                    <div class="info-value">
+                        <div class="date-range-detail">
+                            <span class="date-start">{{ leave.start_date.strftime('%d %b %Y') }}</span>
+                            <span class="date-separator">to</span>
+                            <span class="date-end">{{ leave.end_date.strftime('%d %b %Y') }}</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="info-item">
+                    <label class="info-label">Days Applied</label>
+                    <div class="info-value days-count">{{ leave.days_applied }} day{{ 's' if leave.days_applied != 1 else '' }}</div>
+                </div>
+                <div class="info-item">
+                    <label class="info-label">Applied Date</label>
+                    <div class="info-value">{{ leave.applied_date.strftime('%d %b %Y') if leave.applied_date else 'N/A' }}</div>
+                </div>
+                {% if leave.approved_date %}
+                <div class="info-item">
+                    <label class="info-label">{{ 'Approved' if leave.status.value == 'APPROVED' else 'Processed' }} Date</label>
+                    <div class="info-value">{{ leave.approved_date.strftime('%d %b %Y') }}</div>
+                </div>
+                {% endif %}
+                {% if leave.approved_by %}
+                <div class="info-item">
+                    <label class="info-label">{{ 'Approved' if leave.status.value == 'APPROVED' else 'Processed' }} By</label>
+                    <div class="info-value">{{ leave.approved_by }}</div>
+                </div>
+                {% endif %}
+            </div>
+            
+            {% if leave.reason %}
+            <div class="reason-section">
+                <label class="info-label">Reason</label>
+                <div class="reason-content">{{ leave.reason }}</div>
+            </div>
+            {% endif %}
+            
+            {% if leave.approver_comments %}
+            <div class="comments-section">
+                <label class="info-label">Approver Comments</label>
+                <div class="comments-content">{{ leave.approver_comments }}</div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    
+    <!-- Employee Info Card -->
+    <div class="detail-card">
+        <div class="card-header">
+            <h3 class="card-title">Employee Information</h3>
+        </div>
+        <div class="card-content">
+            <div class="employee-profile">
+                <div class="employee-avatar">
+                    {{ leave.employee.name[:2] if leave.employee.name else 'UN' }}
+                </div>
+                <div class="employee-info">
+                    <div class="employee-name">{{ leave.employee.name }}</div>
+                    <div class="employee-details">
+                        <div class="detail-item">
+                            <i class="fas fa-id-badge"></i>
+                            {{ leave.employee.employee_id }}
+                        </div>
+                        <div class="detail-item">
+                            <i class="fas fa-envelope"></i>
+                            {{ leave.employee.email }}
+                        </div>
+                        <div class="detail-item">
+                            <i class="fas fa-building"></i>
+                            {{ leave.employee.department }}
+                        </div>
+                        <div class="detail-item">
+                            <i class="fas fa-user-tie"></i>
+                            {{ leave.employee.manager }}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- System Info Card -->
+    <div class="detail-card">
+        <div class="card-header">
+            <h3 class="card-title">System Information</h3>
+        </div>
+        <div class="card-content">
+            <div class="system-info">
+                <div class="info-item">
+                    <label class="info-label">Created</label>
+                    <div class="info-value">{{ leave.created_at.strftime('%d %b %Y at %I:%M %p') if leave.created_at else 'N/A' }}</div>
+                </div>
+                <div class="info-item">
+                    <label class="info-label">Last Updated</label>
+                    <div class="info-value">{{ leave.updated_at.strftime('%d %b %Y at %I:%M %p') if leave.updated_at else 'N/A' }}</div>
+                </div>
+                <div class="info-item">
+                    <label class="info-label">Application ID</label>
+                    <div class="info-value">
+                        <code class="id-code">{{ leave.id[:8] }}...</code>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+/* Breadcrumb */
+.breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.breadcrumb-link {
+    color: var(--color-primary);
+    text-decoration: none;
+    font-size: 0.875rem;
+}
+
+.breadcrumb-link:hover {
+    text-decoration: underline;
+}
+
+.breadcrumb-separator {
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+}
+
+.breadcrumb-current {
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+}
+
+/* Page Header */
+.page-header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2rem;
+    align-items: start;
+    margin-bottom: 2rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border-default);
+}
+
+.header-content {
+    min-width: 0;
+}
+
+.page-title {
+    font-size: 1.875rem;
+    font-weight: 700;
+    margin: 0 0 0.5rem 0;
+    color: var(--text-primary);
+}
+
+.page-subtitle {
+    color: var(--text-secondary);
+    margin: 0;
+    font-size: 0.875rem;
+}
+
+.header-actions {
+    display: flex;
+    gap: 0.75rem;
+    flex-shrink: 0;
+}
+
+.action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    border-radius: 6px;
+    text-decoration: none;
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: all 0.2s ease;
+    border: none;
+    cursor: pointer;
+}
+
+.action-btn.success {
+    background: var(--color-success);
+    color: white;
+    border: 1px solid var(--color-success);
+}
+
+.action-btn.success:hover {
+    background: var(--color-success-dark);
+}
+
+.action-btn.danger {
+    background: var(--color-danger);
+    color: white;
+    border: 1px solid var(--color-danger);
+}
+
+.action-btn.danger:hover {
+    background: var(--color-danger-dark);
+}
+
+.action-btn.secondary {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    border: 1px solid var(--border-default);
+}
+
+.action-btn.secondary:hover {
+    background: var(--bg-subtle);
+}
+
+/* Detail Grid */
+.detail-grid {
+    display: grid;
+    grid-template-columns: 1fr 320px;
+    gap: 2rem;
+    align-items: start;
+}
+
+.detail-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.detail-card.main-card {
+    grid-column: 1;
+    grid-row: span 2;
+}
+
+.card-header {
+    background: var(--bg-subtle);
+    border-bottom: 1px solid var(--border-default);
+    padding: 1.5rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.card-title {
+    font-size: 1.125rem;
+    font-weight: 600;
+    margin: 0;
+    color: var(--text-primary);
+}
+
+.card-content {
+    padding: 1.5rem;
+}
+
+/* Info Grid */
+.info-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1.5rem;
+    margin-bottom: 2rem;
+}
+
+.info-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.info-label {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.025em;
+}
+
+.info-value {
+    font-size: 0.875rem;
+    color: var(--text-primary);
+    font-weight: 500;
+}
+
+/* Date Range Detail */
+.date-range-detail {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.date-separator {
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+}
+
+/* Badges */
+.status-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.75rem;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.status-badge.pending {
+    background: var(--warning-bg);
+    color: var(--warning-text);
+}
+
+.status-badge.approved {
+    background: var(--success-bg);
+    color: var(--success-text);
+}
+
+.status-badge.rejected {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+}
+
+.status-badge.cancelled, .status-badge.withdrawn {
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+}
+
+.leave-type-badge {
+    background: var(--info-bg);
+    color: var(--info-text);
+    padding: 0.25rem 0.75rem;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.days-count {
+    font-weight: 600;
+    color: var(--color-primary);
+}
+
+/* Reason and Comments */
+.reason-section, .comments-section {
+    margin-top: 1.5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border-default);
+}
+
+.reason-content, .comments-content {
+    background: var(--bg-subtle);
+    padding: 1rem;
+    border-radius: 6px;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--text-primary);
+    margin-top: 0.5rem;
+}
+
+/* Employee Profile */
+.employee-profile {
+    display: flex;
+    gap: 1rem;
+}
+
+.employee-avatar {
+    width: 48px;
+    height: 48px;
+    background: var(--color-primary);
+    color: white;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.125rem;
+    font-weight: bold;
+    flex-shrink: 0;
+}
+
+.employee-info {
+    flex: 1;
+}
+
+.employee-name {
+    font-size: 1.125rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 0.75rem;
+}
+
+.employee-details {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.detail-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+}
+
+.detail-item i {
+    width: 14px;
+    color: var(--text-tertiary);
+}
+
+/* System Info */
+.system-info {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.id-code {
+    background: var(--bg-subtle);
+    color: var(--color-primary);
+    padding: 0.25rem 0.5rem;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    border: 1px solid var(--border-default);
+}
+
+/* Responsive */
+@media (max-width: 1024px) {
+    .detail-grid {
+        grid-template-columns: 1fr;
+        gap: 1.5rem;
+    }
+    
+    .detail-card.main-card {
+        grid-column: 1;
+        grid-row: auto;
+    }
+    
+    .info-grid {
+        grid-template-columns: 1fr;
+    }
+}
+</style>
+
+<script>
+function approveLeave(leaveId) {
+    if (confirm('Are you sure you want to approve this leave application?')) {
+        fetch(`/admin/leaves/${leaveId}/approve`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            }
+        })
+        .then(response => {
+            if (response.ok) {
+                location.reload();
+            } else {
+                alert('Failed to approve leave application.');
+            }
+        })
+        .catch(error => {
+            alert('Error approving leave: ' + error.message);
+        });
+    }
+}
+
+function rejectLeave(leaveId) {
+    if (confirm('Are you sure you want to reject this leave application?')) {
+        fetch(`/admin/leaves/${leaveId}/reject`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            }
+        })
+        .then(response => {
+            if (response.ok) {
+                location.reload();
+            } else {
+                alert('Failed to reject leave application.');
+            }
+        })
+        .catch(error => {
+            alert('Error rejecting leave: ' + error.message);
+        });
+    }
+}
+</script>
+{% endblock %}

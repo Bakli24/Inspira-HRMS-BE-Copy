@@ -1,0 +1,604 @@
+{% extends "base.html" %}
+
+{% block title %}Locations{% endblock %}
+{% block page_title %}Location Management{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="/admin/static/css/components/pagination.css">
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="header-content">
+        <h2 class="page-title">Locations</h2>
+        <p class="page-subtitle">Manage office locations and work sites</p>
+    </div>
+    <div class="header-actions">
+        <a href="/admin/locations/create" class="action-btn primary">
+            <i class="fas fa-plus"></i>
+            Add Location
+        </a>
+    </div>
+</div>
+
+<div class="list-card">
+    <div class="list-header">
+        <div class="header-info">
+            <h3 class="list-title">All Locations</h3>
+            <p class="list-subtitle">{{ total }} locations found</p>
+        </div>
+        <div class="header-controls">
+            <form method="get" class="search-form">
+                <input type="text" 
+                       class="search-input" 
+                       name="search"
+                       value="{{ current_search }}"
+                       placeholder="Search locations...">
+                <select class="filter-select" name="status" onchange="this.form.submit()">
+                    <option value="">All Status</option>
+                    <option value="active" {% if current_status == "active" %}selected{% endif %}>Active</option>
+                    <option value="inactive" {% if current_status == "inactive" %}selected{% endif %}>Inactive</option>
+                </select>
+                <input type="hidden" name="page" value="1">
+            </form>
+        </div>
+    </div>
+    
+    <div class="table-container">
+        <table class="data-table" id="locations-table">
+            <thead>
+                <tr>
+                    <th>Location</th>
+                    <th>Code</th>
+                    <th>Type</th>
+                    <th>Address</th>
+                    <th>Employees</th>
+                    <th>Capacity</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for location in locations %}
+                <tr data-searchable>
+                    <td>
+                        <div class="location-info">
+                            <div class="location-icon">
+                                <i class="fas fa-map-marker-alt"></i>
+                            </div>
+                            <div class="location-details">
+                                <div class="location-name">{{ location.name }}</div>
+                                {% if location.description %}
+                                <div class="location-description">{{ location.description }}</div>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        {% if location.location_code %}
+                            <code class="code-badge">{{ location.location_code }}</code>
+                        {% else %}
+                            <span class="text-muted">No code</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if location.location_type %}
+                            <span class="type-badge {{ location.location_type|lower }}">
+                                {% if location.location_type|lower == 'office' %}
+                                    <i class="fas fa-building"></i>
+                                {% elif location.location_type|lower == 'remote' %}
+                                    <i class="fas fa-home"></i>
+                                {% elif location.location_type|lower == 'hybrid' %}
+                                    <i class="fas fa-sync-alt"></i>
+                                {% endif %}
+                                {{ location.location_type }}
+                            </span>
+                        {% else %}
+                            <span class="text-muted">Not specified</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if location.address_line1 %}
+                            <div class="address-info">
+                                <div class="address-line">{{ location.address_line1 }}</div>
+                                {% if location.city and location.country %}
+                                <div class="address-meta">{{ location.city }}, {{ location.country }}</div>
+                                {% endif %}
+                            </div>
+                        {% else %}
+                            <span class="text-muted">No address</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <span class="count-badge">{{ location.employee_count }} employees</span>
+                    </td>
+                    <td>
+                        {% if location.capacity %}
+                            <div class="capacity-info">
+                                <span class="capacity-number">{{ location.capacity }}</span>
+                                <span class="capacity-label">seats</span>
+                            </div>
+                        {% else %}
+                            <span class="text-muted">No limit</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if location.is_active %}
+                            <span class="status-badge active">
+                                <span class="status-indicator status-online"></span>
+                                Active
+                            </span>
+                        {% else %}
+                            <span class="status-badge inactive">
+                                <span class="status-indicator status-offline"></span>
+                                Inactive
+                            </span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div class="action-buttons">
+                            <a href="/admin/locations/{{ location.id }}" 
+                               class="table-action view"
+                               title="View Details">
+                                <i class="fas fa-eye"></i>
+                            </a>
+                            <a href="/admin/locations/{{ location.id }}/edit" 
+                               class="table-action edit"
+                               title="Edit">
+                                <i class="fas fa-edit"></i>
+                            </a>
+                            <button class="table-action delete" 
+                                    onclick="deleteLocation('{{ location.id }}')"
+                                    title="Delete">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="8" class="empty-state">
+                        <div class="empty-content">
+                            <i class="fas fa-map-marker-alt empty-icon"></i>
+                            <h4 class="empty-title">No Locations Found</h4>
+                            <p class="empty-text">Start by adding your first office location or work site.</p>
+                            <a href="/admin/locations/create" class="action-btn primary">
+                                <i class="fas fa-plus"></i>
+                                Add First Location
+                            </a>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    
+    <!-- Pagination -->
+    {% set item_type = "locations" %}
+    {% include "components/pagination.html" %}
+</div>
+
+<script>
+function deleteLocation(locationId) {
+    if (confirm('Are you sure you want to delete this location? This action cannot be undone.')) {
+        fetch(`/admin/locations/${locationId}/delete`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            }
+        })
+        .then(response => {
+            if (response.ok) {
+                location.reload();
+            } else {
+                alert('Failed to delete location. It may have employees assigned to it.');
+            }
+        })
+        .catch(error => {
+            alert('Error deleting location: ' + error.message);
+        });
+    }
+}
+
+// Search functionality with form submission
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.querySelector('input[name="search"]');
+    const searchForm = document.querySelector('.search-form');
+    
+    if (searchInput && searchForm) {
+        let searchTimeout;
+        
+        searchInput.addEventListener('input', function() {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => {
+                searchForm.submit();
+            }, 500); // Debounce search for 500ms
+        });
+    }
+});
+</script>
+
+<style>
+/* Page Header */
+.page-header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2rem;
+    align-items: start;
+    margin-bottom: 2rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border-default);
+}
+
+.header-content {
+    min-width: 0;
+}
+
+.page-title {
+    font-size: 1.875rem;
+    font-weight: 700;
+    margin: 0 0 0.5rem 0;
+    color: var(--text-primary);
+}
+
+.page-subtitle {
+    color: var(--text-secondary);
+    margin: 0;
+    font-size: 0.875rem;
+}
+
+.header-actions {
+    display: flex;
+    gap: 0.75rem;
+    flex-shrink: 0;
+}
+
+.action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    border-radius: 6px;
+    text-decoration: none;
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: all 0.2s ease;
+    border: none;
+    cursor: pointer;
+}
+
+.action-btn.primary {
+    background: var(--color-primary);
+    color: white;
+    border: 1px solid var(--color-primary);
+}
+
+.action-btn.primary:hover {
+    background: var(--color-primary-dark);
+    border-color: var(--color-primary-dark);
+    text-decoration: none;
+    color: white;
+}
+
+/* List Card */
+.list-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.list-header {
+    background: var(--bg-subtle);
+    border-bottom: 1px solid var(--border-default);
+    padding: 1.5rem;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2rem;
+    align-items: start;
+}
+
+.header-info {
+    min-width: 0;
+}
+
+.list-title {
+    font-size: 1.25rem;
+    font-weight: 600;
+    margin: 0 0 0.25rem 0;
+    color: var(--text-primary);
+}
+
+.list-subtitle {
+    margin: 0;
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+}
+
+.header-controls {
+    display: flex;
+    gap: 0.75rem;
+    flex-shrink: 0;
+}
+
+.search-form {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+}
+
+.search-input, .filter-select {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: 0.875rem;
+}
+
+.search-input {
+    width: 250px;
+}
+
+.filter-select {
+    width: 150px;
+}
+
+.search-input:focus, .filter-select:focus {
+    outline: none;
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px var(--color-primary-alpha);
+}
+
+/* Data Table */
+.table-container {
+    overflow-x: auto;
+}
+
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+}
+
+.data-table th {
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+    font-weight: 600;
+    padding: 0.75rem 1rem;
+    text-align: left;
+    border-bottom: 1px solid var(--border-default);
+    font-size: 0.8125rem;
+    text-transform: uppercase;
+    letter-spacing: 0.025em;
+}
+
+.data-table td {
+    padding: 1rem;
+    border-bottom: 1px solid var(--border-default);
+    color: var(--text-primary);
+}
+
+.data-table tr:hover {
+    background: var(--bg-subtle);
+}
+
+/* Location Info */
+.location-info {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.location-icon {
+    width: 32px;
+    height: 32px;
+    background: var(--color-primary);
+    color: white;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.8rem;
+    font-weight: bold;
+    flex-shrink: 0;
+}
+
+.location-details {
+    min-width: 0;
+}
+
+.location-name {
+    font-weight: 500;
+    color: var(--text-primary);
+    margin-bottom: 0.125rem;
+}
+
+.location-description {
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+}
+
+/* Badges and Text */
+.code-badge {
+    background: var(--bg-subtle);
+    color: var(--color-primary);
+    padding: 0.25rem 0.5rem;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    border: 1px solid var(--border-default);
+}
+
+.type-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.75rem;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    text-transform: capitalize;
+}
+
+.type-badge.office {
+    background: var(--info-bg);
+    color: var(--info-text);
+}
+
+.type-badge.remote {
+    background: var(--success-bg);
+    color: var(--success-text);
+}
+
+.type-badge.hybrid {
+    background: var(--warning-bg);
+    color: var(--warning-text);
+}
+
+.address-info {
+    max-width: 200px;
+}
+
+.address-line {
+    font-size: 0.875rem;
+    color: var(--text-primary);
+    margin-bottom: 0.125rem;
+}
+
+.address-meta {
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+}
+
+.count-badge {
+    background: var(--info-bg);
+    color: var(--info-text);
+    padding: 0.25rem 0.75rem;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.capacity-info {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.capacity-number {
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+.capacity-label {
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+}
+
+.status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.75rem;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.status-badge.active {
+    background: var(--success-bg);
+    color: var(--success-text);
+}
+
+.status-badge.inactive {
+    background: var(--warning-bg);
+    color: var(--warning-text);
+}
+
+.status-indicator {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.status-indicator.status-online {
+    background: var(--success-text);
+}
+
+.status-indicator.status-offline {
+    background: var(--warning-text);
+}
+
+.text-muted {
+    color: var(--text-secondary);
+}
+
+/* Action Buttons */
+.action-buttons {
+    display: flex;
+    gap: 0.25rem;
+}
+
+.table-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    color: var(--text-secondary);
+    text-decoration: none;
+    border: none;
+    background: transparent;
+    transition: all 0.2s ease;
+    cursor: pointer;
+}
+
+.table-action:hover {
+    background: var(--bg-subtle);
+}
+
+.table-action.view:hover {
+    color: var(--color-primary);
+}
+
+.table-action.edit:hover {
+    color: var(--color-success);
+}
+
+.table-action.delete:hover {
+    color: var(--color-danger);
+}
+
+/* Empty State */
+.empty-state {
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+.empty-content {
+    padding: 3rem 2rem;
+}
+
+.empty-icon {
+    font-size: 3rem;
+    margin-bottom: 1rem;
+    opacity: 0.5;
+}
+
+.empty-title {
+    font-size: 1.25rem;
+    font-weight: 600;
+    margin: 0 0 0.5rem 0;
+    color: var(--text-primary);
+}
+
+.empty-text {
+    margin: 0 0 1.5rem 0;
+    font-size: 0.875rem;
+}
+</style>
+{% endblock %}

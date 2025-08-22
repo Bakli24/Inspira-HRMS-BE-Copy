@@ -1,0 +1,617 @@
+{% extends "base.html" %}
+
+{% block title %}Workflow Templates{% endblock %}
+{% block page_title %}Workflow Templates{% endblock %}
+
+{% block extra_head %}
+<style>
+    .template-card {
+        background: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        padding: 1.5rem;
+        margin-bottom: 1rem;
+        transition: all 0.2s ease;
+    }
+    
+    .template-card:hover {
+        border-color: var(--primary-color);
+        box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    }
+    
+    .template-header {
+        display: flex;
+        justify-content: between;
+        align-items: start;
+        margin-bottom: 1rem;
+    }
+    
+    .template-type {
+        background: var(--primary-color);
+        color: white;
+        padding: 0.25rem 0.75rem;
+        border-radius: 20px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-transform: uppercase;
+    }
+    
+    .template-version {
+        background: var(--bg-secondary);
+        color: var(--text-secondary);
+        padding: 0.125rem 0.5rem;
+        border-radius: 12px;
+        font-size: 0.75rem;
+    }
+    
+    .approval-flow {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin: 1rem 0;
+        padding: 1rem;
+        background: var(--bg-light);
+        border-radius: 8px;
+    }
+    
+    .approval-step {
+        background: var(--primary-color);
+        color: white;
+        padding: 0.5rem 1rem;
+        border-radius: 20px;
+        font-size: 0.75rem;
+        font-weight: 500;
+    }
+    
+    .approval-arrow {
+        color: var(--text-secondary);
+    }
+    
+    .stats-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 0.5rem;
+        margin-top: 1rem;
+    }
+    
+    .stat-mini {
+        text-align: center;
+        padding: 0.5rem;
+        background: var(--bg-secondary);
+        border-radius: 6px;
+    }
+    
+    .stat-mini .number {
+        font-weight: 700;
+        color: var(--primary-color);
+        display: block;
+    }
+    
+    .stat-mini .label {
+        font-size: 0.75rem;
+        color: var(--text-secondary);
+    }
+    
+    .template-actions {
+        display: flex;
+        gap: 0.5rem;
+        margin-top: 1rem;
+    }
+    
+    .active-badge {
+        background: #e8f5e8;
+        color: #2e7d32;
+        padding: 0.125rem 0.5rem;
+        border-radius: 12px;
+        font-size: 0.75rem;
+        font-weight: 500;
+    }
+    
+    .inactive-badge {
+        background: #ffebee;
+        color: #c62828;
+        padding: 0.125rem 0.5rem;
+        border-radius: 12px;
+        font-size: 0.75rem;
+        font-weight: 500;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="d-flex justify-content-between align-items-center">
+        <div>
+            <h1 class="page-title">Workflow Templates</h1>
+            <p class="page-subtitle">Manage and configure workflow approval processes</p>
+        </div>
+        <div class="d-flex gap-2">
+            <button class="btn btn-outline-primary" onclick="importTemplates()">
+                <i class="fas fa-upload"></i> Import Templates
+            </button>
+            <button class="btn btn-primary" onclick="createTemplate()">
+                <i class="fas fa-plus"></i> Create Template
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Template Statistics -->
+<div class="row mb-4">
+    <div class="col-md-3">
+        <div class="card text-center">
+            <div class="card-body">
+                <h3 class="text-primary">{{ stats.total_templates }}</h3>
+                <p class="text-muted mb-0">Total Templates</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center">
+            <div class="card-body">
+                <h3 class="text-success">{{ stats.active_templates }}</h3>
+                <p class="text-muted mb-0">Active Templates</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center">
+            <div class="card-body">
+                <h3 class="text-info">{{ stats.total_workflows_this_month }}</h3>
+                <p class="text-muted mb-0">Workflows This Month</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center">
+            <div class="card-body">
+                <h3 class="text-warning">{{ stats.avg_approval_time }}</h3>
+                <p class="text-muted mb-0">Avg Approval Time</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Template Cards -->
+<div class="row">
+    {% for template in workflow_definitions %}
+    <div class="col-lg-6 col-xl-4">
+        <div class="template-card">
+            <div class="template-header">
+                <div class="flex-grow-1">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <span class="template-type">{{ template.workflow_type.value.replace('_', ' ') }}</span>
+                        <span class="template-version">v{{ template.version }}</span>
+                        {% if template.is_active %}
+                            <span class="active-badge">Active</span>
+                        {% else %}
+                            <span class="inactive-badge">Inactive</span>
+                        {% endif %}
+                    </div>
+                    <h5 class="mb-1">{{ template.name }}</h5>
+                    {% if template.description %}
+                    <p class="text-muted mb-0" style="font-size: 0.875rem;">
+                        {{ template.description[:100] }}{% if template.description|length > 100 %}...{% endif %}
+                    </p>
+                    {% endif %}
+                </div>
+            </div>
+            
+            <!-- Approval Flow Visualization -->
+            <div class="approval-flow">
+                {% set approval_chain = template.approval_chain.get('chain', []) %}
+                {% for step in approval_chain[:3] %}
+                <span class="approval-step">{{ step.approver_type }}</span>
+                {% if not loop.last %}
+                    <i class="fas fa-arrow-right approval-arrow"></i>
+                {% endif %}
+                {% endfor %}
+                {% if approval_chain|length > 3 %}
+                    <span class="text-muted">+{{ approval_chain|length - 3 }} more</span>
+                {% endif %}
+            </div>
+            
+            <!-- Template Configuration -->
+            <div class="row text-center mt-3">
+                <div class="col-4">
+                    <div class="fw-bold text-primary">{{ template.max_approval_days }}</div>
+                    <small class="text-muted">Max Days</small>
+                </div>
+                <div class="col-4">
+                    <div class="fw-bold text-success">
+                        {% if template.requires_hr_approval %}
+                            <i class="fas fa-check"></i>
+                        {% else %}
+                            <i class="fas fa-times"></i>
+                        {% endif %}
+                    </div>
+                    <small class="text-muted">HR Required</small>
+                </div>
+                <div class="col-4">
+                    <div class="fw-bold text-info">
+                        {% if template.allow_self_approval %}
+                            <i class="fas fa-check"></i>
+                        {% else %}
+                            <i class="fas fa-times"></i>
+                        {% endif %}
+                    </div>
+                    <small class="text-muted">Self Approval</small>
+                </div>
+            </div>
+            
+            <!-- Usage Statistics -->
+            <div class="stats-grid">
+                <div class="stat-mini">
+                    <span class="number">{{ template.workflow_instances|length }}</span>
+                    <span class="label">Total Usage</span>
+                </div>
+                <div class="stat-mini">
+                    <span class="number">{{ template.workflow_instances|selectattr('status.value', 'equalto', 'IN_PROGRESS')|list|length }}</span>
+                    <span class="label">Active</span>
+                </div>
+                <div class="stat-mini">
+                    <span class="number">{{ template.workflow_instances|selectattr('status.value', 'equalto', 'APPROVED')|list|length }}</span>
+                    <span class="label">Approved</span>
+                </div>
+            </div>
+            
+            <!-- Actions -->
+            <div class="template-actions">
+                <a href="/admin/workflow-definitions/{{ template.id }}" class="btn btn-outline-primary btn-sm flex-fill">
+                    <i class="fas fa-eye"></i> View Details
+                </a>
+                <button class="btn btn-outline-secondary btn-sm" onclick="duplicateTemplate('{{ template.id }}')">
+                    <i class="fas fa-copy"></i>
+                </button>
+                <button class="btn btn-outline-warning btn-sm" onclick="editTemplate('{{ template.id }}')">
+                    <i class="fas fa-edit"></i>
+                </button>
+                {% if template.is_active %}
+                <button class="btn btn-outline-danger btn-sm" onclick="deactivateTemplate('{{ template.id }}')">
+                    <i class="fas fa-pause"></i>
+                </button>
+                {% else %}
+                <button class="btn btn-outline-success btn-sm" onclick="activateTemplate('{{ template.id }}')">
+                    <i class="fas fa-play"></i>
+                </button>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% else %}
+    <div class="col-12">
+        <div class="text-center py-5">
+            <i class="fas fa-cogs fa-3x text-muted mb-3"></i>
+            <h4 class="text-muted">No Workflow Templates Found</h4>
+            <p class="text-muted">Create your first workflow template to get started.</p>
+            <button class="btn btn-primary" onclick="createTemplate()">
+                <i class="fas fa-plus"></i> Create First Template
+            </button>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- Create/Edit Template Modal -->
+<div class="modal fade" id="templateModal" tabindex="-1" data-bs-backdrop="static">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Create Workflow Template</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="templateForm">
+                    <div class="row">
+                        <div class="col-md-8">
+                            <div class="mb-3">
+                                <label class="form-label">Template Name</label>
+                                <input type="text" class="form-control" id="templateName" required>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="mb-3">
+                                <label class="form-label">Version</label>
+                                <input type="text" class="form-control" id="templateVersion" value="1.0">
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label">Workflow Type</label>
+                        <select class="form-select" id="workflowType" required>
+                            <option value="">Select Type</option>
+                            {% for type in workflow_types %}
+                            <option value="{{ type.value }}">{{ type.value.replace('_', ' ').title() }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label">Description</label>
+                        <textarea class="form-control" id="templateDescription" rows="3"></textarea>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-4">
+                            <div class="mb-3">
+                                <label class="form-label">Max Approval Days</label>
+                                <input type="number" class="form-control" id="maxApprovalDays" value="30" min="1" max="365">
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="mb-3 form-check pt-4">
+                                <input type="checkbox" class="form-check-input" id="requiresHR">
+                                <label class="form-check-label" for="requiresHR">Requires HR Approval</label>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="mb-3 form-check pt-4">
+                                <input type="checkbox" class="form-check-input" id="allowSelfApproval">
+                                <label class="form-check-label" for="allowSelfApproval">Allow Self Approval</label>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label">
+                            Approval Chain
+                            <button type="button" class="btn btn-outline-primary btn-sm ms-2" onclick="addApprovalStep()">
+                                <i class="fas fa-plus"></i> Add Step
+                            </button>
+                        </label>
+                        <div id="approvalChain">
+                            <!-- Approval steps will be added here -->
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="saveTemplate()">Save Template</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let approvalStepCount = 0;
+
+function createTemplate() {
+    document.getElementById('templateForm').reset();
+    document.getElementById('approvalChain').innerHTML = '';
+    approvalStepCount = 0;
+    addApprovalStep(); // Add first step by default
+    
+    const modal = new bootstrap.Modal(document.getElementById('templateModal'));
+    modal.show();
+}
+
+function addApprovalStep() {
+    approvalStepCount++;
+    const stepHtml = `
+        <div class="approval-step-form border rounded p-3 mb-2" data-step="${approvalStepCount}">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h6 class="mb-0">Step ${approvalStepCount}</h6>
+                <button type="button" class="btn btn-outline-danger btn-sm" onclick="removeApprovalStep(${approvalStepCount})">
+                    <i class="fas fa-trash"></i>
+                </button>
+            </div>
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="mb-2">
+                        <label class="form-label">Step Name</label>
+                        <input type="text" class="form-control form-control-sm" name="stepName_${approvalStepCount}" 
+                               value="Approval Level ${approvalStepCount}" required>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="mb-2">
+                        <label class="form-label">Approver Type</label>
+                        <select class="form-select form-select-sm" name="approverType_${approvalStepCount}" required>
+                            <option value="MANAGER">Manager</option>
+                            <option value="SKIP_MANAGER">Skip Level Manager</option>
+                            <option value="HR">HR</option>
+                            <option value="ADMIN">Admin</option>
+                            <option value="CUSTOM">Custom</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="row">
+                <div class="col-md-4">
+                    <div class="mb-2">
+                        <label class="form-label">Due Days</label>
+                        <input type="number" class="form-control form-control-sm" name="dueDays_${approvalStepCount}" 
+                               value="7" min="1" max="30">
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="form-check pt-4">
+                        <input type="checkbox" class="form-check-input" name="required_${approvalStepCount}" checked>
+                        <label class="form-check-label">Required</label>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="form-check pt-4">
+                        <input type="checkbox" class="form-check-input" name="canDelegate_${approvalStepCount}" checked>
+                        <label class="form-check-label">Can Delegate</label>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    document.getElementById('approvalChain').insertAdjacentHTML('beforeend', stepHtml);
+}
+
+function removeApprovalStep(stepNumber) {
+    const stepElement = document.querySelector(`[data-step="${stepNumber}"]`);
+    if (stepElement) {
+        stepElement.remove();
+    }
+}
+
+function saveTemplate() {
+    const form = document.getElementById('templateForm');
+    const formData = new FormData(form);
+    
+    // Collect approval chain data
+    const approvalChain = [];
+    const stepElements = document.querySelectorAll('.approval-step-form');
+    
+    stepElements.forEach((step, index) => {
+        const stepNumber = step.dataset.step;
+        approvalChain.push({
+            level: index + 1,
+            name: step.querySelector(`[name="stepName_${stepNumber}"]`).value,
+            approver_type: step.querySelector(`[name="approverType_${stepNumber}"]`).value,
+            required: step.querySelector(`[name="required_${stepNumber}"]`).checked,
+            can_delegate: step.querySelector(`[name="canDelegate_${stepNumber}"]`).checked,
+            due_days: parseInt(step.querySelector(`[name="dueDays_${stepNumber}"]`).value)
+        });
+    });
+    
+    const templateData = {
+        name: document.getElementById('templateName').value,
+        workflow_type: document.getElementById('workflowType').value,
+        description: document.getElementById('templateDescription').value,
+        version: document.getElementById('templateVersion').value,
+        max_approval_days: parseInt(document.getElementById('maxApprovalDays').value),
+        requires_hr_approval: document.getElementById('requiresHR').checked,
+        allow_self_approval: document.getElementById('allowSelfApproval').checked,
+        approval_chain: approvalChain
+    };
+    
+    fetch('/admin/workflow-definitions', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(templateData)
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            showAlert('Template created successfully', 'success');
+            setTimeout(() => location.reload(), 1000);
+        } else {
+            showAlert('Failed to create template: ' + data.message, 'error');
+        }
+    })
+    .catch(error => {
+        showAlert('Error creating template', 'error');
+    });
+    
+    const modal = bootstrap.Modal.getInstance(document.getElementById('templateModal'));
+    modal.hide();
+}
+
+function duplicateTemplate(templateId) {
+    fetch(`/admin/workflow-definitions/${templateId}/duplicate`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            showAlert('Template duplicated successfully', 'success');
+            setTimeout(() => location.reload(), 1000);
+        } else {
+            showAlert('Failed to duplicate template: ' + data.message, 'error');
+        }
+    });
+}
+
+function editTemplate(templateId) {
+    // Redirect to edit page
+    window.location.href = `/admin/workflow-definitions/${templateId}/edit`;
+}
+
+function activateTemplate(templateId) {
+    if (confirm('Are you sure you want to activate this template?')) {
+        fetch(`/admin/workflow-definitions/${templateId}/activate`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            }
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                showAlert('Template activated successfully', 'success');
+                setTimeout(() => location.reload(), 1000);
+            } else {
+                showAlert('Failed to activate template: ' + data.message, 'error');
+            }
+        });
+    }
+}
+
+function deactivateTemplate(templateId) {
+    if (confirm('Are you sure you want to deactivate this template? New workflows cannot be created with inactive templates.')) {
+        fetch(`/admin/workflow-definitions/${templateId}/deactivate`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            }
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                showAlert('Template deactivated successfully', 'success');
+                setTimeout(() => location.reload(), 1000);
+            } else {
+                showAlert('Failed to deactivate template: ' + data.message, 'error');
+            }
+        });
+    }
+}
+
+function importTemplates() {
+    // Create file input for import
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json';
+    input.onchange = function(e) {
+        const file = e.target.files[0];
+        if (file) {
+            const formData = new FormData();
+            formData.append('file', file);
+            
+            fetch('/admin/workflow-definitions/import', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    showAlert(`Successfully imported ${data.imported_count} templates`, 'success');
+                    setTimeout(() => location.reload(), 1000);
+                } else {
+                    showAlert('Failed to import templates: ' + data.message, 'error');
+                }
+            });
+        }
+    };
+    input.click();
+}
+
+function showAlert(message, type) {
+    const alertsContainer = document.getElementById('alerts');
+    const alert = document.createElement('div');
+    alert.className = `alert alert-${type === 'error' ? 'danger' : type} alert-dismissible fade show`;
+    alert.innerHTML = `
+        ${message}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    `;
+    alertsContainer.appendChild(alert);
+    
+    setTimeout(() => {
+        alert.remove();
+    }, 5000);
+}
+</script>
+{% endblock %}

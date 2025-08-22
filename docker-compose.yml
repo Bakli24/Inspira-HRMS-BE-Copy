@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+  hrms-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: inspira-hrms-backend:v22.08.25-fixed
+    container_name: hrms-backend-uat
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    networks:
+      - oneinspira-uat
+    environment:
+      - ENVIRONMENT=uat
+      - DEBUG=false
+      - HOST=0.0.0.0
+      - PORT=8000
+      - LOG_LEVEL=info
+      
+      # Vault configuration for environment variables
+      - VAULT_ADDR=http://hrms_vault_prod:8200
+      - VAULT_TOKEN=${VAULT_TOKEN}
+      - VAULT_SECRET_PATH=secret/UAT-backend
+      - RUN_MIGRATIONS=false
+      
+      # Application settings
+      - APP_NAME=Inspira HRMS Backend - UAT
+      - SECRET_KEY=inspira-hrms-uat-secret-key-2025
+      - JWT_ALGORITHM=HS256
+      - ACCESS_TOKEN_EXPIRE_MINUTES=1440
+      
+      # Python path and virtual environment activation
+      - PYTHONPATH=/app
+      
+    volumes:
+      - .:/app
+      - ./logs:/app/logs
+      - ./media:/app/media
+    working_dir: /app
+    entrypoint: ["/app/docker-entrypoint-vault.sh"]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+networks:
+  oneinspira-uat:
+    external: true
+    name: oneinspira-uat

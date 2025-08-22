@@ -1,0 +1,709 @@
+{% extends "base.html" %}
+
+{% block title %}Workflow Analytics{% endblock %}
+{% block page_title %}Workflow Analytics Dashboard{% endblock %}
+
+{% block extra_head %}
+<style>
+    .analytics-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 1.5rem;
+        margin-bottom: 2rem;
+    }
+    
+    .metric-card {
+        background: var(--card-bg);
+        padding: 1.5rem;
+        border-radius: 12px;
+        border: 1px solid var(--border-color);
+        position: relative;
+        overflow: hidden;
+    }
+    
+    .metric-card::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 4px;
+        background: linear-gradient(90deg, var(--primary-color), var(--accent-primary));
+    }
+    
+    .metric-number {
+        font-size: 2.5rem;
+        font-weight: 700;
+        color: var(--primary-color);
+        margin: 0;
+        line-height: 1;
+    }
+    
+    .metric-label {
+        color: var(--text-secondary);
+        font-size: 0.875rem;
+        margin: 0.5rem 0;
+        font-weight: 500;
+    }
+    
+    .metric-change {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 0.75rem;
+        margin-top: 0.5rem;
+    }
+    
+    .trend-up { color: var(--success); }
+    .trend-down { color: var(--danger); }
+    .trend-neutral { color: var(--text-secondary); }
+    
+    .chart-container {
+        background: var(--card-bg);
+        padding: 1.5rem;
+        border-radius: 12px;
+        border: 1px solid var(--border-color);
+        margin-bottom: 1.5rem;
+        position: relative;
+        height: 400px;
+    }
+    
+    .chart-container canvas {
+        max-height: 350px !important;
+    }
+    
+    .chart-container h5 {
+        margin-bottom: 1rem;
+        color: var(--text-primary);
+        font-weight: 600;
+    }
+    
+    .filters-card {
+        background: var(--card-bg);
+        padding: 1.5rem;
+        border-radius: 12px;
+        margin-bottom: 1.5rem;
+        border: 1px solid var(--border-color);
+    }
+    
+    .insight-card {
+        background: linear-gradient(135deg, #f8f9fa, #e9ecef);
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        padding: 1.5rem;
+        margin-bottom: 1.5rem;
+    }
+    
+    .insight-card h5 {
+        color: var(--primary-color);
+        margin-bottom: 1rem;
+    }
+    
+    .insight-list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+    }
+    
+    .insight-list li {
+        padding: 0.5rem 0;
+        border-bottom: 1px solid var(--border-color);
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+    }
+    
+    .insight-list li:last-child {
+        border-bottom: none;
+    }
+    
+    .insight-icon {
+        width: 2rem;
+        height: 2rem;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.875rem;
+    }
+    
+    .insight-icon.info { background: #e3f2fd; color: #1565c0; }
+    .insight-icon.warning { background: #fff3e0; color: #ef6c00; }
+    .insight-icon.success { background: #e8f5e8; color: #2e7d32; }
+    .insight-icon.danger { background: #ffebee; color: #c62828; }
+    
+    .department-performance {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+        gap: 1rem;
+        margin-top: 1rem;
+    }
+    
+    .dept-card {
+        background: var(--bg-light);
+        padding: 1rem;
+        border-radius: 8px;
+        border-left: 4px solid var(--primary-color);
+    }
+    
+    .dept-card h6 {
+        margin-bottom: 0.5rem;
+        color: var(--text-primary);
+    }
+    
+    .dept-metrics {
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.875rem;
+    }
+    
+    .export-options {
+        display: flex;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+    }
+    
+    .time-range-selector {
+        display: flex;
+        gap: 0.5rem;
+        margin-bottom: 1rem;
+    }
+    
+    .time-range-btn {
+        padding: 0.5rem 1rem;
+        border: 1px solid var(--border-color);
+        background: var(--card-bg);
+        border-radius: 6px;
+        cursor: pointer;
+        transition: all 0.2s ease;
+    }
+    
+    .time-range-btn.active {
+        background: var(--primary-color);
+        color: white;
+        border-color: var(--primary-color);
+    }
+    
+    .performance-indicator {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.125rem 0.5rem;
+        border-radius: 12px;
+        font-size: 0.75rem;
+        font-weight: 500;
+    }
+    
+    .perf-excellent { background: #e8f5e8; color: #2e7d32; }
+    .perf-good { background: #e3f2fd; color: #1565c0; }
+    .perf-average { background: #fff3e0; color: #ef6c00; }
+    .perf-poor { background: #ffebee; color: #c62828; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="d-flex justify-content-between align-items-center">
+        <div>
+            <h1 class="page-title">Workflow Analytics</h1>
+            <p class="page-subtitle">Comprehensive insights into workflow performance and trends</p>
+        </div>
+        <div class="export-options">
+            <button class="btn btn-outline-primary" onclick="exportReport('pdf')">
+                <i class="fas fa-file-pdf"></i> Export PDF
+            </button>
+            <button class="btn btn-outline-success" onclick="exportReport('excel')">
+                <i class="fas fa-file-excel"></i> Export Excel
+            </button>
+            <button class="btn btn-primary" onclick="generateReport()">
+                <i class="fas fa-chart-bar"></i> Generate Report
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Time Range Selector -->
+<div class="filters-card">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="mb-0">Analytics Period</h5>
+        <div class="time-range-selector">
+            <button class="time-range-btn {% if time_range == '7d' %}active{% endif %}" onclick="changeTimeRange('7d')">7 Days</button>
+            <button class="time-range-btn {% if time_range == '30d' %}active{% endif %}" onclick="changeTimeRange('30d')">30 Days</button>
+            <button class="time-range-btn {% if time_range == '90d' %}active{% endif %}" onclick="changeTimeRange('90d')">90 Days</button>
+            <button class="time-range-btn {% if time_range == '1y' %}active{% endif %}" onclick="changeTimeRange('1y')">1 Year</button>
+        </div>
+    </div>
+    
+    <div class="row g-3">
+        <div class="col-md-3">
+            <label class="form-label">Department</label>
+            <select id="departmentFilter" class="form-select" onchange="applyFilters()">
+                <option value="">All Departments</option>
+                {% for dept in departments %}
+                <option value="{{ dept.id }}">{{ dept.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label">Workflow Type</label>
+            <select id="workflowTypeFilter" class="form-select" onchange="applyFilters()">
+                <option value="">All Types</option>
+                {% for type in workflow_types %}
+                <option value="{{ type.value }}">{{ type.value.replace('_', ' ').title() }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label">Status</label>
+            <select id="statusFilter" class="form-select" onchange="applyFilters()">
+                <option value="">All Statuses</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+                <option value="in_progress">In Progress</option>
+                <option value="expired">Expired</option>
+            </select>
+        </div>
+        <div class="col-md-3 d-flex align-items-end">
+            <button class="btn btn-primary" onclick="refreshAnalytics()">
+                <i class="fas fa-sync"></i> Refresh
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Key Metrics -->
+<div class="analytics-grid">
+    <div class="metric-card">
+        <h3 class="metric-number">{{ metrics.total_workflows }}</h3>
+        <p class="metric-label">Total Workflows</p>
+        <div class="metric-change">
+            <i class="fas fa-arrow-{{ 'up' if metrics.workflow_change >= 0 else 'down' }} trend-{{ 'up' if metrics.workflow_change >= 0 else 'down' }}"></i>
+            <span class="trend-{{ 'up' if metrics.workflow_change >= 0 else 'down' }}">
+                {{ metrics.workflow_change|abs }}% from last period
+            </span>
+        </div>
+    </div>
+    
+    <div class="metric-card">
+        <h3 class="metric-number">{{ metrics.avg_approval_time }}</h3>
+        <p class="metric-label">Avg Approval Time (hours)</p>
+        <div class="metric-change">
+            <i class="fas fa-clock trend-{{ 'up' if metrics.approval_time_change >= 0 else 'down' }}"></i>
+            <span class="trend-{{ 'down' if metrics.approval_time_change <= 0 else 'up' }}">
+                {{ metrics.approval_time_change|abs }}% from last period
+            </span>
+        </div>
+    </div>
+    
+    <div class="metric-card">
+        <h3 class="metric-number">{{ metrics.approval_rate }}%</h3>
+        <p class="metric-label">Approval Rate</p>
+        <div class="metric-change">
+            <i class="fas fa-check-circle trend-{{ 'up' if metrics.approval_rate_change >= 0 else 'down' }}"></i>
+            <span class="trend-{{ 'up' if metrics.approval_rate_change >= 0 else 'down' }}">
+                {{ metrics.approval_rate_change|abs }}% from last period
+            </span>
+        </div>
+    </div>
+    
+    <div class="metric-card">
+        <h3 class="metric-number">{{ metrics.escalation_rate }}%</h3>
+        <p class="metric-label">Escalation Rate</p>
+        <div class="metric-change">
+            <i class="fas fa-level-up-alt trend-{{ 'down' if metrics.escalation_rate_change <= 0 else 'up' }}"></i>
+            <span class="trend-{{ 'down' if metrics.escalation_rate_change <= 0 else 'up' }}">
+                {{ metrics.escalation_rate_change|abs }}% from last period
+            </span>
+        </div>
+    </div>
+    
+    <div class="metric-card">
+        <h3 class="metric-number">{{ metrics.sla_compliance }}%</h3>
+        <p class="metric-label">SLA Compliance</p>
+        <div class="metric-change">
+            <i class="fas fa-stopwatch trend-{{ 'up' if metrics.sla_compliance_change >= 0 else 'down' }}"></i>
+            <span class="trend-{{ 'up' if metrics.sla_compliance_change >= 0 else 'down' }}">
+                {{ metrics.sla_compliance_change|abs }}% from last period
+            </span>
+        </div>
+    </div>
+    
+    <div class="metric-card">
+        <h3 class="metric-number">{{ metrics.user_satisfaction }}%</h3>
+        <p class="metric-label">User Satisfaction</p>
+        <div class="metric-change">
+            <i class="fas fa-star trend-{{ 'up' if metrics.satisfaction_change >= 0 else 'down' }}"></i>
+            <span class="trend-{{ 'up' if metrics.satisfaction_change >= 0 else 'down' }}">
+                {{ metrics.satisfaction_change|abs }}% from last period
+            </span>
+        </div>
+    </div>
+</div>
+
+<!-- Key Insights -->
+<div class="insight-card">
+    <h5><i class="fas fa-lightbulb text-warning"></i> Key Insights</h5>
+    <ul class="insight-list">
+        {% for insight in insights %}
+        <li>
+            <div class="insight-icon {{ insight.type }}">
+                <i class="fas fa-{{ insight.icon }}"></i>
+            </div>
+            <div class="flex-grow-1">
+                <strong>{{ insight.title }}</strong>
+                <div class="text-muted">{{ insight.description }}</div>
+            </div>
+        </li>
+        {% endfor %}
+    </ul>
+</div>
+
+<!-- Charts Row 1 -->
+<div class="row">
+    <div class="col-lg-8">
+        <div class="chart-container">
+            <h5>Workflow Volume Trends</h5>
+            <canvas id="volumeChart"></canvas>
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <div class="chart-container">
+            <h5>Status Distribution</h5>
+            <canvas id="statusChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- Charts Row 2 -->
+<div class="row">
+    <div class="col-lg-6">
+        <div class="chart-container">
+            <h5>Approval Time Distribution</h5>
+            <canvas id="approvalTimeChart"></canvas>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="chart-container">
+            <h5>Workflow Types Performance</h5>
+            <canvas id="typePerformanceChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- Department Performance -->
+<div class="chart-container">
+    <h5>Department Performance Overview</h5>
+    <div class="department-performance">
+        {% for dept in department_metrics %}
+        <div class="dept-card">
+            <h6>{{ dept.name }}</h6>
+            <div class="dept-metrics">
+                <div>
+                    <strong>{{ dept.total_workflows }}</strong>
+                    <small class="text-muted d-block">Total Workflows</small>
+                </div>
+                <div>
+                    <strong>{{ dept.avg_approval_time }}h</strong>
+                    <small class="text-muted d-block">Avg Time</small>
+                </div>
+                <div>
+                    <span class="performance-indicator perf-{{ dept.performance_level }}">
+                        {{ dept.performance_level.title() }}
+                    </span>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<!-- Bottleneck Analysis -->
+<div class="chart-container">
+    <h5>Bottleneck Analysis</h5>
+    <canvas id="bottleneckChart"></canvas>
+</div>
+
+<!-- Recent Activity Feed -->
+<div class="chart-container">
+    <h5>Recent Workflow Activity</h5>
+    <div class="timeline">
+        {% for activity in recent_activities %}
+        <div class="d-flex mb-3">
+            <div class="flex-shrink-0">
+                <div class="rounded-circle bg-{{ activity.type }} d-flex align-items-center justify-content-center" style="width: 2.5rem; height: 2.5rem;">
+                    <i class="fas fa-{{ activity.icon }} text-white fa-sm"></i>
+                </div>
+            </div>
+            <div class="flex-grow-1 ms-3">
+                <h6 class="mb-1">{{ activity.title }}</h6>
+                <p class="text-muted mb-1">{{ activity.description }}</p>
+                <small class="text-muted">{{ activity.timestamp.strftime('%Y-%m-%d %H:%M') }}</small>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+// Chart configurations
+const chartOptions = {
+    responsive: true,
+    maintainAspectRatio: true,
+    aspectRatio: 2,
+    interaction: {
+        intersect: false,
+        mode: 'index'
+    },
+    plugins: {
+        legend: {
+            position: 'top',
+        }
+    },
+    scales: {
+        x: {
+            display: true,
+            title: {
+                display: true,
+                text: 'Time Period'
+            }
+        },
+        y: {
+            display: true,
+            title: {
+                display: true,
+                text: 'Count'
+            },
+            beginAtZero: true
+        }
+    }
+};
+
+// Volume Trends Chart
+const volumeCtx = document.getElementById('volumeChart').getContext('2d');
+const volumeChart = new Chart(volumeCtx, {
+    type: 'line',
+    data: {
+        labels: {{ volume_chart.labels | tojson }},
+        datasets: [{
+            label: 'Workflows Created',
+            data: {{ volume_chart.created | tojson }},
+            borderColor: 'rgb(54, 162, 235)',
+            backgroundColor: 'rgba(54, 162, 235, 0.1)',
+            borderWidth: 2,
+            fill: true,
+            tension: 0.4
+        }, {
+            label: 'Workflows Completed',
+            data: {{ volume_chart.completed | tojson }},
+            borderColor: 'rgb(75, 192, 192)',
+            backgroundColor: 'rgba(75, 192, 192, 0.1)',
+            borderWidth: 2,
+            fill: true,
+            tension: 0.4
+        }]
+    },
+    options: {
+        ...chartOptions,
+        plugins: {
+            ...chartOptions.plugins,
+            title: {
+                display: false
+            }
+        }
+    }
+});
+
+// Status Distribution Chart
+const statusCtx = document.getElementById('statusChart').getContext('2d');
+const statusChart = new Chart(statusCtx, {
+    type: 'doughnut',
+    data: {
+        labels: {{ status_chart.labels | tojson }},
+        datasets: [{
+            data: {{ status_chart.data | tojson }},
+            backgroundColor: [
+                '#28a745', '#ffc107', '#17a2b8', 
+                '#dc3545', '#6c757d', '#e83e8c'
+            ]
+        }]
+    },
+    options: {
+        ...chartOptions,
+        plugins: {
+            ...chartOptions.plugins,
+            legend: {
+                position: 'bottom'
+            }
+        }
+    }
+});
+
+// Approval Time Distribution Chart
+const approvalTimeCtx = document.getElementById('approvalTimeChart').getContext('2d');
+const approvalTimeChart = new Chart(approvalTimeCtx, {
+    type: 'bar',
+    data: {
+        labels: {{ approval_time_chart.labels | tojson }},
+        datasets: [{
+            label: 'Number of Workflows',
+            data: {{ approval_time_chart.data | tojson }},
+            backgroundColor: 'rgba(54, 162, 235, 0.8)',
+            borderColor: 'rgb(54, 162, 235)',
+            borderWidth: 1
+        }]
+    },
+    options: {
+        ...chartOptions,
+        scales: {
+            y: {
+                beginAtZero: true
+            }
+        }
+    }
+});
+
+// Type Performance Chart
+const typePerformanceCtx = document.getElementById('typePerformanceChart').getContext('2d');
+const typePerformanceChart = new Chart(typePerformanceCtx, {
+    type: 'horizontalBar',
+    data: {
+        labels: {{ type_performance_chart.labels | tojson }},
+        datasets: [{
+            label: 'Avg Approval Time (hours)',
+            data: {{ type_performance_chart.data | tojson }},
+            backgroundColor: 'rgba(255, 99, 132, 0.8)',
+            borderColor: 'rgb(255, 99, 132)',
+            borderWidth: 1
+        }]
+    },
+    options: {
+        ...chartOptions,
+        indexAxis: 'y',
+        scales: {
+            x: {
+                beginAtZero: true
+            }
+        }
+    }
+});
+
+// Bottleneck Analysis Chart
+const bottleneckCtx = document.getElementById('bottleneckChart').getContext('2d');
+const bottleneckChart = new Chart(bottleneckCtx, {
+    type: 'bar',
+    data: {
+        labels: {{ bottleneck_chart.labels | tojson }},
+        datasets: [{
+            label: 'Avg Processing Time (hours)',
+            data: {{ bottleneck_chart.data | tojson }},
+            backgroundColor: function(context) {
+                const value = context.parsed.y;
+                if (value > 48) return 'rgba(220, 53, 69, 0.8)';  // Red for > 48h
+                if (value > 24) return 'rgba(255, 193, 7, 0.8)';   // Yellow for > 24h
+                return 'rgba(40, 167, 69, 0.8)';                   // Green for <= 24h
+            },
+            borderWidth: 1
+        }]
+    },
+    options: {
+        ...chartOptions,
+        scales: {
+            y: {
+                beginAtZero: true,
+                title: {
+                    display: true,
+                    text: 'Hours'
+                }
+            }
+        }
+    }
+});
+
+// Functions
+function changeTimeRange(range) {
+    const url = new URL(window.location);
+    url.searchParams.set('time_range', range);
+    window.location.href = url.toString();
+}
+
+function applyFilters() {
+    const department = document.getElementById('departmentFilter').value;
+    const workflowType = document.getElementById('workflowTypeFilter').value;
+    const status = document.getElementById('statusFilter').value;
+    
+    const url = new URL(window.location);
+    if (department) url.searchParams.set('department', department);
+    else url.searchParams.delete('department');
+    
+    if (workflowType) url.searchParams.set('workflow_type', workflowType);
+    else url.searchParams.delete('workflow_type');
+    
+    if (status) url.searchParams.set('status', status);
+    else url.searchParams.delete('status');
+    
+    window.location.href = url.toString();
+}
+
+function refreshAnalytics() {
+    window.location.reload();
+}
+
+function exportReport(format) {
+    const params = new URLSearchParams(window.location.search);
+    params.set('export', format);
+    window.open('/admin/workflow-analytics/export?' + params.toString());
+}
+
+function generateReport() {
+    fetch('/admin/workflow-analytics/generate-report', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+            time_range: '{{ time_range }}',
+            filters: {
+                department: document.getElementById('departmentFilter').value,
+                workflow_type: document.getElementById('workflowTypeFilter').value,
+                status: document.getElementById('statusFilter').value
+            }
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            showAlert('Report generated successfully', 'success');
+            if (data.download_url) {
+                window.open(data.download_url);
+            }
+        } else {
+            showAlert('Failed to generate report: ' + data.message, 'error');
+        }
+    })
+    .catch(error => {
+        showAlert('Error generating report', 'error');
+    });
+}
+
+function showAlert(message, type) {
+    const alertsContainer = document.getElementById('alerts');
+    const alert = document.createElement('div');
+    alert.className = `alert alert-${type === 'error' ? 'danger' : type} alert-dismissible fade show`;
+    alert.innerHTML = `
+        ${message}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    `;
+    alertsContainer.appendChild(alert);
+    
+    setTimeout(() => {
+        alert.remove();
+    }, 5000);
+}
+
+// Auto-refresh every 5 minutes
+setInterval(() => {
+    refreshAnalytics();
+}, 5 * 60 * 1000);
+</script>
+{% endblock %}

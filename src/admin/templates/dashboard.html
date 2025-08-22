@@ -1,0 +1,344 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Dashboard Overview{% endblock %}
+
+{% block content %}
+<div class="dashboard-grid">
+    <!-- Stats Cards Row -->
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="stat-content">
+                <div class="stat-info">
+                    <div class="stat-number">{{ stats.total_employees }}</div>
+                    <div class="stat-label">System Users</div>
+                </div>
+                <div class="stat-icon">
+                    <i class="fas fa-users"></i>
+                </div>
+            </div>
+            <div class="stat-change positive">
+                <i class="fas fa-arrow-up"></i>
+                <span>{{ stats.recent_logins }} recent logins</span>
+            </div>
+        </div>
+        
+        <div class="stat-card">
+            <div class="stat-content">
+                <div class="stat-info">
+                    <div class="stat-number">{{ stats.total_employees }}</div>
+                    <div class="stat-label">Total Employees</div>
+                </div>
+                <div class="stat-icon">
+                    <i class="fas fa-id-card"></i>
+                </div>
+            </div>
+            <div class="stat-change positive">
+                <i class="fas fa-check-circle"></i>
+                <span>{{ stats.active_employees }} active</span>
+            </div>
+        </div>
+        
+        <div class="stat-card">
+            <div class="stat-content">
+                <div class="stat-info">
+                    <div class="stat-number">{{ stats.total_departments }}</div>
+                    <div class="stat-label">Departments</div>
+                </div>
+                <div class="stat-icon">
+                    <i class="fas fa-sitemap"></i>
+                </div>
+            </div>
+            <div class="stat-change neutral">
+                <i class="fas fa-minus"></i>
+                <span>No change</span>
+            </div>
+        </div>
+        
+        <div class="stat-card">
+            <div class="stat-content">
+                <div class="stat-info">
+                    <div class="stat-number">{{ stats.total_projects }}</div>
+                    <div class="stat-label">Active Projects</div>
+                </div>
+                <div class="stat-icon">
+                    <i class="fas fa-project-diagram"></i>
+                </div>
+            </div>
+            <div class="stat-change positive">
+                <i class="fas fa-plus"></i>
+                <span>2 new this month</span>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Main Content Grid -->
+    <div style="display: grid; grid-template-columns: 2fr 1fr; gap: var(--space-6); margin-top: var(--space-6);">
+        <!-- Quick Actions -->
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">Quick Actions</h2>
+                <p class="card-subtitle">Common administrative tasks</p>
+            </div>
+            <div class="card-body">
+                <div class="quick-actions-grid">
+                    <a href="/admin/employees/create" class="quick-action-card">
+                        <div class="quick-action-icon">
+                            <i class="fas fa-id-card-alt"></i>
+                        </div>
+                        <div class="quick-action-content">
+                            <h4>Add Employee</h4>
+                            <p>Create employee record</p>
+                        </div>
+                    </a>
+                    
+                    <a href="/admin/seeds" class="quick-action-card">
+                        <div class="quick-action-icon">
+                            <i class="fas fa-seedling"></i>
+                        </div>
+                        <div class="quick-action-content">
+                            <h4>Seed Data</h4>
+                            <p>Initialize system data</p>
+                        </div>
+                    </a>
+                    
+                    <a href="/admin/system-health" class="quick-action-card">
+                        <div class="quick-action-icon">
+                            <i class="fas fa-heartbeat"></i>
+                        </div>
+                        <div class="quick-action-content">
+                            <h4>System Health</h4>
+                            <p>Check system status</p>
+                        </div>
+                    </a>
+                    
+                    <a href="/admin/database" class="quick-action-card">
+                        <div class="quick-action-icon">
+                            <i class="fas fa-database"></i>
+                        </div>
+                        <div class="quick-action-content">
+                            <h4>Database</h4>
+                            <p>Manage database</p>
+                        </div>
+                    </a>
+                    
+                    <a href="/admin/jwt-generator" class="quick-action-card">
+                        <div class="quick-action-icon">
+                            <i class="fas fa-key"></i>
+                        </div>
+                        <div class="quick-action-content">
+                            <h4>JWT Generator</h4>
+                            <p>Generate API tokens</p>
+                        </div>
+                    </a>
+                    
+                    <a href="/admin/api-docs" class="quick-action-card">
+                        <div class="quick-action-icon">
+                            <i class="fas fa-code"></i>
+                        </div>
+                        <div class="quick-action-content">
+                            <h4>API Docs</h4>
+                            <p>View API documentation</p>
+                        </div>
+                    </a>
+                    
+                    {% if current_user and (current_user.is_admin or current_user.is_hr or current_user.is_manager) %}
+                    <a href="/admin/file-upload" class="quick-action-card">
+                        <div class="quick-action-icon">
+                            <i class="fas fa-file-upload"></i>
+                        </div>
+                        <div class="quick-action-content">
+                            <h4>File Upload</h4>
+                            <p>Upload Excel files</p>
+                        </div>
+                    </a>
+                    
+                    <a href="/admin/roster-explorer" class="quick-action-card">
+                        <div class="quick-action-icon">
+                            <i class="fas fa-search"></i>
+                        </div>
+                        <div class="quick-action-content">
+                            <h4>Roster Explorer</h4>
+                            <p>Lookup employee shifts</p>
+                        </div>
+                    </a>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        
+        <!-- System Status -->
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">System Status</h2>
+                <div class="badge badge-success">All Systems Operational</div>
+            </div>
+            <div class="card-body">
+                <div class="status-list">
+                    <div class="status-item">
+                        <div class="status-indicator success"></div>
+                        <div>
+                            <div class="status-name">Database</div>
+                            <div class="status-detail">PostgreSQL Connected</div>
+                        </div>
+                    </div>
+                    
+                    <div class="status-item">
+                        <div class="status-indicator success"></div>
+                        <div>
+                            <div class="status-name">API Server</div>
+                            <div class="status-detail">FastAPI Running</div>
+                        </div>
+                    </div>
+                    
+                    <div class="status-item">
+                        <div class="status-indicator success"></div>
+                        <div>
+                            <div class="status-name">Authentication</div>
+                            <div class="status-detail">JWT Active</div>
+                        </div>
+                    </div>
+                    
+                    <div class="status-item">
+                        <div class="status-indicator warning"></div>
+                        <div>
+                            <div class="status-name">Email Service</div>
+                            <div class="status-detail">Not Configured</div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div style="margin-top: var(--space-4);">
+                    <a href="/admin/system-health" class="btn btn-sm btn-primary">
+                        <i class="fas fa-external-link-alt"></i>
+                        View Details
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Developer Tools Section -->
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-6); margin-top: var(--space-6);">
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">
+                    <i class="fas fa-code"></i>
+                    Developer Tools
+                </h2>
+                <p class="card-subtitle">Backend development utilities</p>
+            </div>
+            <div class="card-body">
+                <div class="developer-tools">
+                    <a href="/docs" class="developer-tool" target="_blank">
+                        <i class="fas fa-book"></i>
+                        <span>Interactive API Docs</span>
+                        <i class="fas fa-external-link-alt external-icon"></i>
+                    </a>
+                    
+                    <a href="/redoc" class="developer-tool" target="_blank">
+                        <i class="fas fa-file-code"></i>
+                        <span>ReDoc Documentation</span>
+                        <i class="fas fa-external-link-alt external-icon"></i>
+                    </a>
+                    
+                    <a href="/admin/database" class="developer-tool">
+                        <i class="fas fa-database"></i>
+                        <span>Database Management</span>
+                    </a>
+                    
+                    <a href="/admin/migrations" class="developer-tool">
+                        <i class="fas fa-code-branch"></i>
+                        <span>Schema Migrations</span>
+                    </a>
+                </div>
+            </div>
+        </div>
+        
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">
+                    <i class="fas fa-history"></i>
+                    Recent Activity
+                </h2>
+                <p class="card-subtitle">Latest system events</p>
+            </div>
+            <div class="card-body">
+                <div class="activity-list">
+                    <div class="activity-item">
+                        <div class="activity-icon success">
+                            <i class="fas fa-user-plus"></i>
+                        </div>
+                        <div class="activity-content">
+                            <div class="activity-title">New user registered</div>
+                            <div class="activity-time">2 minutes ago</div>
+                        </div>
+                    </div>
+                    
+                    <div class="activity-item">
+                        <div class="activity-icon info">
+                            <i class="fas fa-database"></i>
+                        </div>
+                        <div class="activity-content">
+                            <div class="activity-title">Database backup completed</div>
+                            <div class="activity-time">1 hour ago</div>
+                        </div>
+                    </div>
+                    
+                    <div class="activity-item">
+                        <div class="activity-icon warning">
+                            <i class="fas fa-exclamation-triangle"></i>
+                        </div>
+                        <div class="activity-content">
+                            <div class="activity-title">Failed login attempt</div>
+                            <div class="activity-time">3 hours ago</div>
+                        </div>
+                    </div>
+                    
+                    <div class="activity-item">
+                        <div class="activity-icon info">
+                            <i class="fas fa-sync-alt"></i>
+                        </div>
+                        <div class="activity-content">
+                            <div class="activity-title">System cache refreshed</div>
+                            <div class="activity-time">6 hours ago</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+// Auto-refresh stats every 30 seconds
+setInterval(async () => {
+    try {
+        const response = await fetch('/admin/stats');
+        if (response.ok) {
+            const stats = await response.json();
+            // Update stat numbers
+            document.querySelectorAll('.stat-number').forEach((el, index) => {
+                const values = [stats.total_employees, stats.total_employees, stats.total_departments, stats.total_projects];
+                if (values[index] !== undefined) {
+                    el.textContent = values[index];
+                }
+            });
+        }
+    } catch (error) {
+        console.log('Stats refresh failed:', error);
+    }
+}, 30000);
+
+// Add click tracking for developer tools
+document.querySelectorAll('.developer-tool, .quick-action-card').forEach(el => {
+    el.addEventListener('click', (e) => {
+        console.log('Navigation:', e.currentTarget.href || e.currentTarget.querySelector('span').textContent);
+    });
+});
+
+</script>
+{% endblock %}

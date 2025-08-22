@@ -1,0 +1,482 @@
+{% extends "base.html" %}
+
+{% block title %}Workflows{% endblock %}
+{% block page_title %}Workflow Management{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="header-content">
+        <h2 class="page-title">Workflow Analytics</h2>
+        <p class="page-subtitle">Monitor approval processes and workflow performance</p>
+    </div>
+    <div class="header-actions">
+        <a href="/admin/workflows/list" class="action-btn primary">
+            <i class="fas fa-list"></i>
+            View All Workflows
+        </a>
+    </div>
+</div>
+
+<!-- Workflow Stats Grid -->
+<div class="stats-grid">
+    <div class="stat-card">
+        <div class="stat-header">
+            <h4 class="stat-title">Total Requests</h4>
+            <div class="stat-icon total">
+                <i class="fas fa-stream"></i>
+            </div>
+        </div>
+        <div class="stat-number">{{ stats.total_requests }}</div>
+        <div class="stat-change">
+            <span class="stat-label">All time</span>
+        </div>
+    </div>
+    
+    <div class="stat-card">
+        <div class="stat-header">
+            <h4 class="stat-title">Pending Approvals</h4>
+            <div class="stat-icon pending">
+                <i class="fas fa-clock"></i>
+            </div>
+        </div>
+        <div class="stat-number">{{ stats.pending_requests }}</div>
+        <div class="stat-change">
+            <span class="stat-label">Requires attention</span>
+        </div>
+    </div>
+    
+    <div class="stat-card">
+        <div class="stat-header">
+            <h4 class="stat-title">Approval Rate</h4>
+            <div class="stat-icon success">
+                <i class="fas fa-check-circle"></i>
+            </div>
+        </div>
+        <div class="stat-number">{{ stats.approval_rate }}%</div>
+        <div class="stat-change positive">
+            <span class="stat-label">{{ stats.approved_requests }} approved</span>
+        </div>
+    </div>
+    
+    <div class="stat-card">
+        <div class="stat-header">
+            <h4 class="stat-title">Avg. Response Time</h4>
+            <div class="stat-icon time">
+                <i class="fas fa-stopwatch"></i>
+            </div>
+        </div>
+        <div class="stat-number">{{ stats.avg_approval_time }}h</div>
+        <div class="stat-change">
+            <span class="stat-label">Average processing</span>
+        </div>
+    </div>
+</div>
+
+<div class="row" style="display: flex; gap: var(--space-6); margin-top: var(--space-8);">
+    <!-- Workflow Types Chart -->
+    <div class="col" style="flex: 1;">
+        <div class="workflow-chart-card">
+            <div class="chart-header">
+                <h3 class="chart-title">
+                    <i class="fas fa-chart-pie"></i>
+                    Workflow Types Distribution
+                </h3>
+                <p class="chart-subtitle">Request types breakdown</p>
+            </div>
+            <div class="chart-container">
+                <div class="workflow-types-grid">
+                    {% for type_data in workflow_types %}
+                    <div class="workflow-type-item">
+                        <div class="type-indicator {{ type_data.entity_type|lower|replace('_', '-') }}">
+                            {% if 'leave' in type_data.entity_type|lower %}
+                                <i class="fas fa-calendar-alt"></i>
+                            {% elif 'comp' in type_data.entity_type|lower %}
+                                <i class="fas fa-clock"></i>
+                            {% elif 'time' in type_data.entity_type|lower %}
+                                <i class="fas fa-plus-circle"></i>
+                            {% elif 'expense' in type_data.entity_type|lower %}
+                                <i class="fas fa-receipt"></i>
+                            {% elif 'travel' in type_data.entity_type|lower %}
+                                <i class="fas fa-plane"></i>
+                            {% else %}
+                                <i class="fas fa-file-alt"></i>
+                            {% endif %}
+                        </div>
+                        <div class="type-details">
+                            <div class="type-name">{{ type_data.entity_type.replace('_', ' ').title() }}</div>
+                            <div class="type-count">{{ type_data.count }} requests</div>
+                        </div>
+                        <div class="type-progress">
+                            <div class="progress-bar" style="width: {{ (type_data.count / stats.total_requests * 100) if stats.total_requests > 0 else 0 }}%"></div>
+                        </div>
+                    </div>
+                    {% else %}
+                    <div class="empty-chart">
+                        <i class="fas fa-chart-pie"></i>
+                        <p>No workflow data available</p>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Pending by Approver -->
+    <div class="col" style="flex: 1;">
+        <div class="approver-workload-card">
+            <div class="chart-header">
+                <h3 class="chart-title">
+                    <i class="fas fa-users-cog"></i>
+                    Approver Workload
+                </h3>
+                <p class="chart-subtitle">Pending requests by approver</p>
+            </div>
+            <div class="approvers-list">
+                {% for approver in pending_by_approver %}
+                <div class="approver-item">
+                    <div class="approver-avatar">
+                        {{ approver.first_name[0] }}{{ approver.last_name[0] }}
+                    </div>
+                    <div class="approver-details">
+                        <div class="approver-name">{{ approver.first_name }} {{ approver.last_name }}</div>
+                        <div class="pending-count">{{ approver.pending_count }} pending</div>
+                    </div>
+                    <div class="workload-indicator">
+                        {% if approver.pending_count > 10 %}
+                            <span class="workload-badge high">High</span>
+                        {% elif approver.pending_count > 5 %}
+                            <span class="workload-badge medium">Medium</span>
+                        {% else %}
+                            <span class="workload-badge low">Low</span>
+                        {% endif %}
+                    </div>
+                </div>
+                {% else %}
+                <div class="empty-approvers">
+                    <i class="fas fa-users-cog"></i>
+                    <p>No pending approvals</p>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Recent Workflow Activity -->
+<div class="workflow-activity-card">
+    <div class="activity-header">
+        <h3 class="activity-title">
+            <i class="fas fa-history"></i>
+            Recent Workflow Activity
+        </h3>
+        <p class="activity-subtitle">Latest approval requests and decisions</p>
+    </div>
+    
+    <div class="activity-timeline">
+        {% for workflow in recent_workflows %}
+        <div class="timeline-item {{ workflow.status.value.lower() }}">
+            <div class="timeline-marker">
+                {% if workflow.status.value.lower() == 'pending' %}
+                    <i class="fas fa-clock"></i>
+                {% elif workflow.status.value.lower() == 'approved' %}
+                    <i class="fas fa-check"></i>
+                {% elif workflow.status.value.lower() == 'rejected' %}
+                    <i class="fas fa-times"></i>
+                {% else %}
+                    <i class="fas fa-question"></i>
+                {% endif %}
+            </div>
+            <div class="timeline-content">
+                <div class="workflow-summary">
+                    <div class="workflow-title">
+                        <strong>{{ workflow.entity_type.replace('_', ' ').title() }}</strong>
+                        Request #{{ workflow.id }}
+                    </div>
+                    <div class="workflow-meta">
+                        by <strong>{{ workflow.requester.first_name }} {{ workflow.requester.last_name }}</strong>
+                    </div>
+                </div>
+                <div class="workflow-status">
+                    <span class="status-badge {{ workflow.status.value.lower() }}">
+                        {{ workflow.status.value.title() }}
+                    </span>
+                    <span class="workflow-date">
+                        {{ workflow.created_at.strftime('%b %d, %Y at %I:%M %p') }}
+                    </span>
+                </div>
+            </div>
+            <div class="timeline-actions">
+                <a href="/admin/workflows/{{ workflow.id }}" class="action-btn sm">
+                    <i class="fas fa-eye"></i>
+                </a>
+            </div>
+        </div>
+        {% else %}
+        <div class="empty-timeline">
+            <i class="fas fa-history"></i>
+            <h4>No recent activity</h4>
+            <p>Workflow activity will appear here as requests are processed.</p>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<style>
+/* Workflow-specific styling */
+.workflow-chart-card, .approver-workload-card, .workflow-activity-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-lg);
+    padding: var(--space-6);
+    box-shadow: var(--shadow-sm);
+}
+
+.chart-header, .activity-header {
+    margin-bottom: var(--space-6);
+}
+
+.chart-title, .activity-title {
+    font-size: var(--text-lg);
+    font-weight: var(--font-semibold);
+    color: var(--text-primary);
+    margin: 0 0 var(--space-1) 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.chart-subtitle, .activity-subtitle {
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    margin: 0;
+}
+
+/* Workflow Types Grid */
+.workflow-types-grid {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.workflow-type-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-md);
+    transition: all var(--transition-fast);
+}
+
+.workflow-type-item:hover {
+    background: var(--bg-subtle);
+    border-color: var(--color-primary);
+}
+
+.type-indicator {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-full);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--text-base);
+    color: white;
+}
+
+.type-indicator.leave { background: #10b981; }
+.type-indicator.comp-off { background: #f59e0b; }
+.type-indicator.overtime { background: #8b5cf6; }
+.type-indicator.expense { background: #ef4444; }
+.type-indicator.travel { background: #06b6d4; }
+
+.type-details {
+    flex: 1;
+}
+
+.type-name {
+    font-weight: var(--font-medium);
+    color: var(--text-primary);
+}
+
+.type-count {
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+}
+
+.type-progress {
+    width: 60px;
+    height: 4px;
+    background: var(--bg-subtle);
+    border-radius: var(--radius-full);
+    overflow: hidden;
+}
+
+.type-progress .progress-bar {
+    height: 100%;
+    background: var(--color-primary);
+    transition: width 0.3s ease;
+}
+
+/* Approver Workload */
+.approvers-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.approver-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-md);
+}
+
+.approver-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-full);
+    background: var(--color-primary);
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--text-sm);
+    font-weight: var(--font-semibold);
+}
+
+.approver-details {
+    flex: 1;
+}
+
+.approver-name {
+    font-weight: var(--font-medium);
+    color: var(--text-primary);
+}
+
+.pending-count {
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+}
+
+.workload-badge {
+    font-size: var(--text-xs);
+    font-weight: var(--font-medium);
+    padding: 2px 8px;
+    border-radius: var(--radius-full);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.workload-badge.high { background: #fee2e2; color: #dc2626; }
+.workload-badge.medium { background: #fef3c7; color: #d97706; }
+.workload-badge.low { background: #d1fae5; color: #059669; }
+
+/* Activity Timeline */
+.activity-timeline {
+    position: relative;
+}
+
+.activity-timeline::before {
+    content: '';
+    position: absolute;
+    left: 20px;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--border-light);
+}
+
+.timeline-item {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-4);
+    margin-bottom: var(--space-6);
+    padding-left: var(--space-2);
+}
+
+.timeline-marker {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-full);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--text-sm);
+    color: white;
+    position: relative;
+    z-index: 1;
+    flex-shrink: 0;
+}
+
+.timeline-item.pending .timeline-marker { background: #f59e0b; }
+.timeline-item.approved .timeline-marker { background: #10b981; }
+.timeline-item.rejected .timeline-marker { background: #ef4444; }
+
+.timeline-content {
+    flex: 1;
+    background: var(--bg-subtle);
+    padding: var(--space-4);
+    border-radius: var(--radius-md);
+    border-left: 3px solid var(--border-light);
+}
+
+.timeline-item.pending .timeline-content { border-left-color: #f59e0b; }
+.timeline-item.approved .timeline-content { border-left-color: #10b981; }
+.timeline-item.rejected .timeline-content { border-left-color: #ef4444; }
+
+.workflow-summary {
+    margin-bottom: var(--space-2);
+}
+
+.workflow-title {
+    font-weight: var(--font-medium);
+    color: var(--text-primary);
+    margin-bottom: var(--space-1);
+}
+
+.workflow-meta {
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+}
+
+.workflow-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+}
+
+.workflow-date {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+}
+
+.timeline-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+/* Empty states */
+.empty-chart, .empty-approvers, .empty-timeline {
+    text-align: center;
+    padding: var(--space-8) var(--space-4);
+    color: var(--text-muted);
+}
+
+.empty-chart i, .empty-approvers i, .empty-timeline i {
+    font-size: var(--text-4xl);
+    margin-bottom: var(--space-4);
+    opacity: 0.5;
+}
+
+.stat-icon.total { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+.stat-icon.pending { background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); }
+.stat-icon.success { background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); }
+.stat-icon.time { background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%); }
+</style>
+{% endblock %}

@@ -1,0 +1,332 @@
+{% extends "base.html" %}
+
+{% block title %}Manager & HR BP Assignments - {{ employee.full_name }}{% endblock %}
+
+{% block page_title %}Manager & HR BP Assignments{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>Manager & HR BP Assignments - {{ employee.full_name }}</h2>
+    <a href="/admin/employees/{{ employee.id }}" class="btn btn-secondary">
+        <i class="fas fa-arrow-left"></i> Back to Employee
+    </a>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h3 class="card-title">Assign L1 Manager, L2 Manager & HR Partner</h3>
+        <div class="card-subtitle">Enter employee IDs to assign managers and HR partner</div>
+    </div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-6">
+                <h5>Current Assignments</h5>
+                <div class="info-list">
+                    <div class="info-item">
+                        <strong>L1 Manager:</strong> 
+                        {% if employee.manager_l1 %}
+                            {{ employee.manager_l1.full_name }} ({{ employee.manager_l1.employee_id }})
+                        {% else %}
+                            <span class="text-muted">Not assigned</span>
+                        {% endif %}
+                    </div>
+                    <div class="info-item">
+                        <strong>L2 Manager:</strong> 
+                        {% if employee.manager_l2 %}
+                            {{ employee.manager_l2.full_name }} ({{ employee.manager_l2.employee_id }})
+                        {% else %}
+                            <span class="text-muted">Not assigned</span>
+                        {% endif %}
+                    </div>
+                    <div class="info-item">
+                        <strong>HR Partner:</strong> 
+                        {% if employee.hr_partner %}
+                            {{ employee.hr_partner.full_name }} ({{ employee.hr_partner.employee_id }})
+                        {% else %}
+                            <span class="text-muted">Not assigned</span>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            
+            <div class="col-md-6">
+                <h5>New Assignments</h5>
+                <form id="assignmentForm" onsubmit="handleAssignment(event)">
+                    <div class="form-group mb-3">
+                        <label for="l1ManagerId" class="form-label">L1 Manager Employee ID:</label>
+                        <input type="text" 
+                               class="form-control" 
+                               id="l1ManagerId" 
+                               name="l1_manager_id" 
+                               placeholder="Enter employee ID"
+                               onblur="validateEmployeeId(this, 'l1ManagerPreview')">
+                        <div id="l1ManagerPreview" class="employee-preview"></div>
+                    </div>
+                    
+                    <div class="form-group mb-3">
+                        <label for="l2ManagerId" class="form-label">L2 Manager Employee ID:</label>
+                        <input type="text" 
+                               class="form-control" 
+                               id="l2ManagerId" 
+                               name="l2_manager_id" 
+                               placeholder="Enter employee ID"
+                               onblur="validateEmployeeId(this, 'l2ManagerPreview')">
+                        <div id="l2ManagerPreview" class="employee-preview"></div>
+                    </div>
+                    
+                    <div class="form-group mb-3">
+                        <label for="hrPartnerId" class="form-label">HR Partner Employee ID:</label>
+                        <input type="text" 
+                               class="form-control" 
+                               id="hrPartnerId" 
+                               name="hr_partner_id" 
+                               placeholder="Enter employee ID"
+                               onblur="validateEmployeeId(this, 'hrPartnerPreview')">
+                        <div id="hrPartnerPreview" class="employee-preview"></div>
+                    </div>
+                    
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-save"></i> Update Assignments
+                    </button>
+                    <button type="button" class="btn btn-secondary" onclick="clearForm()">
+                        <i class="fas fa-times"></i> Clear
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+let employeeData = {};
+
+async function validateEmployeeId(input, previewId) {
+    const employeeId = input.value.trim();
+    const preview = document.getElementById(previewId);
+    
+    if (!employeeId) {
+        preview.innerHTML = '';
+        return;
+    }
+    
+    try {
+        const response = await fetch(`/admin/employees/search/${employeeId}`);
+        if (response.ok) {
+            const employee = await response.json();
+            employeeData[input.name] = employee;
+            preview.innerHTML = `
+                <div class="employee-found">
+                    <i class="fas fa-check-circle text-success"></i>
+                    <strong>${employee.full_name}</strong> - ${employee.email}
+                </div>
+            `;
+        } else {
+            employeeData[input.name] = null;
+            preview.innerHTML = `
+                <div class="employee-not-found">
+                    <i class="fas fa-exclamation-triangle text-warning"></i>
+                    Employee ID not found
+                </div>
+            `;
+        }
+    } catch (error) {
+        console.error('Error validating employee:', error);
+        preview.innerHTML = `
+            <div class="employee-error">
+                <i class="fas fa-exclamation-circle text-danger"></i>
+                Error validating employee ID
+            </div>
+        `;
+    }
+}
+
+async function handleAssignment(event) {
+    event.preventDefault();
+    
+    const formData = new FormData(event.target);
+    const assignments = {
+        l1_manager_id: formData.get('l1_manager_id'),
+        l2_manager_id: formData.get('l2_manager_id'),
+        hr_partner_id: formData.get('hr_partner_id')
+    };
+    
+    // Show confirmation
+    let confirmMessage = 'Confirm the following assignments:\n\n';
+    
+    if (assignments.l1_manager_id && employeeData.l1_manager_id) {
+        confirmMessage += `L1 Manager: ${assignments.l1_manager_id} (${employeeData.l1_manager_id.full_name})\n`;
+    }
+    if (assignments.l2_manager_id && employeeData.l2_manager_id) {
+        confirmMessage += `L2 Manager: ${assignments.l2_manager_id} (${employeeData.l2_manager_id.full_name})\n`;
+    }
+    if (assignments.hr_partner_id && employeeData.hr_partner_id) {
+        confirmMessage += `HR Partner: ${assignments.hr_partner_id} (${employeeData.hr_partner_id.full_name})\n`;
+    }
+    
+    if (!confirm(confirmMessage)) {
+        return;
+    }
+    
+    // Process assignments
+    try {
+        showLoading();
+        
+        // Assign L1 Manager
+        if (assignments.l1_manager_id && employeeData.l1_manager_id) {
+            await assignManager('l1', employeeData.l1_manager_id.id);
+        }
+        
+        // Assign L2 Manager
+        if (assignments.l2_manager_id && employeeData.l2_manager_id) {
+            await assignManager('l2', employeeData.l2_manager_id.id);
+        }
+        
+        // Assign HR Partner
+        if (assignments.hr_partner_id && employeeData.hr_partner_id) {
+            await assignHRPartner(employeeData.hr_partner_id.id);
+        }
+        
+        showAlert('Assignments updated successfully!', 'success');
+        setTimeout(() => window.location.reload(), 1500);
+        
+    } catch (error) {
+        showAlert('Error updating assignments', 'error');
+        console.error('Assignment error:', error);
+    } finally {
+        hideLoading();
+    }
+}
+
+async function assignManager(managerType, managerId) {
+    const formData = new FormData();
+    formData.append('manager_type', managerType);
+    formData.append('manager_id', managerId);
+    
+    const response = await fetch(`/admin/employees/{{ employee.id }}/assign-manager`, {
+        method: 'POST',
+        body: formData
+    });
+    
+    const result = await response.json();
+    if (!result.success) {
+        throw new Error(result.message);
+    }
+}
+
+async function assignHRPartner(hrPartnerId) {
+    const formData = new FormData();
+    formData.append('hr_partner_id', hrPartnerId);
+    
+    const response = await fetch(`/admin/employees/{{ employee.id }}/assign-hr-partner`, {
+        method: 'POST',
+        body: formData
+    });
+    
+    const result = await response.json();
+    if (!result.success) {
+        throw new Error(result.message);
+    }
+}
+
+function clearForm() {
+    document.getElementById('assignmentForm').reset();
+    document.querySelectorAll('.employee-preview').forEach(preview => {
+        preview.innerHTML = '';
+    });
+    employeeData = {};
+}
+
+function showLoading() {
+    // Show loading indicator
+    const btn = document.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processing...';
+}
+
+function hideLoading() {
+    // Hide loading indicator
+    const btn = document.querySelector('button[type="submit"]');
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fas fa-save"></i> Update Assignments';
+}
+
+function showAlert(message, type) {
+    const alertDiv = document.createElement('div');
+    alertDiv.className = `alert alert-${type === 'error' ? 'danger' : type}`;
+    alertDiv.innerHTML = `
+        <i class="fas fa-${type === 'success' ? 'check-circle' : 'exclamation-triangle'}"></i>
+        ${message}
+    `;
+    
+    const cardBody = document.querySelector('.card-body');
+    cardBody.insertBefore(alertDiv, cardBody.firstChild);
+    
+    setTimeout(() => alertDiv.remove(), 5000);
+}
+</script>
+
+<style>
+.employee-preview {
+    margin-top: 0.5rem;
+    font-size: 0.9rem;
+}
+
+.employee-found {
+    color: var(--success);
+    padding: 0.5rem;
+    background: rgba(40, 167, 69, 0.1);
+    border-radius: 4px;
+}
+
+.employee-not-found {
+    color: var(--warning);
+    padding: 0.5rem;
+    background: rgba(255, 193, 7, 0.1);
+    border-radius: 4px;
+}
+
+.employee-error {
+    color: var(--error);
+    padding: 0.5rem;
+    background: rgba(220, 53, 69, 0.1);
+    border-radius: 4px;
+}
+
+.info-list {
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 1rem;
+}
+
+.info-item {
+    margin-bottom: 0.75rem;
+}
+
+.info-item:last-child {
+    margin-bottom: 0;
+}
+
+.col-md-6 {
+    width: 50%;
+    float: left;
+    padding: 0 15px;
+}
+
+.row::after {
+    content: "";
+    display: table;
+    clear: both;
+}
+
+@media (max-width: 768px) {
+    .col-md-6 {
+        width: 100%;
+        float: none;
+        margin-bottom: 2rem;
+    }
+}
+</style>
+{% endblock %}

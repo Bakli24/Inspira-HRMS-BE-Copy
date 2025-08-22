@@ -1,0 +1,466 @@
+{% extends "base.html" %}
+
+{% block title %}Roster Management - Admin Portal{% endblock %}
+
+{% block extra_head %}
+<style>
+    .status-badge {
+        padding: 0.25rem 0.5rem;
+        border-radius: 0.375rem;
+        font-size: 0.75rem;
+        font-weight: 500;
+        text-transform: uppercase;
+    }
+    .status-draft { background-color: #fef3c7; color: #92400e; }
+    .status-submitted { background-color: #dbeafe; color: #1e40af; }
+    .status-processing { background-color: #e0e7ff; color: #3730a3; }
+    .status-completed { background-color: #dcfce7; color: #166534; }
+    .status-failed { background-color: #fee2e2; color: #991b1b; }
+    .status-cancelled { background-color: #f3f4f6; color: #4b5563; }
+    
+    .filter-tabs {
+        border-bottom: 1px solid #e5e7eb;
+        margin-bottom: 1.5rem;
+    }
+    
+    .filter-tab {
+        display: inline-block;
+        padding: 0.75rem 1rem;
+        margin-right: 0.5rem;
+        border-bottom: 2px solid transparent;
+        color: #6b7280;
+        text-decoration: none;
+        font-weight: 500;
+        transition: all 0.2s;
+    }
+    
+    .filter-tab:hover {
+        color: #374151;
+        border-bottom-color: #d1d5db;
+    }
+    
+    .filter-tab.active {
+        color: #3b82f6;
+        border-bottom-color: #3b82f6;
+    }
+    
+    .roster-stats {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 1rem;
+        margin-bottom: 2rem;
+    }
+    
+    .stat-card {
+        background: var(--bg-secondary);
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        padding: 1.5rem;
+        box-shadow: var(--shadow-sm);
+        text-align: center;
+    }
+    
+    .stat-number {
+        font-size: 2rem;
+        font-weight: bold;
+        color: var(--text-primary);
+    }
+    
+    .stat-label {
+        color: var(--text-secondary);
+        font-size: 0.875rem;
+        margin-top: 0.5rem;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="content">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-calendar-alt"></i> Roster Management
+        </div>
+        <div class="card-subtitle">View and manage employee roster submissions</div>
+    </div>
+
+    <!-- Statistics Cards -->
+    <div class="roster-stats">
+        <div class="stat-card">
+            <div class="stat-number">{{ total_rosters }}</div>
+            <div class="stat-label">Total Rosters</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-number">{{ status_counts.completed or 0 }}</div>
+            <div class="stat-label">Completed</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-number">{{ status_counts.processing or 0 }}</div>
+            <div class="stat-label">Processing</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-number">{{ status_counts.failed or 0 }}</div>
+            <div class="stat-label">Failed</div>
+        </div>
+    </div>
+
+    <!-- Filter Tabs -->
+    <div class="filter-tabs">
+        <a href="/admin/rosters" class="filter-tab {% if status_filter == 'all' %}active{% endif %}">
+            All ({{ total_rosters }})
+        </a>
+        <a href="/admin/rosters?status=draft" class="filter-tab {% if status_filter == 'draft' %}active{% endif %}">
+            Draft ({{ status_counts.draft or 0 }})
+        </a>
+        <a href="/admin/rosters?status=submitted" class="filter-tab {% if status_filter == 'submitted' %}active{% endif %}">
+            Submitted ({{ status_counts.submitted or 0 }})
+        </a>
+        <a href="/admin/rosters?status=processing" class="filter-tab {% if status_filter == 'processing' %}active{% endif %}">
+            Processing ({{ status_counts.processing or 0 }})
+        </a>
+        <a href="/admin/rosters?status=completed" class="filter-tab {% if status_filter == 'completed' %}active{% endif %}">
+            Completed ({{ status_counts.completed or 0 }})
+        </a>
+        <a href="/admin/rosters?status=failed" class="filter-tab {% if status_filter == 'failed' %}active{% endif %}">
+            Failed ({{ status_counts.failed or 0 }})
+        </a>
+    </div>
+
+    <!-- Rosters Table -->
+    <div class="card">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Title</th>
+                    <th>Period</th>
+                    <th>Employees</th>
+                    <th>Status</th>
+                    <th>Success Rate</th>
+                    <th>Submitted By</th>
+                    <th>Submitted At</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for roster in rosters %}
+                <tr>
+                    <td>
+                        <div class="font-medium">{{ roster.title }}</div>
+                        {% if roster.description %}
+                        <div class="text-sm text-gray-500">{{ roster.description[:100] }}{% if roster.description|length > 100 %}...{% endif %}</div>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div class="text-sm">
+                            {{ roster.roster_start_date.strftime('%Y-%m-%d') }} to<br>
+                            {{ roster.roster_end_date.strftime('%Y-%m-%d') }}
+                        </div>
+                    </td>
+                    <td>
+                        <div class="text-center">
+                            <div class="font-medium">{{ roster.total_employees }}</div>
+                            <div class="text-sm text-gray-500">{{ roster.total_rows }} rows</div>
+                        </div>
+                    </td>
+                    <td>
+                        <span class="status-badge status-{{ roster.status.lower() }}">
+                            {{ roster.status }}
+                        </span>
+                    </td>
+                    <td>
+                        {% if roster.total_rows > 0 %}
+                            {% set success_rate = (roster.successful_entries / roster.total_rows * 100) | round(1) %}
+                            <div class="text-center">
+                                <div class="font-medium">{{ success_rate }}%</div>
+                                <div class="text-sm text-gray-500">
+                                    {{ roster.successful_entries }}/{{ roster.total_rows }}
+                                </div>
+                            </div>
+                        {% else %}
+                            <div class="text-center text-gray-500">-</div>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div class="text-sm">
+                            <div class="font-medium">{{ roster.submitted_by }}</div>
+                        </div>
+                    </td>
+                    <td>
+                        <div class="text-sm">
+                            {{ roster.submitted_at.strftime('%Y-%m-%d') }}<br>
+                            <span class="text-gray-500">{{ roster.submitted_at.strftime('%H:%M:%S') }}</span>
+                        </div>
+                    </td>
+                    <td>
+                        <div class="action-buttons">
+                            <a href="/admin/rosters/{{ roster.id }}" class="btn btn-sm btn-primary">
+                                <i class="fas fa-eye"></i> View
+                            </a>
+                            <button onclick="deleteRoster('{{ roster.id }}', '{{ roster.title }}')" 
+                                    class="btn btn-sm btn-danger" 
+                                    title="Delete Roster">
+                                <i class="fas fa-trash"></i> Delete
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="8" class="text-center py-8 text-gray-500">
+                        <i class="fas fa-calendar-alt fa-3x mb-4 opacity-50"></i>
+                        <div class="text-lg">No roster submissions found</div>
+                        <div class="text-sm">Roster submissions will appear here once they are created</div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Pagination -->
+    {% if total_pages > 1 %}
+    <div class="card pagination-container">
+        <div class="pagination-info">
+            Showing page {{ page }} of {{ total_pages }} ({{ total_rosters }} total rosters)
+        </div>
+        <div class="pagination">
+            {% if has_prev %}
+                <a href="/admin/rosters?page={{ prev_page }}{% if status_filter != 'all' %}&status={{ status_filter }}{% endif %}" class="btn btn-sm btn-outline">
+                    <i class="fas fa-chevron-left"></i> Previous
+                </a>
+            {% endif %}
+            
+            <span class="pagination-current">Page {{ page }}</span>
+            
+            {% if has_next %}
+                <a href="/admin/rosters?page={{ next_page }}{% if status_filter != 'all' %}&status={{ status_filter }}{% endif %}" class="btn btn-sm btn-outline">
+                    Next <i class="fas fa-chevron-right"></i>
+                </a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Delete Confirmation Modal -->
+<div id="deleteModal" class="modal" style="display: none;">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3><i class="fas fa-exclamation-triangle text-danger"></i> Confirm Delete</h3>
+            <button type="button" class="close" onclick="closeDeleteModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p>Are you sure you want to delete the roster:</p>
+            <p><strong id="rosterTitle"></strong></p>
+            <p class="text-muted">This action cannot be undone. The roster will be soft deleted and can be recovered by an administrator if needed.</p>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="closeDeleteModal()">Cancel</button>
+            <button type="button" class="btn btn-danger" id="confirmDeleteBtn" onclick="confirmDelete()">
+                <i class="fas fa-trash"></i> Delete Roster
+            </button>
+        </div>
+    </div>
+</div>
+
+<style>
+.modal {
+    position: fixed;
+    z-index: 1000;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0,0,0,0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    box-sizing: border-box;
+}
+
+.modal-content {
+    background: var(--bg-primary, white);
+    color: var(--text-primary, #000);
+    padding: 0;
+    border-radius: 8px;
+    max-width: 500px;
+    width: 100%;
+    max-height: 90vh;
+    overflow-y: auto;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    position: relative;
+}
+
+.modal-header {
+    padding: 1rem 1.5rem;
+    border-bottom: 1px solid var(--border-color, #e5e7eb);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: var(--bg-secondary, #f9fafb);
+    border-radius: 8px 8px 0 0;
+}
+
+.modal-header h3 {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--text-primary, #000);
+}
+
+.modal-body {
+    padding: 1.5rem;
+    color: var(--text-primary, #000);
+}
+
+.modal-body p {
+    color: var(--text-primary, #000);
+    margin-bottom: 1rem;
+}
+
+.modal-body .text-muted {
+    color: var(--text-secondary, #6b7280) !important;
+}
+
+.modal-footer {
+    padding: 1rem 1.5rem;
+    border-top: 1px solid var(--border-color, #e5e7eb);
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    background: var(--bg-secondary, #f9fafb);
+    border-radius: 0 0 8px 8px;
+}
+
+.close {
+    background: none;
+    border: none;
+    font-size: 1.5rem;
+    cursor: pointer;
+    color: var(--text-secondary, #6b7280);
+}
+
+.close:hover {
+    color: var(--text-primary, #374151);
+}
+
+.text-danger {
+    color: #ef4444;
+}
+
+/* Fix table text visibility in dark mode */
+.data-table td {
+    color: var(--text-primary, #000) !important;
+}
+
+.data-table .text-sm {
+    color: var(--text-primary, #000) !important;
+}
+
+.data-table .text-gray-500 {
+    color: var(--text-secondary, #6b7280) !important;
+}
+
+.data-table .font-medium {
+    color: var(--text-primary, #000) !important;
+}
+</style>
+
+<script>
+let rosterToDelete = null;
+
+// Helper function to get CSRF token (fallback if not available globally)
+function getCSRFToken() {
+    return window.csrfToken || document.cookie.split('; ')
+        .find(row => row.startsWith('csrf_token='))
+        ?.split('=')[1] || '';
+}
+
+function deleteRoster(rosterId, rosterTitle) {
+    rosterToDelete = rosterId;
+    document.getElementById('rosterTitle').textContent = rosterTitle;
+    document.getElementById('deleteModal').style.display = 'flex';
+}
+
+function closeDeleteModal() {
+    document.getElementById('deleteModal').style.display = 'none';
+    rosterToDelete = null;
+}
+
+function confirmDelete() {
+    if (!rosterToDelete) return;
+    
+    const confirmBtn = document.getElementById('confirmDeleteBtn');
+    confirmBtn.disabled = true;
+    confirmBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Deleting...';
+    
+    fetch(`/admin/rosters/${rosterToDelete}`, {
+        method: 'DELETE',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': getCSRFToken(),
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            // Show success message
+            showAlert('success', data.message);
+            // Reload the page after a short delay
+            setTimeout(() => {
+                window.location.reload();
+            }, 1000);
+        } else {
+            showAlert('error', data.message || 'Failed to delete roster');
+        }
+        closeDeleteModal();
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        showAlert('error', 'An error occurred while deleting the roster');
+        closeDeleteModal();
+    })
+    .finally(() => {
+        confirmBtn.disabled = false;
+        confirmBtn.innerHTML = '<i class="fas fa-trash"></i> Delete Roster';
+    });
+}
+
+function showAlert(type, message) {
+    const alertDiv = document.createElement('div');
+    alertDiv.className = `alert alert-${type}`;
+    alertDiv.innerHTML = `
+        <i class="fas fa-${type === 'success' ? 'check-circle' : 'exclamation-circle'}"></i>
+        ${message}
+    `;
+    
+    const alertsContainer = document.getElementById('alerts');
+    if (alertsContainer) {
+        alertsContainer.appendChild(alertDiv);
+        
+        // Auto-remove after 5 seconds
+        setTimeout(() => {
+            if (alertDiv.parentNode) {
+                alertDiv.parentNode.removeChild(alertDiv);
+            }
+        }, 5000);
+    }
+}
+
+// Close modal when clicking outside
+document.addEventListener('click', function(event) {
+    const modal = document.getElementById('deleteModal');
+    if (event.target === modal) {
+        closeDeleteModal();
+    }
+});
+
+// Close modal with Escape key
+document.addEventListener('keydown', function(event) {
+    if (event.key === 'Escape') {
+        closeDeleteModal();
+    }
+});
+</script>
+{% endblock %}

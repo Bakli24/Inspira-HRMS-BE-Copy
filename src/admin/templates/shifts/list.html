@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+
+{% block title %}Shifts Management{% endblock %}
+{% block page_title %}Shifts Management{% endblock %}
+
+{% block content %}
+<!-- Statistics Cards -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1.5rem; margin-bottom: 2rem;">
+    <div class="card stat-card">
+        <div class="d-flex justify-content-between align-items-center">
+            <div>
+                <h3 class="stat-number">{{ stats.total_shifts }}</h3>
+                <p class="stat-label">Total Shifts</p>
+            </div>
+            <div class="stat-icon" style="color: var(--accent-primary);">
+                <i class="fas fa-clock fa-2x"></i>
+            </div>
+        </div>
+    </div>
+    
+    <div class="card stat-card">
+        <div class="d-flex justify-content-between align-items-center">
+            <div>
+                <h3 class="stat-number">{{ stats.day_shifts }}</h3>
+                <p class="stat-label">Day Shifts</p>
+            </div>
+            <div class="stat-icon" style="color: var(--success);">
+                <i class="fas fa-sun fa-2x"></i>
+            </div>
+        </div>
+    </div>
+    
+    <div class="card stat-card">
+        <div class="d-flex justify-content-between align-items-center">
+            <div>
+                <h3 class="stat-number">{{ stats.overnight_shifts }}</h3>
+                <p class="stat-label">Night Shifts</p>
+            </div>
+            <div class="stat-icon" style="color: var(--warning);">
+                <i class="fas fa-moon fa-2x"></i>
+            </div>
+        </div>
+    </div>
+    
+    <div class="card stat-card">
+        <div class="d-flex justify-content-between align-items-center">
+            <div>
+                <h3 class="stat-number">{{ stats.shift_types }}</h3>
+                <p class="stat-label">Shift Types</p>
+            </div>
+            <div class="stat-icon" style="color: var(--accent-secondary);">
+                <i class="fas fa-layer-group fa-2x"></i>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Shifts by Type -->
+{% for shift_type, shifts in shifts_by_type.items() %}
+<div class="card" style="margin-bottom: 2rem;">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h3 class="card-title mb-0">
+            <i class="fas fa-clock" style="margin-right: 0.5rem;"></i>
+            {{ shift_type.replace('_', ' ').title() }} Shifts
+            <span class="badge" style="background-color: var(--accent-primary); margin-left: 0.5rem;">{{ shifts|length }}</span>
+        </h3>
+    </div>
+    <div class="card-body">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.5rem;">
+            {% for shift in shifts %}
+            <div class="card" style="border-left: 4px solid {{ shift.color_code }}; height: fit-content;">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start" style="margin-bottom: 1rem;">
+                        <h6 style="margin: 0;">
+                            <a href="/admin/shifts/{{ shift.id }}" style="text-decoration: none; color: inherit;">
+                                {{ shift.name }}
+                            </a>
+                            {% if shift.is_default %}
+                            <span class="badge" style="background-color: var(--warning); margin-left: 0.5rem;">Default</span>
+                            {% endif %}
+                        </h6>
+                        <span class="badge" style="background-color: var(--text-muted);">{{ shift.code }}</span>
+                    </div>
+                    
+                    <div style="background: rgba(0,0,0,0.05); padding: 8px; border-radius: 4px; margin-bottom: 1rem;">
+                        <div class="d-flex align-items-center">
+                            <i class="fas fa-clock" style="color: var(--text-muted); margin-right: 0.5rem;"></i>
+                            <span style="font-weight: bold;">{{ shift.start_time }} - {{ shift.end_time }}</span>
+                            {% if shift.is_overnight %}
+                            <i class="fas fa-moon" style="color: var(--warning); margin-left: 0.5rem;" title="Overnight shift"></i>
+                            {% endif %}
+                        </div>
+                    </div>
+                    
+                    <div style="margin-bottom: 1rem;">
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; font-size: 0.875rem;">
+                            <div>
+                                <span style="color: var(--text-muted);">Duration:</span><br>
+                                <strong>{{ shift.duration_hours }}h</strong>
+                            </div>
+                            <div>
+                                <span style="color: var(--text-muted);">Work Hours:</span><br>
+                                <strong>{{ shift.total_work_hours }}h</strong>
+                            </div>
+                        </div>
+                        
+                        {% if shift.break_duration_minutes > 0 or shift.meal_break_duration_minutes > 0 %}
+                        <div style="margin-top: 0.5rem; font-size: 0.875rem;">
+                            <span style="color: var(--text-muted);">Breaks:</span>
+                            {% if shift.break_duration_minutes > 0 %}
+                            <span class="badge" style="background-color: var(--bg-tertiary);">{{ shift.break_duration_minutes }}min</span>
+                            {% endif %}
+                            {% if shift.meal_break_duration_minutes > 0 %}
+                            <span class="badge" style="background-color: var(--bg-tertiary);">Meal: {{ shift.meal_break_duration_minutes }}min</span>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+                    </div>
+                    
+                    {% if shift.description %}
+                    <p style="font-size: 0.875rem; color: var(--text-muted); margin-bottom: 1rem;">
+                        {{ shift.description[:60] }}{% if shift.description|length > 60 %}...{% endif %}
+                    </p>
+                    {% endif %}
+                    
+                    <div class="d-flex justify-content-between align-items-center">
+                        <small style="color: var(--text-muted);">
+                            <i class="fas fa-calendar-alt"></i>
+                            {{ shift.created_at.strftime('%Y-%m-%d') }}
+                        </small>
+                        <a href="/admin/shifts/{{ shift.id }}" class="btn btn-sm" style="background-color: var(--accent-primary); color: white;">
+                            <i class="fas fa-eye"></i> View
+                        </a>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endfor %}
+
+{% if not shifts_by_type %}
+<div class="card">
+    <div class="card-body" style="text-align: center;">
+        <i class="fas fa-clock" style="font-size: 3rem; color: var(--text-muted); margin-bottom: 1rem;"></i>
+        <h4>No Shifts Found</h4>
+        <p style="color: var(--text-muted);">No shifts have been created yet. Run the shift seeder to populate with common shift patterns.</p>
+        <button class="btn" style="background-color: var(--accent-primary); color: white;">
+            <i class="fas fa-plus"></i> Create Shift
+        </button>
+    </div>
+</div>
+{% endif %}
+
+{% endblock %}

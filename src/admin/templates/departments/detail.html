@@ -1,0 +1,612 @@
+{% extends "base.html" %}
+
+{% block title %}{{ department.name }} - Department{% endblock %}
+{% block page_title %}Department Details{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="header-content">
+        <nav class="breadcrumb-nav">
+            <a href="/admin">Dashboard</a>
+            <span class="separator">></span>
+            <a href="/admin/departments">Departments</a>
+            <span class="separator">></span>
+            <span class="current">{{ department.name }}</span>
+        </nav>
+        <h2 class="page-title">{{ department.name }}</h2>
+        <p class="page-subtitle">Department Code: {{ department.code }}</p>
+    </div>
+    <div class="header-actions">
+        <a href="/admin/departments/{{ department.id }}/edit" class="action-btn primary">
+            <i class="fas fa-edit"></i>
+            Edit Department
+        </a>
+        <a href="/admin/departments" class="action-btn secondary">
+            <i class="fas fa-arrow-left"></i>
+            Back to List
+        </a>
+    </div>
+</div>
+
+<!-- Department Statistics -->
+<div class="stats-grid">
+    <div class="stat-card">
+        <div class="stat-content">
+            <div class="stat-icon users">
+                <i class="fas fa-users"></i>
+            </div>
+            <div class="stat-details">
+                <h3 class="stat-number">{{ stats.total_employees }}</h3>
+                <p class="stat-label">Total Employees</p>
+            </div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-content">
+            <div class="stat-icon active">
+                <i class="fas fa-user-check"></i>
+            </div>
+            <div class="stat-details">
+                <h3 class="stat-number">{{ stats.active_employees }}</h3>
+                <p class="stat-label">Active Employees</p>
+            </div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-content">
+            <div class="stat-icon inactive">
+                <i class="fas fa-user-times"></i>
+            </div>
+            <div class="stat-details">
+                <h3 class="stat-number">{{ stats.inactive_employees }}</h3>
+                <p class="stat-label">Inactive Employees</p>
+            </div>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-content">
+            <div class="stat-icon managers">
+                <i class="fas fa-user-tie"></i>
+            </div>
+            <div class="stat-details">
+                <h3 class="stat-number">{{ stats.managers }}</h3>
+                <p class="stat-label">Managers</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="content-grid">
+    <!-- Department Information -->
+    <div class="info-panel">
+        <div class="panel-card">
+            <div class="panel-header">
+                <h3 class="panel-title">Department Information</h3>
+            </div>
+            <div class="panel-content">
+                <div class="info-group">
+                    <label>Department Name</label>
+                    <p>{{ department.name }}</p>
+                </div>
+                <div class="info-group">
+                    <label>Department Code</label>
+                    <p><code class="code-badge">{{ department.code }}</code></p>
+                </div>
+                <div class="info-group">
+                    <label>Description</label>
+                    <p>{{ department.description or 'No description provided' }}</p>
+                </div>
+                <div class="info-group">
+                    <label>Status</label>
+                    <p>
+                        {% if department.is_active %}
+                            <span class="status-badge active">Active</span>
+                        {% else %}
+                            <span class="status-badge inactive">Inactive</span>
+                        {% endif %}
+                    </p>
+                </div>
+                <div class="info-group">
+                    <label>Created Date</label>
+                    <p>{{ department.created_at.strftime('%B %d, %Y at %I:%M %p') }}</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Department Employees -->
+    <div class="employees-panel">
+        <div class="panel-card">
+            <div class="panel-header">
+                <div class="header-flex">
+                    <h3 class="panel-title">Department Employees</h3>
+                    <div class="search-container">
+                        <input type="text" 
+                               class="search-input" 
+                               placeholder="Search employees..." 
+                               data-search="#employees-table">
+                    </div>
+                </div>
+            </div>
+            
+            <div class="table-container">
+                <table class="data-table" id="employees-table">
+                    <thead>
+                        <tr>
+                            <th>Employee</th>
+                            <th>Job Title</th>
+                            <th>Location</th>
+                            <th>Project</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for employee in employees %}
+                        <tr data-searchable>
+                            <td>
+                                <div class="employee-info">
+                                    <div class="user-avatar">{{ employee.full_name[0] }}</div>
+                                    <div class="employee-details">
+                                        <div class="employee-name">{{ employee.full_name }}</div>
+                                        <div class="employee-id">{{ employee.employee_id }}</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td>{{ employee.job_title or 'Not specified' }}</td>
+                            <td>
+                                <span class="location-text">{{ employee.location or 'Not assigned' }}</span>
+                            </td>
+                            <td>
+                                <span class="project-text">{{ employee.project or 'Not assigned' }}</span>
+                            </td>
+                            <td>
+                                {% if employee.is_active %}
+                                    <span class="status-badge active">Active</span>
+                                {% else %}
+                                    <span class="status-badge inactive">Inactive</span>
+                                {% endif %}
+                                {% if employee.is_manager %}
+                                    <span class="status-badge manager">Manager</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <a href="/admin/employees/{{ employee.id }}" 
+                                   class="table-action view"
+                                   title="View Employee">
+                                    <i class="fas fa-eye"></i>
+                                </a>
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="6" class="empty-state">
+                                <div class="empty-content">
+                                    <i class="fas fa-users empty-icon"></i>
+                                    <h5 class="empty-title">No Employees</h5>
+                                    <p class="empty-text">No employees are assigned to this department yet.</p>
+                                </div>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+/* Page Header */
+.page-header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2rem;
+    align-items: start;
+    margin-bottom: 2rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.header-content {
+    min-width: 0;
+}
+
+.breadcrumb-nav {
+    margin-bottom: 0.5rem;
+    font-size: 0.875rem;
+}
+
+.breadcrumb-nav a {
+    color: var(--accent-primary);
+    text-decoration: none;
+}
+
+.breadcrumb-nav a:hover {
+    text-decoration: underline;
+}
+
+.separator {
+    margin: 0 0.5rem;
+    color: var(--text-muted);
+}
+
+.current {
+    color: var(--text-muted);
+}
+
+.page-title {
+    font-size: 1.875rem;
+    font-weight: 700;
+    margin: 0 0 0.5rem 0;
+    color: var(--text-primary);
+}
+
+.page-subtitle {
+    color: var(--text-muted);
+    margin: 0;
+    font-size: 0.875rem;
+}
+
+.header-actions {
+    display: flex;
+    gap: 0.75rem;
+    flex-shrink: 0;
+}
+
+.action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    border-radius: 6px;
+    text-decoration: none;
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: all 0.2s ease;
+}
+
+.action-btn.primary {
+    background: var(--accent-primary);
+    color: white;
+    border: 1px solid var(--accent-primary);
+}
+
+.action-btn.primary:hover {
+    background: var(--accent-primary-dark);
+    border-color: var(--accent-primary-dark);
+}
+
+.action-btn.secondary {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+}
+
+.action-btn.secondary:hover {
+    background: var(--border-color);
+}
+
+/* Statistics Grid */
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 1.5rem;
+    margin-bottom: 2rem;
+}
+
+.stat-card {
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 1.5rem;
+    transition: box-shadow 0.2s ease;
+}
+
+.stat-card:hover {
+    box-shadow: var(--shadow-md);
+}
+
+.stat-content {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.stat-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-size: 1.2rem;
+    flex-shrink: 0;
+}
+
+.stat-icon.users { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+.stat-icon.active { background: linear-gradient(135deg, #56ab2f 0%, #a8e6cf 100%); }
+.stat-icon.inactive { background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); }
+.stat-icon.managers { background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); }
+
+.stat-details {
+    min-width: 0;
+}
+
+.stat-number {
+    font-size: 2rem;
+    font-weight: 700;
+    margin: 0 0 0.25rem 0;
+    color: var(--text-primary);
+}
+
+.stat-label {
+    margin: 0;
+    font-size: 0.875rem;
+    color: var(--text-muted);
+}
+
+/* Content Grid */
+.content-grid {
+    display: grid;
+    grid-template-columns: 350px 1fr;
+    gap: 2rem;
+    align-items: start;
+}
+
+@media (max-width: 1024px) {
+    .content-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Panel Cards */
+.panel-card {
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.panel-header {
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
+    padding: 1rem 1.5rem;
+}
+
+.panel-title {
+    font-size: 1.125rem;
+    font-weight: 600;
+    margin: 0;
+    color: var(--text-primary);
+}
+
+.header-flex {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+}
+
+.search-container {
+    flex-shrink: 0;
+}
+
+.search-input {
+    width: 200px;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-size: 0.875rem;
+}
+
+.search-input:focus {
+    outline: none;
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 3px var(--accent-primary-light);
+}
+
+.panel-content {
+    padding: 1.5rem;
+}
+
+/* Info Groups */
+.info-group {
+    margin-bottom: 1.5rem;
+}
+
+.info-group:last-child {
+    margin-bottom: 0;
+}
+
+.info-group label {
+    display: block;
+    font-weight: 600;
+    color: var(--text-muted);
+    font-size: 0.875rem;
+    margin-bottom: 0.5rem;
+}
+
+.info-group p {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: 0.875rem;
+}
+
+.code-badge {
+    background: var(--bg-secondary);
+    color: var(--accent-primary);
+    padding: 0.25rem 0.5rem;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    border: 1px solid var(--border-color);
+}
+
+/* Status Badges */
+.status-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.75rem;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    margin-right: 0.5rem;
+}
+
+.status-badge.active {
+    background: var(--success-light);
+    color: var(--success-dark);
+}
+
+.status-badge.inactive {
+    background: var(--warning-light);
+    color: var(--warning-dark);
+}
+
+.status-badge.manager {
+    background: var(--info-light);
+    color: var(--info-dark);
+}
+
+/* Data Table */
+.table-container {
+    overflow-x: auto;
+}
+
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+}
+
+.data-table th {
+    background: var(--bg-secondary);
+    color: var(--text-muted);
+    font-weight: 600;
+    padding: 0.75rem 1rem;
+    text-align: left;
+    border-bottom: 1px solid var(--border-color);
+    font-size: 0.8125rem;
+    text-transform: uppercase;
+    letter-spacing: 0.025em;
+}
+
+.data-table td {
+    padding: 1rem;
+    border-bottom: 1px solid var(--border-color);
+    color: var(--text-primary);
+}
+
+.data-table tr:hover {
+    background: var(--bg-secondary);
+}
+
+/* Employee Info */
+.employee-info {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.user-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--accent-primary);
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    font-size: 0.875rem;
+    flex-shrink: 0;
+}
+
+.employee-details {
+    min-width: 0;
+}
+
+.employee-name {
+    font-weight: 500;
+    color: var(--text-primary);
+    margin-bottom: 0.125rem;
+}
+
+.employee-id {
+    font-size: 0.8125rem;
+    color: var(--text-muted);
+}
+
+.location-text, .project-text {
+    color: var(--text-muted);
+}
+
+/* Table Actions */
+.table-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    color: var(--text-muted);
+    text-decoration: none;
+    transition: all 0.2s ease;
+}
+
+.table-action:hover {
+    background: var(--bg-secondary);
+    color: var(--accent-primary);
+}
+
+/* Empty State */
+.empty-state {
+    text-align: center;
+    color: var(--text-muted);
+}
+
+.empty-content {
+    padding: 3rem 2rem;
+}
+
+.empty-icon {
+    font-size: 2.5rem;
+    margin-bottom: 1rem;
+    opacity: 0.5;
+}
+
+.empty-title {
+    font-size: 1.125rem;
+    font-weight: 600;
+    margin: 0 0 0.5rem 0;
+}
+
+.empty-text {
+    margin: 0;
+    font-size: 0.875rem;
+}
+</style>
+
+<script>
+// Simple search functionality
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.querySelector('input[data-search]');
+    if (searchInput) {
+        searchInput.addEventListener('input', function() {
+            const searchTerm = this.value.toLowerCase();
+            const table = document.querySelector(this.dataset.search);
+            const rows = table.querySelectorAll('tbody tr[data-searchable]');
+            
+            rows.forEach(row => {
+                const text = row.textContent.toLowerCase();
+                row.style.display = text.includes(searchTerm) ? '' : 'none';
+            });
+        });
+    }
+});
+</script>
+{% endblock %}

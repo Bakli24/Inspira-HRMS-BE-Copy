@@ -1,0 +1,328 @@
+{% extends "base.html" %}
+
+{% block title %}{{ role.display_name }} - Role Details{% endblock %}
+{% block page_title %}Role Details{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2>{{ role.display_name }}</h2>
+        <p class="text-muted">{{ role.description }}</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="/admin/roles" class="btn btn-secondary">
+            <i class="fas fa-arrow-left"></i>
+            Back to Roles
+        </a>
+        {% if not role.is_system_role %}
+        <button class="btn btn-primary" onclick="editRole('{{ role.id }}')">
+            <i class="fas fa-edit"></i>
+            Edit Role
+        </button>
+        {% endif %}
+    </div>
+</div>
+
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
+    
+    <!-- Role Information -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">🔑 Role Information</h3>
+        </div>
+        <div style="padding: 1.5rem;">
+            <div class="info-grid">
+                <div class="info-item">
+                    <label>Role Name:</label>
+                    <span class="value">{{ role.name }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Display Name:</label>
+                    <span class="value">{{ role.display_name }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Role Type:</label>
+                    <span class="badge badge-info">{{ role.role_type }}</span>
+                </div>
+                <div class="info-item">
+                    <label>System Role:</label>
+                    <span class="badge {% if role.is_system_role %}badge-warning{% else %}badge-success{% endif %}">
+                        {% if role.is_system_role %}System{% else %}Custom{% endif %}
+                    </span>
+                </div>
+                <div class="info-item">
+                    <label>Status:</label>
+                    <span class="badge {% if role.is_active %}badge-success{% else %}badge-error{% endif %}">
+                        {% if role.is_active %}Active{% else %}Inactive{% endif %}
+                    </span>
+                </div>
+                <div class="info-item">
+                    <label>Created:</label>
+                    <span class="value">{{ role.created_at.strftime('%Y-%m-%d %H:%M') if role.created_at else 'Unknown' }}</span>
+                </div>
+            </div>
+            
+            {% if role.description %}
+            <div class="info-item" style="margin-top: 1rem;">
+                <label>Description:</label>
+                <p class="description">{{ role.description }}</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    
+    <!-- Role Statistics -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">📊 Role Statistics</h3>
+        </div>
+        <div style="padding: 1.5rem;">
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <div class="stat-number">{{ permissions|length }}</div>
+                    <div class="stat-label">Permissions</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-number">{{ employees|length }}</div>
+                    <div class="stat-label">Assigned Users</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-number">{{ permissions|selectattr("is_granted")|list|length }}</div>
+                    <div class="stat-label">Granted</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-number">{{ employees|selectattr("is_active")|list|length }}</div>
+                    <div class="stat-label">Active Users</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Role Permissions -->
+<div class="card" style="margin-top: 1.5rem;">
+    <div class="card-header">
+        <h3 class="card-title">🛡️ Role Permissions ({{ permissions|length }})</h3>
+    </div>
+    
+    <div class="table-container">
+        <table class="table" id="permissions-table">
+            <thead>
+                <tr>
+                    <th>Permission</th>
+                    <th>Module</th>
+                    <th>Action</th>
+                    <th>Scope</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if permissions %}
+                    {% for permission in permissions %}
+                    <tr>
+                        <td>
+                            <div>
+                                <strong>{{ permission.display_name }}</strong>
+                                <br>
+                                <small class="text-muted">{{ permission.name }}</small>
+                            </div>
+                        </td>
+                        <td>
+                            <span class="badge badge-info">{{ permission.module }}</span>
+                        </td>
+                        <td>
+                            <span class="badge badge-warning">{{ permission.action }}</span>
+                        </td>
+                        <td>
+                            <span class="badge badge-secondary">{{ permission.scope }}</span>
+                        </td>
+                        <td>
+                            <span class="badge {% if permission.is_granted %}badge-success{% else %}badge-error{% endif %}">
+                                {% if permission.is_granted %}Granted{% else %}Denied{% endif %}
+                            </span>
+                        </td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary" 
+                                    onclick="viewPermission('{{ permission.id }}')"
+                                    title="View Permission Details">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="6" class="text-center text-muted">
+                            <div style="padding: 2rem;">
+                                <i class="fas fa-shield-alt fa-3x mb-3"></i>
+                                <h4>No Permissions Assigned</h4>
+                                <p>This role has no permissions assigned yet.</p>
+                            </div>
+                        </td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Assigned Users -->
+<div class="card" style="margin-top: 1.5rem;">
+    <div class="card-header">
+        <h3 class="card-title">👥 Assigned Users ({{ employees|length }})</h3>
+    </div>
+    
+    <div class="table-container">
+        <table class="table" id="employees-table">
+            <thead>
+                <tr>
+                    <th>Employee</th>
+                    <th>Employee ID</th>
+                    <th>Email</th>
+                    <th>Assigned Date</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if employees %}
+                    {% for employee in employees %}
+                    <tr>
+                        <td>
+                            <strong>{{ employee.full_name }}</strong>
+                        </td>
+                        <td>
+                            <code>{{ employee.employee_id }}</code>
+                        </td>
+                        <td>
+                            {{ employee.email }}
+                        </td>
+                        <td>
+                            {{ employee.assigned_at.strftime('%Y-%m-%d') if employee.assigned_at else 'Unknown' }}
+                        </td>
+                        <td>
+                            <span class="badge {% if employee.is_active %}badge-success{% else %}badge-error{% endif %}">
+                                {% if employee.is_active %}Active{% else %}Inactive{% endif %}
+                            </span>
+                        </td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary" 
+                                    onclick="viewEmployee('{{ employee.id }}')"
+                                    title="View Employee Details">
+                                <i class="fas fa-user"></i>
+                            </button>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="6" class="text-center text-muted">
+                            <div style="padding: 2rem;">
+                                <i class="fas fa-users fa-3x mb-3"></i>
+                                <h4>No Users Assigned</h4>
+                                <p>No users have been assigned to this role yet.</p>
+                                <button class="btn btn-primary" onclick="assignUsers('{{ role.id }}')">
+                                    <i class="fas fa-user-plus"></i>
+                                    Assign Users
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<style>
+.info-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+}
+
+.info-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.info-item label {
+    font-weight: 600;
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.info-item .value {
+    font-weight: 500;
+}
+
+.info-item .description {
+    margin: 0;
+    color: var(--text-primary);
+    line-height: 1.5;
+}
+
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1rem;
+}
+
+.stat-item {
+    text-align: center;
+    padding: 1rem;
+    background: var(--bg-secondary);
+    border-radius: 8px;
+}
+
+.stat-number {
+    font-size: 2rem;
+    font-weight: 700;
+    color: var(--accent-primary);
+    margin-bottom: 0.25rem;
+}
+
+.stat-label {
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+    font-weight: 500;
+}
+
+.badge {
+    font-size: 0.7rem;
+    padding: 0.25rem 0.5rem;
+}
+
+.table td {
+    vertical-align: middle;
+}
+</style>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function viewPermission(permissionId) {
+    window.location.href = `/admin/permissions/${permissionId}`;
+}
+
+function viewEmployee(employeeId) {
+    window.location.href = `/admin/employees/${employeeId}`;
+}
+
+function editRole(roleId) {
+    alert('Role editing functionality will be implemented in the next version.');
+}
+
+function assignUsers(roleId) {
+    alert('User assignment functionality will be implemented in the next version.');
+}
+
+console.log('🔑 Role detail page loaded');
+console.log(`📊 Role has ${document.querySelectorAll('#permissions-table tbody tr').length} permissions`);
+console.log(`👥 Role has ${document.querySelectorAll('#employees-table tbody tr').length} assigned users`);
+</script>
+{% endblock %}

@@ -1,0 +1,815 @@
+{% extends "base.html" %}
+
+{% block title %}Grades{% endblock %}
+{% block page_title %}Grade Management{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="header-content">
+        <h2 class="page-title">Grades</h2>
+        <p class="page-subtitle">Manage employee grade levels and compensation bands</p>
+    </div>
+    <div class="header-actions">
+        <a href="/admin/grades/create" class="action-btn primary">
+            <i class="fas fa-plus"></i>
+            Add Grade
+        </a>
+    </div>
+</div>
+
+<div class="list-card">
+    <div class="list-header">
+        <div class="header-info">
+            <h3 class="list-title">All Grades</h3>
+            <p class="list-subtitle" id="count-subtitle">Loading...</p>
+        </div>
+        <div class="header-controls">
+            <input type="text" 
+                   class="search-input" 
+                   placeholder="Search grades..." 
+                   id="search-input">
+            <select class="filter-select" id="level-filter">
+                <option value="">All Levels</option>
+            </select>
+            <select class="filter-select" id="status-filter">
+                <option value="">All Status</option>
+                <option value="true">Active</option>
+                <option value="false">Inactive</option>
+            </select>
+            <button class="action-btn secondary" onclick="refreshData()">
+                <i class="fas fa-sync"></i>
+                Refresh
+            </button>
+        </div>
+    </div>
+    
+    <div class="table-container" id="table-container">
+        <div class="loading-spinner">
+            <i class="fas fa-spinner fa-spin"></i>
+            Loading grades...
+        </div>
+    </div>
+
+    <div class="pagination-container" id="pagination-container" style="display: none;">
+        <div class="pagination-info" id="pagination-info"></div>
+        <div class="pagination-controls" id="pagination-controls"></div>
+    </div>
+</div>
+
+
+<script>
+let currentPage = 1;
+let pageSize = 50;
+let totalPages = 1;
+let currentSearch = '';
+let currentLevelFilter = '';
+let currentStatusFilter = '';
+let editingId = null;
+let gradeLevels = [];
+let allGrades = [];
+
+// Initialize page
+document.addEventListener('DOMContentLoaded', function() {
+    loadGradeLevels();
+    loadGrades();
+    
+    // Search functionality
+    document.getElementById('search-input').addEventListener('input', function(e) {
+        currentSearch = e.target.value;
+        currentPage = 1;
+        loadGrades();
+    });
+    
+    // Filter functionality
+    document.getElementById('level-filter').addEventListener('change', function(e) {
+        currentLevelFilter = e.target.value;
+        currentPage = 1;
+        loadGrades();
+    });
+    
+    document.getElementById('status-filter').addEventListener('change', function(e) {
+        currentStatusFilter = e.target.value;
+        currentPage = 1;
+        loadGrades();
+    });
+});
+
+async function loadGradeLevels() {
+    try {
+        const response = await fetch('/admin/api/grades/levels');
+        
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
+        const data = await response.json();
+        gradeLevels = data.levels;
+        
+        // Populate level filter
+        const levelFilter = document.getElementById('level-filter');
+        gradeLevels.forEach(level => {
+            const option = document.createElement('option');
+            option.value = level.value;
+            option.textContent = level.label;
+            levelFilter.appendChild(option);
+        });
+        
+        // Populate grade level select in modal
+        const gradeLevelSelect = document.getElementById('gradeLevel');
+        gradeLevels.forEach(level => {
+            const option = document.createElement('option');
+            option.value = level.value;
+            option.textContent = level.label;
+            gradeLevelSelect.appendChild(option);
+        });
+        
+    } catch (error) {
+        console.error('Error loading grade levels:', error);
+    }
+}
+
+async function loadGrades() {
+    try {
+        showLoading();
+        
+        const params = new URLSearchParams({
+            page: currentPage,
+            size: pageSize
+        });
+        
+        if (currentSearch) {
+            params.append('search', currentSearch);
+        }
+        
+        if (currentLevelFilter) {
+            params.append('level', currentLevelFilter);
+        }
+        
+        if (currentStatusFilter !== '') {
+            params.append('is_active', currentStatusFilter);
+        }
+        
+        const response = await fetch(`/admin/api/grades?${params}`);
+        
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
+        const data = await response.json();
+        allGrades = data.items;
+        displayGrades(data);
+        updatePagination(data);
+        
+    } catch (error) {
+        console.error('Error loading grades:', error);
+        showError('Failed to load grades: ' + error.message);
+    }
+}
+
+function displayGrades(data) {
+    const container = document.getElementById('table-container');
+    const countSubtitle = document.getElementById('count-subtitle');
+    
+    countSubtitle.textContent = `${data.total} grade(s) found`;
+    
+    if (data.items.length === 0) {
+        container.innerHTML = `
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Grade</th>
+                        <th>Code</th>
+                        <th>Level</th>
+                        <th>Salary Range</th>
+                        <th>Status</th>
+                        <th>Created</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td colspan="7" class="empty-state">
+                            <div class="empty-content">
+                                <i class="fas fa-layer-group empty-icon"></i>
+                                <h4 class="empty-title">No Grades Found</h4>
+                                <p class="empty-text">There are no grades matching your criteria.</p>
+                                <a href="/admin/grades/create" class="action-btn primary">
+                                    <i class="fas fa-plus"></i>
+                                    Add First Grade
+                                </a>
+                            </div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        `;
+        return;
+    }
+    
+    const table = `
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Grade</th>
+                    <th>Code</th>
+                    <th>Level</th>
+                    <th>Salary Range</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                ${data.items.map(grade => `
+                    <tr data-searchable>
+                        <td>
+                            <div class="grade-info">
+                                <div class="grade-icon level-${grade.level.toLowerCase()}">
+                                    ${escapeHtml(grade.code)}
+                                </div>
+                                <div class="grade-details">
+                                    <div class="grade-name">${escapeHtml(grade.name)}</div>
+                                    <div class="grade-description">${grade.description ? escapeHtml(grade.description) : 'Grade Level'}</div>
+                                </div>
+                            </div>
+                        </td>
+                        <td>
+                            <code class="code-badge">${escapeHtml(grade.code)}</code>
+                        </td>
+                        <td>
+                            <span class="level-badge level-${grade.level.toLowerCase()}">${grade.level.replace('_', ' ')}</span>
+                        </td>
+                        <td>
+                            ${grade.min_salary || grade.max_salary ? 
+                                `<div class="salary-range">
+                                    ${grade.min_salary ? `$${parseFloat(grade.min_salary).toLocaleString()}` : 'No min'}
+                                    ${grade.min_salary && grade.max_salary ? ' - ' : ''}
+                                    ${grade.max_salary ? `$${parseFloat(grade.max_salary).toLocaleString()}` : 'No max'}
+                                </div>` : 
+                                '<span class="text-muted">Not specified</span>'
+                            }
+                        </td>
+                        <td>
+                            <span class="status-badge ${grade.is_active ? 'active' : 'inactive'}">
+                                ${grade.is_active ? 'Active' : 'Inactive'}
+                            </span>
+                        </td>
+                        <td>
+                            <span class="date-text">${formatDate(grade.created_at)}</span>
+                        </td>
+                        <td>
+                            <div class="action-buttons">
+                                <a href="/admin/grades/${grade.id}" class="table-action view" title="View">
+                                    <i class="fas fa-eye"></i>
+                                </a>
+                                <a href="/admin/grades/${grade.id}/edit" class="table-action edit" title="Edit">
+                                    <i class="fas fa-edit"></i>
+                                </a>
+                                <button class="table-action delete" onclick="deleteGrade('${grade.id}', '${escapeHtml(grade.name)}')" title="Delete">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `).join('')}
+            </tbody>
+        </table>
+    `;
+    
+    container.innerHTML = table;
+}
+
+function updatePagination(data) {
+    const paginationContainer = document.getElementById('pagination-container');
+    const paginationInfo = document.getElementById('pagination-info');
+    const paginationControls = document.getElementById('pagination-controls');
+    
+    totalPages = Math.ceil(data.total / pageSize);
+    
+    if (totalPages <= 1) {
+        paginationContainer.style.display = 'none';
+        return;
+    }
+    
+    paginationContainer.style.display = 'flex';
+    
+    const start = (currentPage - 1) * pageSize + 1;
+    const end = Math.min(currentPage * pageSize, data.total);
+    paginationInfo.textContent = `Showing ${start}-${end} of ${data.total} grades`;
+    
+    let controls = '';
+    
+    // Previous button
+    if (currentPage > 1) {
+        controls += `<button class="pagination-btn" onclick="changePage(${currentPage - 1})">
+            <i class="fas fa-chevron-left"></i> Previous
+        </button>`;
+    }
+    
+    // Page numbers
+    for (let i = Math.max(1, currentPage - 2); i <= Math.min(totalPages, currentPage + 2); i++) {
+        controls += `<button class="pagination-btn ${i === currentPage ? 'active' : ''}" onclick="changePage(${i})">
+            ${i}
+        </button>`;
+    }
+    
+    // Next button
+    if (currentPage < totalPages) {
+        controls += `<button class="pagination-btn" onclick="changePage(${currentPage + 1})">
+            Next <i class="fas fa-chevron-right"></i>
+        </button>`;
+    }
+    
+    paginationControls.innerHTML = controls;
+}
+
+function changePage(page) {
+    currentPage = page;
+    loadGrades();
+}
+
+function deleteGrade(id, name) {
+    if (confirm(`Are you sure you want to delete "${name}"? This action cannot be undone.`)) {
+        performDelete(id);
+    }
+}
+
+async function performDelete(id) {
+    try {
+        const response = await fetch(`/admin/api/grades/${id}`, {
+            method: 'DELETE'
+        });
+        
+        if (!response.ok) {
+            const errorData = await response.json().catch(() => ({ detail: 'Unknown error occurred' }));
+            throw new Error(errorData.detail || `HTTP ${response.status}: ${response.statusText}`);
+        }
+        
+        showSuccess('Grade deleted successfully!');
+        loadGrades();
+        
+    } catch (error) {
+        console.error('Error deleting grade:', error);
+        showError('Failed to delete grade: ' + error.message);
+    }
+}
+
+function refreshData() {
+    loadGrades();
+}
+
+// Utility functions
+function showLoading() {
+    document.getElementById('table-container').innerHTML = `
+        <div class="loading-spinner">
+            <i class="fas fa-spinner fa-spin"></i>
+            Loading grades...
+        </div>
+    `;
+}
+
+function showError(message) {
+    showAlert(message, 'danger');
+}
+
+function showSuccess(message) {
+    showAlert(message, 'success');
+}
+
+function showAlert(message, type) {
+    const alertContainer = document.querySelector('.content');
+    const alert = document.createElement('div');
+    alert.className = `alert alert-${type} alert-dismissible fade show`;
+    alert.innerHTML = `
+        ${message}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    `;
+    
+    alertContainer.insertBefore(alert, alertContainer.firstChild);
+    
+    // Auto dismiss after 5 seconds
+    setTimeout(() => {
+        if (alert.parentElement) {
+            alert.remove();
+        }
+    }, 5000);
+}
+
+
+function formatDate(dateString) {
+    return new Date(dateString).toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric'
+    });
+}
+
+function escapeHtml(text) {
+    if (!text) return '';
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+</script>
+
+<style>
+/* Page Header */
+.page-header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2rem;
+    align-items: start;
+    margin-bottom: 2rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border-default);
+}
+
+.header-content {
+    min-width: 0;
+}
+
+.page-title {
+    font-size: 1.875rem;
+    font-weight: 700;
+    margin: 0 0 0.5rem 0;
+    color: var(--text-primary);
+}
+
+.page-subtitle {
+    color: var(--text-secondary);
+    margin: 0;
+    font-size: 0.875rem;
+}
+
+.header-actions {
+    display: flex;
+    gap: 0.75rem;
+    flex-shrink: 0;
+}
+
+.action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    border-radius: 6px;
+    text-decoration: none;
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: all 0.2s ease;
+    border: none;
+    cursor: pointer;
+}
+
+.action-btn.primary {
+    background: var(--color-primary);
+    color: white;
+    border: 1px solid var(--color-primary);
+}
+
+.action-btn.primary:hover {
+    background: var(--color-primary-dark);
+    border-color: var(--color-primary-dark);
+}
+
+.action-btn.secondary {
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+    border: 1px solid var(--border-default);
+}
+
+.action-btn.secondary:hover {
+    background: var(--bg-tertiary);
+    border-color: var(--border-default);
+}
+
+/* List Card */
+.list-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.list-header {
+    background: var(--bg-subtle);
+    border-bottom: 1px solid var(--border-default);
+    padding: 1.5rem;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2rem;
+    align-items: start;
+}
+
+.header-info {
+    min-width: 0;
+}
+
+.list-title {
+    font-size: 1.25rem;
+    font-weight: 600;
+    margin: 0 0 0.25rem 0;
+    color: var(--text-primary);
+}
+
+.list-subtitle {
+    margin: 0;
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+}
+
+.header-controls {
+    display: flex;
+    gap: 0.75rem;
+    flex-shrink: 0;
+}
+
+.search-input, .filter-select {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: 0.875rem;
+}
+
+.search-input {
+    width: 250px;
+}
+
+.filter-select {
+    width: 150px;
+}
+
+.search-input:focus, .filter-select:focus {
+    outline: none;
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px var(--color-primary-alpha);
+}
+
+/* Data Table */
+.table-container {
+    overflow-x: auto;
+}
+
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+}
+
+.data-table th {
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+    font-weight: 600;
+    padding: 0.75rem 1rem;
+    text-align: left;
+    border-bottom: 1px solid var(--border-default);
+    font-size: 0.8125rem;
+    text-transform: uppercase;
+    letter-spacing: 0.025em;
+}
+
+.data-table td {
+    padding: 1rem;
+    border-bottom: 1px solid var(--border-default);
+    color: var(--text-primary);
+}
+
+.data-table tr:hover {
+    background: var(--bg-subtle);
+}
+
+/* Grade Info */
+.grade-info {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.grade-icon {
+    width: 32px;
+    height: 32px;
+    color: white;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.7rem;
+    font-weight: bold;
+    flex-shrink: 0;
+}
+
+.grade-details {
+    min-width: 0;
+}
+
+.grade-name {
+    font-weight: 500;
+    color: var(--text-primary);
+    margin-bottom: 0.125rem;
+}
+
+.grade-description {
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+}
+
+/* Grade Level Badges and Icons */
+.level-trainee { background: #e3f2fd; color: #1976d2; }
+.level-junior { background: #f3e5f5; color: #7b1fa2; }
+.level-senior { background: #e8f5e8; color: #388e3c; }
+.level-lead { background: #fff3e0; color: #f57c00; }
+.level-principal { background: #fce4ec; color: #c2185b; }
+.level-architect { background: #f1f8e9; color: #689f38; }
+.level-director { background: #e0f2f1; color: #00796b; }
+.level-vp { background: #ffebee; color: #d32f2f; }
+
+.grade-icon.level-trainee { background: #1976d2; }
+.grade-icon.level-junior { background: #7b1fa2; }
+.grade-icon.level-senior { background: #388e3c; }
+.grade-icon.level-lead { background: #f57c00; }
+.grade-icon.level-principal { background: #c2185b; }
+.grade-icon.level-architect { background: #689f38; }
+.grade-icon.level-director { background: #00796b; }
+.grade-icon.level-vp { background: #d32f2f; }
+
+.level-badge {
+    padding: 4px 8px;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    text-transform: uppercase;
+}
+
+/* Badges and Text */
+.code-badge {
+    background: var(--bg-subtle);
+    color: var(--color-primary);
+    padding: 0.25rem 0.5rem;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    border: 1px solid var(--border-default);
+}
+
+.salary-range {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+.text-muted {
+    color: var(--text-secondary);
+}
+
+.status-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.75rem;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.status-badge.active {
+    background: var(--success-light);
+    color: var(--success-dark);
+}
+
+.status-badge.inactive {
+    background: var(--warning-light);
+    color: var(--warning-dark);
+}
+
+.date-text {
+    color: var(--text-secondary);
+    font-size: 0.8125rem;
+}
+
+/* Action Buttons */
+.action-buttons {
+    display: flex;
+    gap: 0.25rem;
+}
+
+.table-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    color: var(--text-secondary);
+    text-decoration: none;
+    border: none;
+    background: transparent;
+    transition: all 0.2s ease;
+    cursor: pointer;
+}
+
+.table-action:hover {
+    background: var(--bg-subtle);
+}
+
+.table-action.view:hover {
+    color: var(--color-primary);
+}
+
+.table-action.edit:hover {
+    color: var(--success);
+}
+
+.table-action.delete:hover {
+    color: var(--error);
+}
+
+/* Empty State */
+.empty-state {
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+.empty-content {
+    padding: 3rem 2rem;
+}
+
+.empty-icon {
+    font-size: 3rem;
+    margin-bottom: 1rem;
+    opacity: 0.5;
+}
+
+.empty-title {
+    font-size: 1.25rem;
+    font-weight: 600;
+    margin: 0 0 0.5rem 0;
+    color: var(--text-primary);
+}
+
+.empty-text {
+    margin: 0 0 1.5rem 0;
+    font-size: 0.875rem;
+}
+
+/* Loading State */
+.loading-spinner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 3rem 2rem;
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+}
+
+.loading-spinner i {
+    font-size: 2rem;
+    margin-bottom: 1rem;
+    opacity: 0.7;
+}
+
+/* Pagination */
+.pagination-container {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1rem 1.5rem;
+    border-top: 1px solid var(--border-default);
+    background: var(--bg-subtle);
+}
+
+.pagination-info {
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+}
+
+.pagination-controls {
+    display: flex;
+    gap: 0.25rem;
+}
+
+.pagination-btn {
+    padding: 0.375rem 0.75rem;
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: 0.875rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.pagination-btn:hover {
+    background: var(--bg-subtle);
+    border-color: var(--border-default);
+}
+
+.pagination-btn.active {
+    background: var(--color-primary);
+    color: white;
+    border-color: var(--color-primary);
+}
+</style>
+{% endblock %}

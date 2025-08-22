@@ -1,0 +1,164 @@
+"""JWT Authentication dependencies for API endpoints"""
+
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jose import JWTError
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core.config import get_settings
+from src.core.security import verify_token
+from src.db.database import get_async_session
+from src.models.employee import Employee
+
+settings = get_settings()
+security = HTTPBearer()
+
+
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: AsyncSession = Depends(get_async_session),
+) -> Employee:
+    """Get current authenticated user from JWT token"""
+    credentials_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+    try:
+        # Verify the JWT token
+        payload = verify_token(credentials.credentials)
+        user_id: str = payload.get("sub")
+        if user_id is None:
+            raise credentials_exception
+
+    except (JWTError, ValueError):
+        raise credentials_exception
+
+    # Get user from database
+    result = await db.execute(select(Employee).where(Employee.id == user_id))
+    user = result.scalar_one_or_none()
+
+    if user is None or not user.is_active:
+        raise credentials_exception
+
+    return user
+
+
+async def get_current_active_user(
+    current_user: Employee = Depends(get_current_user),
+) -> Employee:
+    """Get current active user (must be active employee)"""
+    if not current_user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Inactive user"
+        )
+    return current_user
+
+
+async def get_current_system_user(
+    current_user: Employee = Depends(get_current_user),
+) -> Employee:
+    """Get current system user (must be able to login)"""
+    if not current_user.is_system_user:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="System user access required"
+        )
+    return current_user
+
+
+async def get_current_admin_user(
+    current_user: Employee = Depends(get_current_user),
+) -> Employee:
+    """Get current admin user (must be admin)"""
+    if not current_user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required"
+        )
+    return current_user
+
+
+async def get_current_hr_user(
+    current_user: Employee = Depends(get_current_user),
+) -> Employee:
+    """Get current HR user (must be HR or admin)"""
+    if not (current_user.is_hr or current_user.is_admin):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="HR access required"
+        )
+    return current_user
+
+
+async def get_current_manager_user(
+    current_user: Employee = Depends(get_current_user),
+) -> Employee:
+    """Get current manager user (must be manager, HR, or admin)"""
+    if not (current_user.is_manager or current_user.is_hr or current_user.is_admin):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Manager access required"
+        )
+    return current_user
+
+
+# Permission checking functions
+def check_employee_access(current_user: Employee, target_employee_id: str) -> bool:
+    """Check if user can access specific employee data"""
+    # Admin and HR can access all employees
+    if current_user.is_admin or current_user.is_hr:
+        return True
+
+    # Users can access their own data
+    if str(current_user.id) == target_employee_id:
+        return True
+
+    # Managers can access their direct reports
+    if current_user.is_manager:
+        # This would need to check the reporting relationship
+        # For now, we'll allow managers to access all (could be refined)
+        return True
+
+    return False
+
+
+def require_employee_access(target_employee_id: str):
+    """Dependency to require access to specific employee"""
+
+    async def _check_access(current_user: Employee = Depends(get_current_user)):
+        if not check_employee_access(current_user, target_employee_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied to employee data",
+            )
+        return current_user
+
+    return _check_access
+
+
+# Optional authentication (for endpoints that work with or without auth)
+async def get_current_user_optional(
+    credentials: HTTPAuthorizationCredentials | None = Depends(
+        HTTPBearer(auto_error=False)
+    ),
+    db: AsyncSession = Depends(get_async_session),
+) -> Employee | None:
+    """Get current user if authenticated, None otherwise"""
+    if not credentials:
+        return None
+
+    try:
+        payload = verify_token(credentials.credentials)
+        user_id: str = payload.get("sub")
+        if user_id is None:
+            return None
+
+        result = await db.execute(select(Employee).where(Employee.id == user_id))
+        user = result.scalar_one_or_none()
+
+        if user is None or not user.is_active:
+            return None
+
+        return user
+
+    except (JWTError, ValueError):
+        return None

@@ -1,0 +1,591 @@
+{% extends "base.html" %}
+
+{% block title %}Roster Explorer{% endblock %}
+{% block page_title %}Roster Explorer{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2>Roster Explorer</h2>
+        <p class="text-muted">Lookup employee shift assignments for any date</p>
+    </div>
+    <a href="/admin" class="btn btn-secondary">
+        <i class="fas fa-arrow-left"></i>
+        Back to Dashboard
+    </a>
+</div>
+
+<div class="row">
+    <!-- Search Form -->
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="fas fa-search"></i>
+                    Lookup Shift Assignment
+                </h3>
+                <p class="card-subtitle">Enter date and employee details to find shift information</p>
+            </div>
+            
+            <div class="card-body">
+                <form id="roster-lookup-form">
+                    <div class="mb-3">
+                        <label for="lookup_date" class="form-label">
+                            <i class="fas fa-calendar"></i>
+                            Date *
+                        </label>
+                        <input type="date" 
+                               class="form-control" 
+                               id="lookup_date" 
+                               name="lookup_date" 
+                               required
+                               max="2030-12-31">
+                        <div class="form-text">Select the date you want to check shift assignment for</div>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="employee_identifier" class="form-label">
+                            <i class="fas fa-user"></i>
+                            Employee Identifier *
+                        </label>
+                        <input type="text" 
+                               class="form-control" 
+                               id="employee_identifier" 
+                               name="employee_identifier" 
+                               placeholder="Employee ID, Email, or Name"
+                               required
+                               autocomplete="off">
+                        <div class="form-text">
+                            Enter employee ID (e.g., EMPID4563), email (e.g., aarav.sharma@testcompany.com), 
+                            or name (e.g., Aarav Sharma)
+                        </div>
+                    </div>
+                    
+                    <div class="d-grid gap-2">
+                        <button type="submit" class="btn btn-primary" id="lookup-btn">
+                            <i class="fas fa-search"></i>
+                            Lookup Shift
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary" id="clear-btn">
+                            <i class="fas fa-eraser"></i>
+                            Clear Form
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        
+    </div>
+    
+    <!-- Results Panel -->
+    <div class="col-lg-6">
+        <div class="card" id="results-card" style="display: none;">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="fas fa-calendar-check"></i>
+                    Shift Information
+                </h3>
+            </div>
+            <div class="card-body" id="results-content">
+                <!-- Results will be populated here -->
+            </div>
+        </div>
+        
+        <!-- Multiple Matches Panel -->
+        <div class="card" id="multiple-matches-card" style="display: none;">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="fas fa-users"></i>
+                    Multiple Employees Found
+                </h3>
+                <p class="card-subtitle">Please select the correct employee</p>
+            </div>
+            <div class="card-body" id="multiple-matches-content">
+                <!-- Multiple matches will be populated here -->
+            </div>
+        </div>
+        
+        <!-- Help Panel (shown initially) -->
+        <div class="card" id="help-panel">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="fas fa-question-circle"></i>
+                    How to Use
+                </h3>
+            </div>
+            <div class="card-body">
+                <div class="help-steps">
+                    <div class="help-step">
+                        <div class="step-number">1</div>
+                        <div class="step-content">
+                            <strong>Select Date</strong>
+                            <p>Choose the date you want to check shift assignment for</p>
+                        </div>
+                    </div>
+                    
+                    <div class="help-step">
+                        <div class="step-number">2</div>
+                        <div class="step-content">
+                            <strong>Enter Employee Info</strong>
+                            <p>Type employee ID, email, or name. Partial matches are supported.</p>
+                        </div>
+                    </div>
+                    
+                    <div class="help-step">
+                        <div class="step-number">3</div>
+                        <div class="step-content">
+                            <strong>View Results</strong>
+                            <p>Get detailed shift information including timings, location, and comp-off eligibility.</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="alert alert-info mt-3">
+                    <i class="fas fa-info-circle"></i>
+                    <strong>Tip:</strong> You can lookup shifts for past, present, and future dates to verify roster assignments.
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Loading Overlay -->
+<div id="loading-overlay" style="display: none;">
+    <div class="loading-spinner">
+        <i class="fas fa-spinner fa-spin fa-2x"></i>
+        <p>Looking up shift information...</p>
+    </div>
+</div>
+
+<style>
+.help-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.help-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+}
+
+.step-number {
+    background: var(--accent-primary);
+    color: white;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    flex-shrink: 0;
+}
+
+.step-content h4 {
+    margin: 0 0 0.5rem 0;
+    font-size: 0.9rem;
+}
+
+.step-content p {
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+.employee-option {
+    padding: 1rem;
+    border: 1px solid var(--border-color);
+    border-radius: 0.5rem;
+    margin-bottom: 0.5rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.employee-option:hover {
+    border-color: var(--accent-primary);
+    background: var(--bg-secondary);
+}
+
+.employee-option .employee-name {
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.employee-option .employee-details {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    margin-top: 0.25rem;
+}
+
+.shift-badge {
+    display: inline-block;
+    padding: 0.25rem 0.75rem;
+    border-radius: 1rem;
+    font-size: 0.85rem;
+    font-weight: 500;
+    margin-right: 0.5rem;
+}
+
+.shift-badge.working {
+    background: #28a745;
+    color: white;
+}
+
+.shift-badge.week-off {
+    background: #6c757d;
+    color: white;
+}
+
+.shift-badge.holiday {
+    background: #dc3545;
+    color: white;
+}
+
+.shift-badge.no-schedule {
+    background: #ffc107;
+    color: #000;
+}
+
+.comp-off-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.25rem 0.5rem;
+    background: #e3f2fd;
+    color: #1976d2;
+    border-radius: 0.25rem;
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+
+.comp-off-indicator.eligible {
+    background: #e8f5e8;
+    color: #2e7d32;
+}
+
+.comp-off-indicator i {
+    font-size: 0.75rem;
+}
+
+#loading-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.loading-spinner {
+    background: white;
+    padding: 2rem;
+    border-radius: 0.5rem;
+    text-align: center;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+}
+
+.loading-spinner p {
+    margin: 1rem 0 0 0;
+    color: var(--text-muted);
+}
+
+.info-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.info-row:last-child {
+    border-bottom: none;
+}
+
+.info-label {
+    font-weight: 500;
+    color: var(--text-muted);
+}
+
+.info-value {
+    color: var(--text-primary);
+    text-align: right;
+}
+</style>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const form = document.getElementById('roster-lookup-form');
+    const lookupBtn = document.getElementById('lookup-btn');
+    const clearBtn = document.getElementById('clear-btn');
+    const resultsCard = document.getElementById('results-card');
+    const resultsContent = document.getElementById('results-content');
+    const multipleMatchesCard = document.getElementById('multiple-matches-card');
+    const multipleMatchesContent = document.getElementById('multiple-matches-content');
+    const helpPanel = document.getElementById('help-panel');
+    const loadingOverlay = document.getElementById('loading-overlay');
+    
+    // Set today's date as default
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('lookup_date').value = today;
+    
+    // Form submission
+    form.addEventListener('submit', async function(e) {
+        e.preventDefault();
+        await performLookup();
+    });
+    
+    // Clear form
+    clearBtn.addEventListener('click', function() {
+        form.reset();
+        document.getElementById('lookup_date').value = today;
+        hideAllPanels();
+        helpPanel.style.display = 'block';
+    });
+    
+    async function performLookup() {
+        const formData = new FormData(form);
+        
+        // Show loading
+        loadingOverlay.style.display = 'flex';
+        lookupBtn.disabled = true;
+        hideAllPanels();
+        
+        try {
+            const response = await fetch('/admin/roster-explorer/lookup', {
+                method: 'POST',
+                body: formData
+            });
+            
+            const data = await response.json();
+            
+            if (data.success) {
+                displayResults(data);
+            } else if (data.multiple_matches) {
+                displayMultipleMatches(data);
+            } else {
+                displayError(data.error || 'Lookup failed');
+            }
+            
+        } catch (error) {
+            console.error('Lookup error:', error);
+            displayError('Network error occurred. Please try again.');
+        } finally {
+            loadingOverlay.style.display = 'none';
+            lookupBtn.disabled = false;
+        }
+    }
+    
+    function hideAllPanels() {
+        resultsCard.style.display = 'none';
+        multipleMatchesCard.style.display = 'none';
+        helpPanel.style.display = 'none';
+    }
+    
+    function displayResults(data) {
+        const employee = data.employee;
+        const dateInfo = data.date;
+        const roster = data.roster;
+        
+        let html = `
+            <!-- Employee Information -->
+            <div class="employee-info mb-4">
+                <h4 class="mb-3">
+                    <i class="fas fa-user"></i>
+                    ${employee.name}
+                </h4>
+                <div class="info-row">
+                    <span class="info-label">Employee ID:</span>
+                    <span class="info-value"><code>${employee.employee_id}</code></span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Email:</span>
+                    <span class="info-value">${employee.email}</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Department:</span>
+                    <span class="info-value">${employee.department}</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Job Title:</span>
+                    <span class="info-value">${employee.job_title}</span>
+                </div>
+            </div>
+            
+            <!-- Date Information -->
+            <div class="date-info mb-4">
+                <h4 class="mb-3">
+                    <i class="fas fa-calendar"></i>
+                    ${dateInfo.formatted}
+                </h4>
+                <div class="info-row">
+                    <span class="info-label">Date:</span>
+                    <span class="info-value">${dateInfo.requested}</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Day Type:</span>
+                    <span class="info-value">
+                        ${dateInfo.is_weekend ? 
+                            '<span class="badge badge-warning">Weekend</span>' : 
+                            '<span class="badge badge-info">Weekday</span>'
+                        }
+                    </span>
+                </div>
+            </div>
+            
+            <!-- Roster Information -->
+            <div class="roster-info">
+                <h4 class="mb-3">
+                    <i class="fas fa-clock"></i>
+                    Shift Assignment
+                </h4>
+        `;
+        
+        if (roster.has_assignment) {
+            const shift = roster.shift;
+            const statusClass = roster.status === 'working' ? 'working' : 
+                              shift.is_week_off ? 'week-off' : 
+                              shift.is_holiday ? 'holiday' : 'no-schedule';
+            
+            html += `
+                <div class="info-row">
+                    <span class="info-label">Shift Code:</span>
+                    <span class="info-value"><code>${shift.shift_code}</code></span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Shift Name:</span>
+                    <span class="info-value">${shift.shift_name}</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Status:</span>
+                    <span class="info-value">
+                        <span class="shift-badge ${statusClass}">
+                            ${roster.status === 'working' ? 'Working' : 
+                              shift.is_week_off ? 'Week Off' : 
+                              shift.is_holiday ? 'Holiday' : 'Non-Working'}
+                        </span>
+                    </span>
+                </div>
+            `;
+            
+            if (shift.timings) {
+                html += `
+                    <div class="info-row">
+                        <span class="info-label">Timings:</span>
+                        <span class="info-value">
+                            <strong>${shift.timings.start} - ${shift.timings.end}</strong>
+                            <small class="text-muted">(${shift.timings.duration})</small>
+                        </span>
+                    </div>
+                `;
+            }
+            
+            html += `
+                <div class="info-row">
+                    <span class="info-label">Location:</span>
+                    <span class="info-value">${shift.location}</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Comp-Off Eligible:</span>
+                    <span class="info-value">
+                        <span class="comp-off-indicator ${roster.comp_off_eligible ? 'eligible' : ''}">
+                            <i class="fas ${roster.comp_off_eligible ? 'fa-check-circle' : 'fa-times-circle'}"></i>
+                            ${roster.comp_off_eligible ? 'Yes (Weekend work)' : 'No'}
+                        </span>
+                    </span>
+                </div>
+                
+                <div class="mt-3 p-3" style="background: var(--bg-secondary); border-radius: 0.5rem;">
+                    <h6><i class="fas fa-info-circle"></i> Roster Details</h6>
+                    <small class="text-muted">
+                        Submission: ${shift.roster_submission.title}<br>
+                        Effective: ${shift.effective_period.from || 'Open'} to ${shift.effective_period.to || 'Open'}
+                    </small>
+                </div>
+            `;
+        } else {
+            html += `
+                <div class="alert alert-warning">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    <strong>No Roster Assignment</strong><br>
+                    ${roster.message}
+                </div>
+                
+                <div class="info-row">
+                    <span class="info-label">Status:</span>
+                    <span class="info-value">
+                        <span class="shift-badge ${roster.status === 'weekend' ? 'week-off' : 'no-schedule'}">
+                            ${roster.status === 'weekend' ? 'Week Off (Default)' : 'No Schedule'}
+                        </span>
+                    </span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Comp-Off Eligible:</span>
+                    <span class="info-value">
+                        <span class="comp-off-indicator">
+                            <i class="fas fa-times-circle"></i>
+                            No
+                        </span>
+                    </span>
+                </div>
+            `;
+        }
+        
+        html += '</div>';
+        
+        resultsContent.innerHTML = html;
+        resultsCard.style.display = 'block';
+    }
+    
+    function displayMultipleMatches(data) {
+        let html = `
+            <div class="alert alert-info mb-3">
+                <i class="fas fa-info-circle"></i>
+                ${data.message}
+            </div>
+            
+            <div class="employee-options">
+        `;
+        
+        data.employees.forEach(employee => {
+            html += `
+                <div class="employee-option" onclick="selectEmployee('${employee.employee_id}')">
+                    <div class="employee-name">${employee.name}</div>
+                    <div class="employee-details">
+                        <code>${employee.employee_id}</code> • ${employee.email} • ${employee.department}
+                    </div>
+                </div>
+            `;
+        });
+        
+        html += '</div>';
+        
+        multipleMatchesContent.innerHTML = html;
+        multipleMatchesCard.style.display = 'block';
+    }
+    
+    function displayError(message) {
+        resultsContent.innerHTML = `
+            <div class="alert alert-danger">
+                <i class="fas fa-exclamation-circle"></i>
+                <strong>Error:</strong> ${message}
+            </div>
+        `;
+        resultsCard.style.display = 'block';
+    }
+    
+    // Global function for selecting employee from multiple matches
+    window.selectEmployee = function(employeeId) {
+        document.getElementById('employee_identifier').value = employeeId;
+        performLookup();
+    };
+});
+</script>
+{% endblock %}

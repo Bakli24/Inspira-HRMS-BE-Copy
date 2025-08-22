@@ -1,0 +1,325 @@
+"""Pydantic schemas for punch in/out operations"""
+
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, Field, validator
+
+
+class ShiftInfoResponse(BaseModel):
+    """Schema for shift information in punch responses"""
+
+    shift_id: UUID | None
+    shift_name: str | None
+    shift_code: str | None
+    start_time: str | None  # HH:MM format
+    end_time: str | None  # HH:MM format
+    duration_hours: float | None
+    total_work_hours: float | None  # Excluding breaks
+    is_overnight: bool | None
+    shift_type: str | None
+    color_code: str | None
+
+    # From roster mapping
+    assigned_from_roster: bool = False
+    roster_date: date | None
+    is_week_off: bool | None
+    roster_location: str | None
+
+    class Config:
+        from_attributes = True
+        json_schema_extra = {
+            "example": {
+                "shift_id": "550e8400-e29b-41d4-a716-446655440000",
+                "shift_name": "Morning Shift",
+                "shift_code": "M",
+                "start_time": "09:00",
+                "end_time": "18:00",
+                "duration_hours": 9.0,
+                "total_work_hours": 8.0,
+                "is_overnight": False,
+                "shift_type": "REGULAR",
+                "color_code": "#3498db",
+                "assigned_from_roster": True,
+                "roster_date": "2025-01-15",
+                "is_week_off": False,
+                "roster_location": "Main Office",
+            }
+        }
+
+
+class PunchLocationRequest(BaseModel):
+    """Schema for punch location data from client"""
+
+    lat: float = Field(..., ge=-90, le=90, description="Latitude coordinate")
+    long: float = Field(..., ge=-180, le=180, description="Longitude coordinate")
+    accuracy: float | None = Field(None, ge=0, description="GPS accuracy in meters")
+
+
+class DeviceInfoRequest(BaseModel):
+    """Schema for device information"""
+
+    device_type: str = Field(..., description="Device type: MOBILE, WEB, KIOSK")
+    device_info: str | None = Field(
+        None, description="Device details (user agent, model, etc.)"
+    )
+    app_version: str | None = Field(None, description="App version if applicable")
+
+
+class PunchInRequest(BaseModel):
+    """Schema for punch in request"""
+
+    location: PunchLocationRequest
+    device: DeviceInfoRequest
+    notes: str | None = Field(None, max_length=500, description="Optional punch notes")
+    punch_time: datetime | None = Field(
+        None,
+        description="Optional punch time from client. If not provided, server time will be used.",
+    )
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "location": {"lat": 12.9716, "long": 77.5946, "accuracy": 5.0},
+                "device": {
+                    "device_type": "MOBILE",
+                    "device_info": "iPhone 14 Pro",
+                    "app_version": "1.0.0",
+                },
+                "notes": "Arrived on time",
+                "punch_time": "2025-01-15T09:00:00Z",
+            }
+        }
+
+
+class PunchOutRequest(BaseModel):
+    """Schema for punch out request"""
+
+    location: PunchLocationRequest
+    device: DeviceInfoRequest
+    break_time_taken: float | None = Field(
+        None, ge=0, le=24, description="Break time in hours"
+    )
+    notes: str | None = Field(None, max_length=500, description="Optional punch notes")
+    punch_time: datetime | None = Field(
+        None,
+        description="Optional punch time from client. If not provided, server time will be used.",
+    )
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "location": {"lat": 12.9716, "long": 77.5946, "accuracy": 5.0},
+                "device": {
+                    "device_type": "MOBILE",
+                    "device_info": "iPhone 14 Pro",
+                    "app_version": "1.0.0",
+                },
+                "break_time_taken": 1.0,
+                "notes": "Completed all tasks",
+                "punch_time": "2025-01-15T18:00:00Z",
+            }
+        }
+
+
+class PunchRecordResponse(BaseModel):
+    """Schema for punch record response"""
+
+    punch_id: UUID
+    employee_id: UUID
+    date: date
+    punch_in: datetime | None
+    punch_out: datetime | None
+    total_hours: Decimal | None
+
+    # Location data
+    lat: Decimal | None
+    long: Decimal | None
+    expected_lat: Decimal | None
+    expected_long: Decimal | None
+
+    # Validation results
+    location_validation_status: str | None
+    distance_from_office: Decimal | None
+    geo_fence_radius: Decimal | None
+
+    # Work hours breakdown
+    regular_hours: Decimal | None
+    overtime_hours: Decimal | None
+    break_time_taken: Decimal | None
+
+    # Status flags
+    punch_status: str
+    is_late: bool
+    is_early_out: bool
+    is_holiday: bool
+    is_weekend: bool
+
+    # Device info
+    device_type: str | None
+    remote_ip: str | None
+
+    # Warning message for location/validation issues
+    warning_message: str | None = Field(
+        None,
+        description="Warning message if punch was allowed despite validation issues",
+    )
+
+    # Shift information from roster
+    shift_info: ShiftInfoResponse | None
+
+    # Timestamps
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class PunchStatusResponse(BaseModel):
+    """Schema for current punch status"""
+
+    is_punched_in: bool
+    current_punch_record: PunchRecordResponse | None
+    today_total_hours: Decimal | None
+
+    # Enhanced shift information
+    shift_info: ShiftInfoResponse | None
+
+    # Legacy fields for backward compatibility
+    shift_start_time: str | None
+    shift_end_time: str | None
+    expected_location: dict[str, float] | None
+    geo_fence_radius: float = 100.0
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "is_punched_in": True,
+                "current_punch_record": {
+                    "punch_id": "550e8400-e29b-41d4-a716-446655440000",
+                    "punch_in": "2025-01-15T09:00:00Z",
+                    "location_validation_status": "VALID",
+                },
+                "today_total_hours": "7.5",
+                "shift_info": {
+                    "shift_name": "Morning Shift",
+                    "shift_code": "M",
+                    "start_time": "09:00",
+                    "end_time": "18:00",
+                    "assigned_from_roster": True,
+                    "is_week_off": False,
+                },
+                "shift_start_time": "09:00",
+                "shift_end_time": "18:00",
+                "expected_location": {"lat": 12.9716, "long": 77.5946},
+                "geo_fence_radius": 100.0,
+            }
+        }
+
+
+class AttendanceRecordResponse(BaseModel):
+    """Schema for attendance record response"""
+
+    id: UUID
+    employee_id: UUID
+    attendance_date: date
+
+    # Attendance summary
+    first_punch_in: datetime | None
+    last_punch_out: datetime | None
+
+    # Work hours
+    total_hours_worked: Decimal | None
+    regular_hours: Decimal | None
+    overtime_hours: Decimal | None
+    break_time_taken: Decimal | None
+
+    # Status
+    attendance_status: str
+    punch_status: str | None  # VALID, REGULARIZED, INVALID, etc.
+    validation_notes: str | None  # Notes about regularization or validation
+    is_holiday: bool
+    is_weekend: bool
+    is_leave: bool
+
+    # Timestamps
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class AttendanceHistoryQuery(BaseModel):
+    """Schema for attendance history query parameters"""
+
+    start_date: date | None = Field(None, description="Start date for history")
+    end_date: date | None = Field(None, description="End date for history")
+    page: int = Field(1, ge=1, description="Page number")
+    page_size: int = Field(30, ge=1, le=100, description="Items per page")
+
+    @validator("end_date")
+    def end_date_after_start_date(cls, v, values):
+        if v and values.get("start_date") and v < values["start_date"]:
+            raise ValueError("end_date must be after start_date")
+        return v
+
+
+class AttendanceHistoryResponse(BaseModel):
+    """Schema for attendance history response"""
+
+    records: list[AttendanceRecordResponse]
+    total_count: int
+    page: int
+    page_size: int
+    total_pages: int
+
+    # Summary stats
+    total_work_days: int
+    total_hours_worked: Decimal
+    average_hours_per_day: Decimal
+    late_days: int
+    early_out_days: int
+
+
+class PunchValidationResponse(BaseModel):
+    """Schema for punch validation response"""
+
+    is_valid: bool
+    validation_message: str
+    distance_from_office: float | None
+    allowed_radius: float
+    shift_timing_valid: bool
+    shift_message: str | None
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "is_valid": True,
+                "validation_message": "Punch location is valid",
+                "distance_from_office": 45.2,
+                "allowed_radius": 100.0,
+                "shift_timing_valid": True,
+                "shift_message": "Within shift timing",
+            }
+        }
+
+
+class ErrorResponse(BaseModel):
+    """Schema for error responses"""
+
+    error: str
+    message: str
+    details: dict[str, Any] | None = None
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "error": "VALIDATION_ERROR",
+                "message": "Punch location is outside allowed geo-fence",
+                "details": {"distance_from_office": 250.5, "allowed_radius": 100.0},
+            }
+        }

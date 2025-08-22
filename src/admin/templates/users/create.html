@@ -1,0 +1,395 @@
+{% extends "base.html" %}
+
+{% block title %}Create User{% endblock %}
+{% block page_title %}Create New User{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2>Create New User</h2>
+        <p class="text-muted">Add a new user account to the system</p>
+    </div>
+    <a href="/admin/users" class="btn btn-secondary">
+        <i class="fas fa-arrow-left"></i>
+        Back to Users
+    </a>
+</div>
+
+<div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1.5rem;">
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">User Information</h3>
+            <p class="card-subtitle">Enter the user's basic information</p>
+        </div>
+        
+        <form method="post" action="/admin/users/create" data-async data-redirect="/admin/users">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+                <div class="form-group">
+                    <label for="first_name" class="form-label">
+                        First Name <span class="text-danger">*</span>
+                    </label>
+                    <input type="text" 
+                           id="first_name" 
+                           name="first_name" 
+                           class="form-control"
+                           placeholder="e.g., John"
+                           required>
+                    <small class="text-muted">Employee's first name</small>
+                </div>
+                
+                <div class="form-group">
+                    <label for="last_name" class="form-label">
+                        Last Name <span class="text-danger">*</span>
+                    </label>
+                    <input type="text" 
+                           id="last_name" 
+                           name="last_name" 
+                           class="form-control"
+                           placeholder="e.g., Doe"
+                           required>
+                    <small class="text-muted">Employee's last name</small>
+                </div>
+            </div>
+            
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+                <div class="form-group">
+                    <label for="username" class="form-label">
+                        Username <span class="text-danger">*</span>
+                    </label>
+                    <input type="text" 
+                           id="username" 
+                           name="username" 
+                           class="form-control"
+                           placeholder="e.g., johndoe"
+                           pattern="[a-zA-Z0-9_]+"
+                           title="Only letters, numbers, and underscores allowed"
+                           required>
+                    <small class="text-muted">Unique identifier (email is used for login)</small>
+                </div>
+                
+                <div class="form-group">
+                    <label for="employee_id" class="form-label">
+                        Employee ID <span class="text-danger">*</span>
+                    </label>
+                    <input type="text" 
+                           id="employee_id" 
+                           name="employee_id" 
+                           class="form-control"
+                           placeholder="e.g., EMP001"
+                           required>
+                    <small class="text-muted">Unique employee identifier</small>
+                </div>
+            </div>
+            
+            <div class="form-group">
+                <label for="email" class="form-label">
+                    Email Address <span class="text-danger">*</span>
+                </label>
+                <input type="email" 
+                       id="email" 
+                       name="email" 
+                       class="form-control"
+                       placeholder="john.doe@company.com"
+                       required>
+                <small class="text-muted">Used for login, notifications, and password resets</small>
+            </div>
+            
+            <div class="form-group">
+                <label for="password" class="form-label">
+                    Password <span class="text-danger">*</span>
+                </label>
+                <input type="password" 
+                       id="password" 
+                       name="password" 
+                       class="form-control"
+                       placeholder="Enter secure password"
+                       minlength="8"
+                       required>
+                <div class="password-strength-indicator">
+                    <div class="strength-bar">
+                        <div class="strength-fill"></div>
+                    </div>
+                    <small class="strength-text">Password strength: <span>Weak</span></small>
+                </div>
+            </div>
+            
+            <div class="form-group">
+                <label for="department_id" class="form-label">Department</label>
+                <select id="department_id" name="department_id" class="form-select">
+                    <option value="">Select Department (Optional)</option>
+                    {% for dept in departments %}
+                        <option value="{{ dept.id }}">{{ dept.name }}</option>
+                    {% endfor %}
+                </select>
+                <small class="text-muted">User's organizational department</small>
+            </div>
+            
+            <div class="form-group">
+                <div class="d-flex align-items-center gap-2">
+                    <input type="checkbox" 
+                           id="is_admin" 
+                           name="is_admin" 
+                           class="form-check">
+                    <label for="is_admin" class="form-label mb-0">
+                        Administrator Privileges
+                    </label>
+                </div>
+                <small class="text-muted">⚠️ Admin users have full system access</small>
+            </div>
+            
+            <div class="d-flex gap-2 mt-4">
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-save"></i>
+                    Create User
+                </button>
+                <a href="/admin/users" class="btn btn-secondary">
+                    Cancel
+                </a>
+            </div>
+        </form>
+    </div>
+    
+    <!-- Help Panel -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">💡 Quick Tips</h3>
+        </div>
+        
+        <div class="help-content">
+            <div class="help-item">
+                <h4>Password Requirements</h4>
+                <ul>
+                    <li>Minimum 8 characters</li>
+                    <li>Mix of letters and numbers</li>
+                    <li>Avoid common passwords</li>
+                </ul>
+            </div>
+            
+            <div class="help-item">
+                <h4>Login Information</h4>
+                <ul>
+                    <li><strong>Email is used for login</strong></li>
+                    <li>Username is for identification only</li>
+                    <li>Email must be unique system-wide</li>
+                    <li>Choose a professional email address</li>
+                </ul>
+            </div>
+            
+            <div class="help-item">
+                <h4>Admin Privileges</h4>
+                <p class="text-warning">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    Admin users can access all system functions including user management, database operations, and system configuration.
+                </p>
+            </div>
+        </div>
+        
+        <!-- Developer Tools -->
+        <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-color);">
+            <h4 style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 1rem;">
+                🧑‍💻 Developer Tools
+            </h4>
+            
+            <button class="btn btn-sm btn-secondary mb-2" onclick="generateRandomUser()" style="width: 100%;">
+                <i class="fas fa-random"></i>
+                Generate Test Data
+            </button>
+            
+            <button class="btn btn-sm btn-secondary" onclick="copyUserJSON()" style="width: 100%;">
+                <i class="fas fa-code"></i>
+                Export as JSON
+            </button>
+        </div>
+    </div>
+</div>
+
+<style>
+.password-strength-indicator {
+    margin-top: 0.5rem;
+}
+
+.strength-bar {
+    width: 100%;
+    height: 4px;
+    background: var(--bg-tertiary);
+    border-radius: 2px;
+    overflow: hidden;
+    margin-bottom: 0.25rem;
+}
+
+.strength-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 2px;
+    transition: all 0.3s ease;
+}
+
+.strength-text {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+.form-check {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent-primary);
+}
+
+.help-content {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+}
+
+.help-item h4 {
+    font-size: 0.9rem;
+    color: var(--text-primary);
+    margin-bottom: 0.5rem;
+}
+
+.help-item ul {
+    margin: 0;
+    padding-left: 1.2rem;
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+}
+
+.help-item ul li {
+    margin-bottom: 0.25rem;
+}
+
+.help-item p {
+    margin: 0;
+    font-size: 0.85rem;
+}
+
+/* Form validation styles */
+.form-control:valid {
+    border-color: var(--success);
+}
+
+.form-control:invalid:not(:placeholder-shown) {
+    border-color: var(--error);
+}
+</style>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+// Password strength checker
+document.getElementById('password').addEventListener('input', function() {
+    const password = this.value;
+    const strengthFill = document.querySelector('.strength-fill');
+    const strengthText = document.querySelector('.strength-text span');
+    
+    let score = 0;
+    let feedback = 'Weak';
+    let color = '#f85149';
+    
+    // Length check
+    if (password.length >= 8) score += 1;
+    if (password.length >= 12) score += 1;
+    
+    // Character variety
+    if (/[a-z]/.test(password)) score += 1;
+    if (/[A-Z]/.test(password)) score += 1;
+    if (/[0-9]/.test(password)) score += 1;
+    if (/[^a-zA-Z0-9]/.test(password)) score += 1;
+    
+    // Set strength level
+    if (score >= 5) {
+        feedback = 'Very Strong';
+        color = '#2ea043';
+    } else if (score >= 4) {
+        feedback = 'Strong';
+        color = '#2ea043';
+    } else if (score >= 3) {
+        feedback = 'Medium';
+        color = '#d29922';
+    } else if (score >= 2) {
+        feedback = 'Fair';
+        color = '#d29922';
+    }
+    
+    strengthFill.style.width = `${(score / 6) * 100}%`;
+    strengthFill.style.backgroundColor = color;
+    strengthText.textContent = feedback;
+    strengthText.style.color = color;
+});
+
+// Username formatter (remove spaces, lowercase)
+document.getElementById('username').addEventListener('input', function() {
+    this.value = this.value.replace(/[^a-zA-Z0-9_]/g, '').toLowerCase();
+});
+
+// Auto-generate username from first and last name
+function updateUsername() {
+    const firstName = document.getElementById('first_name').value.trim();
+    const lastName = document.getElementById('last_name').value.trim();
+    const fullName = `${firstName} ${lastName}`.trim();
+    
+    if (fullName && !document.getElementById('username').value) {
+        const username = fullName
+            .toLowerCase()
+            .replace(/[^a-zA-Z0-9\s]/g, '')
+            .replace(/\s+/g, '');
+        document.getElementById('username').value = username;
+    }
+}
+
+document.getElementById('first_name').addEventListener('input', updateUsername);
+document.getElementById('last_name').addEventListener('input', updateUsername);
+
+// Developer tool functions
+function generateRandomUser() {
+    const firstNames = ['John', 'Jane', 'Alex', 'Sarah', 'Mike', 'Emily', 'David', 'Lisa'];
+    const lastNames = ['Doe', 'Smith', 'Johnson', 'Wilson', 'Brown', 'Davis', 'Miller', 'Garcia'];
+    const departments = Array.from(document.querySelectorAll('#department_id option')).slice(1);
+    
+    const randomFirstName = firstNames[Math.floor(Math.random() * firstNames.length)];
+    const randomLastName = lastNames[Math.floor(Math.random() * lastNames.length)];
+    const randomEmail = `${randomFirstName.toLowerCase()}.${randomLastName.toLowerCase()}@company.com`;
+    const randomUsername = `${randomFirstName.toLowerCase()}${randomLastName.toLowerCase()}`;
+    const randomEmpId = 'EMP' + Math.floor(Math.random() * 9000 + 1000);
+    
+    document.getElementById('first_name').value = randomFirstName;
+    document.getElementById('last_name').value = randomLastName;
+    document.getElementById('email').value = randomEmail;
+    document.getElementById('username').value = randomUsername;
+    document.getElementById('employee_id').value = randomEmpId;
+    document.getElementById('password').value = 'TempPass123!';
+    
+    if (departments.length > 0) {
+        const randomDept = departments[Math.floor(Math.random() * departments.length)];
+        document.getElementById('department_id').value = randomDept.value;
+    }
+    
+    // Trigger password strength check
+    document.getElementById('password').dispatchEvent(new Event('input'));
+    
+    adminUtils.copyToClipboard('Random user data generated for testing');
+    console.log('🎲 Random user data generated');
+}
+
+function copyUserJSON() {
+    const formData = new FormData(document.querySelector('form'));
+    const userData = Object.fromEntries(formData.entries());
+    
+    const json = JSON.stringify(userData, null, 2);
+    adminUtils.copyToClipboard(json);
+    
+    console.log('📋 User data copied as JSON:', userData);
+}
+
+// Real-time validation
+document.querySelectorAll('input[required]').forEach(input => {
+    input.addEventListener('blur', function() {
+        if (!this.value.trim()) {
+            this.style.borderColor = 'var(--error)';
+        } else {
+            this.style.borderColor = 'var(--success)';
+        }
+    });
+});
+</script>
+{% endblock %}

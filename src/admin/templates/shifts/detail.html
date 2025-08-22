@@ -1,0 +1,240 @@
+{% extends "base.html" %}
+
+{% block title %}{{ shift.name }} - Shift Details{% endblock %}
+{% block page_title %}{{ shift.name }} 
+    <span class="badge" style="background-color: var(--text-muted); margin-left: 0.5rem;">{{ shift.code }}</span>
+    {% if shift.is_default %}
+    <span class="badge" style="background-color: var(--warning); margin-left: 0.5rem;">Default</span>
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+<div style="display: grid; grid-template-columns: 2fr 1fr; gap: 2rem; margin-bottom: 2rem;">
+    <!-- Main Shift Information -->
+    <div>
+        <div class="card">
+            <div class="card-header" style="border-left: 4px solid {{ shift.color_code }};">
+                <h3 class="card-title">
+                    <i class="fas fa-clock" style="margin-right: 0.5rem;"></i>
+                    Shift Details
+                </h3>
+            </div>
+            <div class="card-body">
+                <!-- Timing Cards -->
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 2rem;">
+                    <div class="card" style="background: linear-gradient(135deg, {{ shift.color_code }}, rgba(52, 152, 219, 0.1));">
+                        <div class="card-body" style="color: white;">
+                            <div class="d-flex align-items-center">
+                                {% if shift.is_overnight %}
+                                <i class="fas fa-moon fa-2x" style="margin-right: 1rem;"></i>
+                                {% else %}
+                                <i class="fas fa-sun fa-2x" style="margin-right: 1rem;"></i>
+                                {% endif %}
+                                <div>
+                                    <h5 style="margin: 0;">Shift Timing</h5>
+                                    <h3 style="margin: 0;">{{ shift.start_time }} - {{ shift.end_time }}</h3>
+                                    {% if shift.spans_midnight %}
+                                    <small><i class="fas fa-moon"></i> Spans Midnight</small>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="card" style="background: linear-gradient(135deg, var(--accent-primary), rgba(52, 152, 219, 0.1));">
+                        <div class="card-body" style="color: white;">
+                            <div class="d-flex align-items-center">
+                                <i class="fas fa-hourglass-half fa-2x" style="margin-right: 1rem;"></i>
+                                <div>
+                                    <h5 style="margin: 0;">Duration</h5>
+                                    <h3 style="margin: 0;">{{ shift.duration_hours }} Hours</h3>
+                                    <small>{{ shift.shift_type.replace('_', ' ').title() }} Shift</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {% if shift.description %}
+                <div style="margin-bottom: 2rem;">
+                    <h6>Description</h6>
+                    <p style="color: var(--text-muted);">{{ shift.description }}</p>
+                </div>
+                {% endif %}
+
+                <!-- Configuration Table -->
+                <div style="margin-bottom: 2rem;">
+                    <h6>Shift Configuration</h6>
+                    <table class="table">
+                        <tr>
+                            <td><strong>Shift Type:</strong></td>
+                            <td>{{ shift.shift_type.replace('_', ' ').title() }}</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Status:</strong></td>
+                            <td>
+                                {% if shift.is_active %}
+                                <span class="badge" style="background-color: var(--success);">Active</span>
+                                {% else %}
+                                <span class="badge" style="background-color: var(--text-muted);">Inactive</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td><strong>Default Shift:</strong></td>
+                            <td>
+                                {% if shift.is_default %}
+                                <span class="badge" style="background-color: var(--warning);">Yes</span>
+                                {% else %}
+                                <span class="badge" style="background-color: var(--bg-tertiary);">No</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td><strong>Overnight Shift:</strong></td>
+                            <td>
+                                {% if shift.is_overnight %}
+                                <span class="badge" style="background-color: var(--accent-primary);">Yes</span>
+                                {% else %}
+                                <span class="badge" style="background-color: var(--bg-tertiary);">No</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td><strong>Break Duration:</strong></td>
+                            <td>{{ shift.break_duration_minutes }} minutes</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Meal Break:</strong></td>
+                            <td>{{ shift.meal_break_duration_minutes }} minutes</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Color Code:</strong></td>
+                            <td>
+                                <span class="badge" style="background-color: {{ shift.color_code }}; color: white;">
+                                    {{ shift.color_code }}
+                                </span>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Metrics and Statistics -->
+    <div>
+        <div class="card" style="margin-bottom: 1.5rem;">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="fas fa-chart-bar" style="margin-right: 0.5rem;"></i>
+                    Shift Metrics
+                </h3>
+            </div>
+            <div class="card-body">
+                <!-- Work Efficiency -->
+                <div style="margin-bottom: 1.5rem;">
+                    <div class="d-flex justify-content-between">
+                        <span>Work Efficiency</span>
+                        <span><strong>{{ metrics.effective_work_hours }}h</strong>/{{ metrics.total_duration }}h</span>
+                    </div>
+                    <div style="background: var(--bg-secondary); border-radius: 4px; height: 8px; margin: 0.5rem 0;">
+                        <div style="background: var(--accent-primary); height: 100%; border-radius: 4px; width: {{ metrics.efficiency_percentage }}%;"></div>
+                    </div>
+                    <small style="color: var(--text-muted);">{{ metrics.efficiency_percentage }}% efficiency</small>
+                </div>
+
+                <!-- Metric Cards -->
+                <div class="card" style="background: linear-gradient(135deg, var(--accent-primary), rgba(52, 152, 219, 0.1)); margin-bottom: 1rem;">
+                    <div class="card-body" style="color: white;">
+                        <div class="d-flex align-items-center">
+                            <i class="fas fa-business-time fa-2x" style="margin-right: 1rem;"></i>
+                            <div>
+                                <small>Effective Work Hours</small>
+                                <h4 style="margin: 0;">{{ metrics.effective_work_hours }}h</h4>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card" style="background: linear-gradient(135deg, var(--warning), rgba(243, 156, 18, 0.1)); margin-bottom: 1rem;">
+                    <div class="card-body" style="color: white;">
+                        <div class="d-flex align-items-center">
+                            <i class="fas fa-coffee fa-2x" style="margin-right: 1rem;"></i>
+                            <div>
+                                <small>Break Time</small>
+                                <h4 style="margin: 0;">{{ metrics.break_hours }}h</h4>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card" style="background: linear-gradient(135deg, var(--success), rgba(39, 174, 96, 0.1));">
+                    <div class="card-body" style="color: white;">
+                        <div class="d-flex align-items-center">
+                            <i class="fas fa-utensils fa-2x" style="margin-right: 1rem;"></i>
+                            <div>
+                                <small>Meal Break</small>
+                                <h4 style="margin: 0;">{{ metrics.meal_hours }}h</h4>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {% if shift.spans_midnight %}
+                <div class="card" style="border: 1px solid var(--warning); background: rgba(243, 156, 18, 0.1);">
+                    <div class="card-body">
+                        <h6><i class="fas fa-moon"></i> Overnight Shift</h6>
+                        <p style="margin: 0; font-size: 0.875rem;">This shift spans across {{ metrics.spans_days }} days and crosses midnight.</p>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Audit Information -->
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="fas fa-history" style="margin-right: 0.5rem;"></i>
+                    Audit Information
+                </h3>
+            </div>
+            <div class="card-body">
+                <table class="table">
+                    <tr>
+                        <td><strong>Created:</strong></td>
+                        <td>{{ shift.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Updated:</strong></td>
+                        <td>{{ shift.updated_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Created By:</strong></td>
+                        <td>{{ shift.created_by }}</td>
+                    </tr>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Action Buttons -->
+<div class="card">
+    <div class="card-body" style="text-align: center;">
+        <a href="/admin/shifts" class="btn" style="background-color: var(--text-muted); color: white; margin-right: 0.5rem;">
+            <i class="fas fa-arrow-left"></i> Back to Shifts
+        </a>
+        <button class="btn" style="background-color: var(--accent-primary); color: white; margin-right: 0.5rem;" disabled>
+            <i class="fas fa-edit"></i> Edit Shift
+        </button>
+        <button class="btn" style="background-color: var(--accent-secondary); color: white; margin-right: 0.5rem;" disabled>
+            <i class="fas fa-users"></i> Assign to Employees
+        </button>
+        <button class="btn" style="background-color: var(--warning); color: white;" disabled>
+            <i class="fas fa-copy"></i> Duplicate Shift
+        </button>
+    </div>
+</div>
+{% endblock %}

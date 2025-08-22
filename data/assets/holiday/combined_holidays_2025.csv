@@ -1,0 +1,40 @@
+Name,Description,Holiday date,Holiday type,Location id,Is active,Is recurring
+New Year Day,-,01-Jan-2025,Fixed,[All States],TRUE,Recurring
+Holi,Dhulivandan,14-Mar-2025,Fixed,[All States],TRUE,Recurring
+May Day / Labour Day,-,01-May-2025,Fixed,[All States],TRUE,Recurring
+Independence Day,-,15-Aug-2025,Fixed,[All States],TRUE,Recurring
+Ganesh Chaturthi,-,27-Aug-2025,Fixed,[All States],TRUE,Recurring
+Mahatma Gandhi Jayanti / Durga Puja,-,02-Oct-2025,Fixed,[All States],TRUE,Recurring
+Diwali Laxmi Puja,-,21-Oct-2025,Fixed,[All States],TRUE,Recurring
+Christmas,-,25-Dec-2025,Fixed,[All States],TRUE,Recurring
+Bhai Dooj,-,23-Oct-2025,Optional,[All States],TRUE,Non-recurring
+Chhath Puja,-,28-Oct-2025,Optional,[All States],TRUE,Non-recurring
+Karnataka Formation Day,-,01-Nov-2025,Optional,[Karnataka],TRUE,Non-recurring
+Guru Nanak Birthday / Rahas Purnima,-,05-Nov-2025,Optional,[All States],TRUE,Non-recurring
+Telangana Formation Day,-,02-Jun-2025,Optional,[Telangana],TRUE,Non-recurring
+Id-ul Ad'ha,Bakrid,06-Jun-2025,Optional,[All States],TRUE,Non-recurring
+Nag Panchami,-,29-Jul-2025,Optional,[All States],TRUE,Non-recurring
+Shri Varamahalakshmi Vrat,-,08-Aug-2025,Optional,[All States],TRUE,Non-recurring
+Raksha Bandhan,-,09-Aug-2025,Optional,[All States],TRUE,Non-recurring
+Shri Krishna Janmashtami,-,16-Aug-2025,Optional,[All States],TRUE,Non-recurring
+First Onam,-,04-Sep-2025,Optional,[All States],TRUE,Non-recurring
+Eid-e-Milad,Milad-un-Nabi,05-Sep-2025,Optional,[All States],TRUE,Non-recurring
+Durga Puja,Saptami,29-Sep-2025,Optional,[All States],TRUE,Non-recurring
+Durga Puja,-,30-Sep-2025,Optional,[All States],TRUE,Non-recurring
+Durga Puja Navmi,-,01-Oct-2025,Optional,[All States],TRUE,Non-recurring
+Next Day of Dasshera,-,03-Oct-2025,Optional,[Telangana],TRUE,Non-recurring
+Diwali - Narak Chaturthi,-,22-Oct-2025,Optional,[All States],TRUE,Non-recurring
+Diwali / Vikram Samvant New Year Day,-,22-Oct-2025,Optional,[All States],TRUE,Non-recurring
+Guru Gobind Singh Birthday,-,06-Jan-2025,Optional,[All States],TRUE,Non-recurring
+Makar Sankranti / Pongal,-,14-Jan-2025,Optional,[All States],TRUE,Non-recurring
+Thiruvalluvar Day Mattu Pongal,-,15-Jan-2025,Optional,[All States],TRUE,Non-recurring
+Mahashivratri,-,26-Feb-2025,Optional,[All States],TRUE,Non-recurring
+Next Day Mahashivratri,-,27-Feb-2025,Optional,[Telangana],TRUE,Non-recurring
+Holi,1st Day,13-Mar-2025,Optional,[All States],TRUE,Non-recurring
+Rang Panchami,-,19-Mar-2025,Optional,[All States],TRUE,Non-recurring
+Navroz,-,21-Mar-2025,Optional,[All States],TRUE,Non-recurring
+Ramzan-Eid,Eid-Ul-Fitra (1st Shawal),31-Mar-2025,Optional,[All States],TRUE,Non-recurring
+Mahavir Jayanti,-,10-Apr-2025,Optional,[All States],TRUE,Non-recurring
+Bhimrao Ambedkar Jayanti / Tamil New Year's Day,-,14-Apr-2025,Optional,[All States],TRUE,Non-recurring
+Good Friday,-,18-Apr-2025,Optional,[All States],TRUE,Non-recurring
+Buddha Purnima,-,12-May-2025,Optional,[All States],TRUE,Non-recurring

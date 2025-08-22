@@ -1,0 +1,800 @@
+{% extends "base.html" %}
+
+{% block title %}Comp-Off Management{% endblock %}
+{% block page_title %}Comp-Off Management Dashboard{% endblock %}
+
+{% block extra_head %}
+<style>
+    .comp-off-stats {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+        gap: 1.5rem;
+        margin-bottom: 2rem;
+    }
+    
+    .stat-card {
+        background: var(--card-bg);
+        padding: 1.5rem;
+        border-radius: 12px;
+        border: 1px solid var(--border-color);
+        position: relative;
+        overflow: hidden;
+    }
+    
+    .stat-card::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 4px;
+        background: var(--primary-color);
+    }
+    
+    .stat-card.warning::before { background: var(--warning); }
+    .stat-card.danger::before { background: var(--danger); }
+    .stat-card.success::before { background: var(--success); }
+    .stat-card.info::before { background: var(--info); }
+    
+    .stat-number {
+        font-size: 2rem;
+        font-weight: 700;
+        color: var(--primary-color);
+        margin: 0;
+        line-height: 1;
+    }
+    
+    .stat-label {
+        color: var(--text-secondary);
+        font-size: 0.875rem;
+        margin: 0.5rem 0 0 0;
+    }
+    
+    .stat-change {
+        margin-top: 0.5rem;
+        font-size: 0.75rem;
+    }
+    
+    .stat-icon {
+        position: absolute;
+        top: 1rem;
+        right: 1rem;
+        opacity: 0.1;
+        font-size: 3rem;
+    }
+    
+    .expiry-alert {
+        background: linear-gradient(135deg, #fff3cd, #ffeaa7);
+        border: 1px solid #ffc107;
+        border-radius: 12px;
+        padding: 1rem;
+        margin-bottom: 1.5rem;
+    }
+    
+    .balance-table {
+        background: var(--card-bg);
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid var(--border-color);
+    }
+    
+    .balance-row {
+        border-bottom: 1px solid var(--border-color);
+        transition: background-color 0.2s ease;
+    }
+    
+    .balance-row:hover {
+        background: var(--bg-light);
+    }
+    
+    .balance-row.expiring-soon {
+        background: rgba(255, 193, 7, 0.1);
+        border-left: 4px solid var(--warning);
+    }
+    
+    .balance-row.expired {
+        background: rgba(220, 53, 69, 0.1);
+        border-left: 4px solid var(--danger);
+        opacity: 0.7;
+    }
+    
+    .credits-badge {
+        padding: 0.25rem 0.75rem;
+        border-radius: 20px;
+        font-weight: 600;
+        font-size: 0.75rem;
+    }
+    
+    .credits-full { background: #e8f5e8; color: #2e7d32; }
+    .credits-partial { background: #fff3e0; color: #ef6c00; }
+    .credits-zero { background: #ffebee; color: #c62828; }
+    
+    .work-type-badge {
+        padding: 0.125rem 0.5rem;
+        border-radius: 12px;
+        font-size: 0.75rem;
+        font-weight: 500;
+    }
+    
+    .work-weekend { background: #e3f2fd; color: #1565c0; }
+    .work-holiday { background: #f3e5f5; color: #7b1fa2; }
+    
+    .action-buttons {
+        display: flex;
+        gap: 0.5rem;
+        justify-content: flex-end;
+    }
+    
+    .btn-sm {
+        padding: 0.25rem 0.75rem;
+        font-size: 0.75rem;
+        border-radius: 6px;
+    }
+    
+    .filter-card {
+        background: var(--card-bg);
+        padding: 1.5rem;
+        border-radius: 12px;
+        margin-bottom: 1.5rem;
+        border: 1px solid var(--border-color);
+    }
+    
+    .bulk-actions {
+        background: var(--bg-secondary);
+        padding: 1rem;
+        border-radius: 8px;
+        margin-bottom: 1rem;
+        display: none;
+    }
+    
+    .bulk-actions.show {
+        display: block;
+    }
+    
+    .chart-container {
+        background: var(--card-bg);
+        padding: 1.5rem;
+        border-radius: 12px;
+        border: 1px solid var(--border-color);
+        margin-bottom: 1.5rem;
+        position: relative;
+        height: 400px;
+    }
+    
+    .chart-container canvas {
+        max-height: 350px !important;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="d-flex justify-content-between align-items-center">
+        <div>
+            <h1 class="page-title">Comp-Off Management</h1>
+            <p class="page-subtitle">Monitor compensatory off balances and usage across the organization</p>
+        </div>
+        <div class="d-flex gap-2">
+            <button class="btn btn-outline-warning" onclick="processExpiredCredits()">
+                <i class="fas fa-clock"></i> Process Expired
+            </button>
+            <button class="btn btn-outline-info" onclick="runDailyProcessing()">
+                <i class="fas fa-sync"></i> Run Daily Processing
+            </button>
+            <button class="btn btn-primary" onclick="exportBalances()">
+                <i class="fas fa-download"></i> Export Report
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Expiry Alerts -->
+{% if expiring_soon_count > 0 %}
+<div class="expiry-alert">
+    <div class="d-flex align-items-center">
+        <i class="fas fa-exclamation-triangle fa-2x text-warning me-3"></i>
+        <div>
+            <h5 class="mb-1">Credits Expiring Soon</h5>
+            <p class="mb-0">
+                <strong>{{ expiring_soon_count }}</strong> employee(s) have comp-off credits expiring within 7 days.
+                <a href="#expiring-section" class="text-decoration-none">View details</a>
+            </p>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Statistics Cards -->
+<div class="comp-off-stats">
+    <div class="stat-card">
+        <div class="stat-icon">
+            <i class="fas fa-calendar-check"></i>
+        </div>
+        <h3 class="stat-number">{{ stats.total_active_credits }}</h3>
+        <p class="stat-label">Total Active Credits</p>
+        <div class="stat-change">
+            <span class="text-success">
+                <i class="fas fa-arrow-up"></i> {{ stats.credits_earned_this_month }} earned this month
+            </span>
+        </div>
+    </div>
+    
+    <div class="stat-card warning">
+        <div class="stat-icon">
+            <i class="fas fa-clock"></i>
+        </div>
+        <h3 class="stat-number">{{ stats.expiring_soon_credits }}</h3>
+        <p class="stat-label">Credits Expiring Soon</p>
+        <div class="stat-change">
+            <span class="text-warning">
+                <i class="fas fa-exclamation-triangle"></i> Within 7 days
+            </span>
+        </div>
+    </div>
+    
+    <div class="stat-card danger">
+        <div class="stat-icon">
+            <i class="fas fa-times-circle"></i>
+        </div>
+        <h3 class="stat-number">{{ stats.expired_credits_this_month }}</h3>
+        <p class="stat-label">Expired This Month</p>
+        <div class="stat-change">
+            <span class="text-danger">
+                <i class="fas fa-arrow-down"></i> {{ stats.expired_value_lost }} credits lost
+            </span>
+        </div>
+    </div>
+    
+    <div class="stat-card success">
+        <div class="stat-icon">
+            <i class="fas fa-check-circle"></i>
+        </div>
+        <h3 class="stat-number">{{ stats.redeemed_this_month }}</h3>
+        <p class="stat-label">Redeemed This Month</p>
+        <div class="stat-change">
+            <span class="text-success">
+                <i class="fas fa-percentage"></i> {{ stats.redemption_rate }}% redemption rate
+            </span>
+        </div>
+    </div>
+    
+    <div class="stat-card info">
+        <div class="stat-icon">
+            <i class="fas fa-users"></i>
+        </div>
+        <h3 class="stat-number">{{ stats.employees_with_credits }}</h3>
+        <p class="stat-label">Employees with Credits</p>
+        <div class="stat-change">
+            <span class="text-info">
+                <i class="fas fa-chart-line"></i> {{ stats.avg_credits_per_employee }} avg per employee
+            </span>
+        </div>
+    </div>
+</div>
+
+<!-- Usage Trends Chart -->
+<div class="chart-container">
+    <h5 class="mb-3">Comp-Off Usage Trends</h5>
+    <canvas id="usageChart"></canvas>
+</div>
+
+<!-- Filters -->
+<div class="filter-card">
+    <form method="GET" class="row g-3">
+        <div class="col-md-3">
+            <label class="form-label">Employee</label>
+            <input type="text" name="employee_search" class="form-control" 
+                   placeholder="Search by name or ID..." value="{{ request.query_params.get('employee_search', '') }}">
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">Department</label>
+            <select name="department" class="form-select">
+                <option value="">All Departments</option>
+                {% for dept in departments %}
+                <option value="{{ dept.id }}" {% if request.query_params.get('department') == dept.id|string %}selected{% endif %}>
+                    {{ dept.name }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">Status</label>
+            <select name="status" class="form-select">
+                <option value="">All Status</option>
+                <option value="active" {% if request.query_params.get('status') == 'active' %}selected{% endif %}>Active</option>
+                <option value="expiring" {% if request.query_params.get('status') == 'expiring' %}selected{% endif %}>Expiring Soon</option>
+                <option value="expired" {% if request.query_params.get('status') == 'expired' %}selected{% endif %}>Expired</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">Work Type</label>
+            <select name="work_type" class="form-select">
+                <option value="">All Types</option>
+                <option value="weekend" {% if request.query_params.get('work_type') == 'weekend' %}selected{% endif %}>Weekend</option>
+                <option value="holiday" {% if request.query_params.get('work_type') == 'holiday' %}selected{% endif %}>Holiday</option>
+            </select>
+        </div>
+        <div class="col-md-3 d-flex align-items-end">
+            <button type="submit" class="btn btn-primary me-2">
+                <i class="fas fa-search"></i> Filter
+            </button>
+            {% if request.query_params %}
+            <a href="/admin/comp-off" class="btn btn-outline-secondary">
+                <i class="fas fa-times"></i> Clear
+            </a>
+            {% endif %}
+        </div>
+    </form>
+</div>
+
+<!-- Bulk Actions Bar -->
+<div class="bulk-actions" id="bulkActions">
+    <div class="d-flex justify-content-between align-items-center">
+        <div>
+            <span id="selectedCount">0</span> balance(s) selected
+        </div>
+        <div class="d-flex gap-2">
+            <button class="btn btn-warning btn-sm" onclick="bulkExpire()">
+                <i class="fas fa-clock"></i> Mark as Expired
+            </button>
+            <button class="btn btn-info btn-sm" onclick="bulkExtend()">
+                <i class="fas fa-calendar-plus"></i> Extend Expiry
+            </button>
+            <button class="btn btn-secondary btn-sm" onclick="clearSelection()">
+                <i class="fas fa-times"></i> Clear Selection
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Comp-Off Balances Table -->
+<div class="balance-table">
+    <div class="table-responsive">
+        <table class="table table-hover mb-0">
+            <thead>
+                <tr>
+                    <th>
+                        <input type="checkbox" id="selectAll" onchange="toggleSelectAll()">
+                    </th>
+                    <th>
+                        <a href="?{{ request.query_string.decode() }}&sort=employee" class="text-decoration-none">
+                            Employee
+                            {% if request.query_params.get('sort') == 'employee' %}
+                                <i class="fas fa-sort-{{ 'up' if request.query_params.get('order') != 'desc' else 'down' }}"></i>
+                            {% else %}
+                                <i class="fas fa-sort"></i>
+                            {% endif %}
+                        </a>
+                    </th>
+                    <th>Work Date</th>
+                    <th>Work Type</th>
+                    <th>Hours Worked</th>
+                    <th>Credits</th>
+                    <th>Status</th>
+                    <th>
+                        <a href="?{{ request.query_string.decode() }}&sort=expires_on" class="text-decoration-none">
+                            Expires On
+                            {% if request.query_params.get('sort') == 'expires_on' %}
+                                <i class="fas fa-sort-{{ 'up' if request.query_params.get('order') != 'desc' else 'down' }}"></i>
+                            {% else %}
+                                <i class="fas fa-sort"></i>
+                            {% endif %}
+                        </a>
+                    </th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for balance in comp_off_balances %}
+                {% set is_expiring = (balance.expires_on - now().date()).days <= 7 and not balance.is_expired %}
+                {% set is_expired = balance.is_expired or balance.expires_on < now().date() %}
+                <tr class="balance-row {% if is_expiring %}expiring-soon{% elif is_expired %}expired{% endif %}">
+                    <td>
+                        <input type="checkbox" class="balance-select" value="{{ balance.id }}">
+                    </td>
+                    <td>
+                        <div class="d-flex flex-column">
+                            <a href="/admin/employees/{{ balance.employee.id }}" class="text-decoration-none fw-medium">
+                                {{ balance.employee.first_name }} {{ balance.employee.last_name }}
+                            </a>
+                            <small class="text-muted">{{ balance.employee.employee_id }}</small>
+                        </div>
+                    </td>
+                    <td>
+                        <div class="d-flex flex-column">
+                            <span class="fw-medium">{{ balance.work_date.strftime('%Y-%m-%d') }}</span>
+                            <small class="text-muted">Earned: {{ balance.earned_date.strftime('%Y-%m-%d') }}</small>
+                        </div>
+                    </td>
+                    <td>
+                        {% if balance.was_weekend %}
+                            <span class="work-type-badge work-weekend">Weekend</span>
+                        {% elif balance.was_holiday %}
+                            <span class="work-type-badge work-holiday">Holiday</span>
+                        {% else %}
+                            <span class="work-type-badge">Regular</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <span class="fw-medium">{{ balance.hours_worked }}</span> hrs
+                    </td>
+                    <td>
+                        <div class="d-flex flex-column">
+                            <div>
+                                <span class="fw-bold">{{ balance.credits_available }}</span> / {{ balance.credits_earned }}
+                                {% if balance.credits_available == balance.credits_earned %}
+                                    <span class="credits-badge credits-full">Full</span>
+                                {% elif balance.credits_available > 0 %}
+                                    <span class="credits-badge credits-partial">Partial</span>
+                                {% else %}
+                                    <span class="credits-badge credits-zero">Used</span>
+                                {% endif %}
+                            </div>
+                            {% if balance.credits_used > 0 %}
+                            <small class="text-muted">{{ balance.credits_used }} used</small>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td>
+                        {% if is_expired %}
+                            <span class="badge bg-danger">Expired</span>
+                        {% elif is_expiring %}
+                            <span class="badge bg-warning">Expiring Soon</span>
+                        {% else %}
+                            <span class="badge bg-success">Active</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div class="d-flex flex-column">
+                            <span class="fw-medium {% if is_expiring %}text-warning{% elif is_expired %}text-danger{% endif %}">
+                                {{ balance.expires_on.strftime('%Y-%m-%d') }}
+                            </span>
+                            {% if not is_expired %}
+                            <small class="text-muted">
+                                {{ (balance.expires_on - now().date()).days }} days left
+                            </small>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td>
+                        <div class="action-buttons">
+                            <button class="btn btn-outline-primary btn-sm" onclick="viewBalanceDetails('{{ balance.id }}')">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                            {% if not is_expired and balance.credits_available > 0 %}
+                            <button class="btn btn-outline-info btn-sm" onclick="extendExpiry('{{ balance.id }}')">
+                                <i class="fas fa-calendar-plus"></i>
+                            </button>
+                            <button class="btn btn-outline-warning btn-sm" onclick="adjustCredits('{{ balance.id }}')">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="9" class="text-center text-muted py-4">
+                        <i class="fas fa-calendar fa-2x mb-2"></i>
+                        <div>No comp-off balances found</div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Pagination -->
+{% if comp_off_balances and (page > 1 or comp_off_balances|length == limit) %}
+<div class="d-flex justify-content-between align-items-center mt-3">
+    <div class="text-muted">
+        Showing {{ ((page - 1) * limit) + 1 }} to {{ ((page - 1) * limit) + comp_off_balances|length }} of {{ total_count }} balances
+    </div>
+    <div class="pagination-wrapper">
+        <nav>
+            <ul class="pagination mb-0">
+                {% if page > 1 %}
+                <li class="page-item">
+                    <a class="page-link" href="?{% for key, value in request.query_params.items() %}{% if key != 'page' %}{{ key }}={{ value }}&{% endif %}{% endfor %}page={{ page - 1 }}">
+                        Previous
+                    </a>
+                </li>
+                {% endif %}
+                
+                {% for p in range(max(1, page - 2), min(total_pages + 1, page + 3)) %}
+                <li class="page-item {% if p == page %}active{% endif %}">
+                    <a class="page-link" href="?{% for key, value in request.query_params.items() %}{% if key != 'page' %}{{ key }}={{ value }}&{% endif %}{% endfor %}page={{ p }}">{{ p }}</a>
+                </li>
+                {% endfor %}
+                
+                {% if page < total_pages %}
+                <li class="page-item">
+                    <a class="page-link" href="?{% for key, value in request.query_params.items() %}{% if key != 'page' %}{{ key }}={{ value }}&{% endif %}{% endfor %}page={{ page + 1 }}">
+                        Next
+                    </a>
+                </li>
+                {% endif %}
+            </ul>
+        </nav>
+    </div>
+</div>
+{% endif %}
+
+<!-- Extend Expiry Modal -->
+<div class="modal fade" id="extendExpiryModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Extend Credit Expiry</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="extendExpiryForm">
+                    <input type="hidden" id="balanceIds">
+                    <div class="mb-3">
+                        <label class="form-label">Extend by (days)</label>
+                        <input type="number" class="form-control" id="extendDays" value="30" min="1" max="365">
+                        <small class="form-text text-muted">Credits will be extended by the specified number of days</small>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Reason</label>
+                        <textarea class="form-control" id="extendReason" rows="3" placeholder="Reason for extending expiry..."></textarea>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="submitExtendExpiry()">Extend Expiry</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+// Initialize usage chart
+const ctx = document.getElementById('usageChart').getContext('2d');
+const usageChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+        labels: {{ chart_data.labels | tojson }},
+        datasets: [{
+            label: 'Credits Earned',
+            data: {{ chart_data.earned | tojson }},
+            borderColor: 'rgb(54, 162, 235)',
+            backgroundColor: 'rgba(54, 162, 235, 0.1)',
+            borderWidth: 2,
+            fill: true,
+            tension: 0.4
+        }, {
+            label: 'Credits Redeemed',
+            data: {{ chart_data.redeemed | tojson }},
+            borderColor: 'rgb(255, 99, 132)',
+            backgroundColor: 'rgba(255, 99, 132, 0.1)',
+            borderWidth: 2,
+            fill: true,
+            tension: 0.4
+        }]
+    },
+    options: {
+        responsive: true,
+        maintainAspectRatio: true,
+        aspectRatio: 2,
+        interaction: {
+            intersect: false,
+            mode: 'index'
+        },
+        plugins: {
+            legend: {
+                position: 'top'
+            },
+            title: {
+                display: false
+            }
+        },
+        scales: {
+            x: {
+                display: true,
+                title: {
+                    display: true,
+                    text: 'Time Period'
+                }
+            },
+            y: {
+                display: true,
+                title: {
+                    display: true,
+                    text: 'Credits'
+                },
+                beginAtZero: true
+            }
+        }
+    }
+});
+
+// Selection management
+let selectedBalances = new Set();
+
+function toggleSelectAll() {
+    const selectAll = document.getElementById('selectAll');
+    const checkboxes = document.querySelectorAll('.balance-select');
+    
+    checkboxes.forEach(checkbox => {
+        checkbox.checked = selectAll.checked;
+        if (selectAll.checked) {
+            selectedBalances.add(checkbox.value);
+        } else {
+            selectedBalances.delete(checkbox.value);
+        }
+    });
+    
+    updateBulkActions();
+}
+
+function updateBulkActions() {
+    const bulkActions = document.getElementById('bulkActions');
+    const selectedCount = document.getElementById('selectedCount');
+    
+    selectedCount.textContent = selectedBalances.size;
+    
+    if (selectedBalances.size > 0) {
+        bulkActions.classList.add('show');
+    } else {
+        bulkActions.classList.remove('show');
+    }
+}
+
+// Add event listeners to checkboxes
+document.addEventListener('DOMContentLoaded', function() {
+    const checkboxes = document.querySelectorAll('.balance-select');
+    checkboxes.forEach(checkbox => {
+        checkbox.addEventListener('change', function() {
+            if (this.checked) {
+                selectedBalances.add(this.value);
+            } else {
+                selectedBalances.delete(this.value);
+            }
+            updateBulkActions();
+        });
+    });
+});
+
+function clearSelection() {
+    selectedBalances.clear();
+    document.querySelectorAll('.balance-select').forEach(cb => cb.checked = false);
+    document.getElementById('selectAll').checked = false;
+    updateBulkActions();
+}
+
+function extendExpiry(balanceId) {
+    document.getElementById('balanceIds').value = balanceId;
+    const modal = new bootstrap.Modal(document.getElementById('extendExpiryModal'));
+    modal.show();
+}
+
+function bulkExtend() {
+    if (selectedBalances.size === 0) return;
+    
+    document.getElementById('balanceIds').value = Array.from(selectedBalances).join(',');
+    const modal = new bootstrap.Modal(document.getElementById('extendExpiryModal'));
+    modal.show();
+}
+
+function submitExtendExpiry() {
+    const balanceIds = document.getElementById('balanceIds').value;
+    const extendDays = document.getElementById('extendDays').value;
+    const reason = document.getElementById('extendReason').value;
+    
+    fetch('/admin/comp-off/extend-expiry', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+            balance_ids: balanceIds.split(','),
+            extend_days: parseInt(extendDays),
+            reason: reason
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            showAlert(`Successfully extended expiry for ${data.updated_count} balance(s)`, 'success');
+            setTimeout(() => location.reload(), 1000);
+        } else {
+            showAlert('Failed to extend expiry: ' + data.message, 'error');
+        }
+    });
+    
+    const modal = bootstrap.Modal.getInstance(document.getElementById('extendExpiryModal'));
+    modal.hide();
+}
+
+function bulkExpire() {
+    if (selectedBalances.size === 0) return;
+    
+    if (confirm(`Are you sure you want to mark ${selectedBalances.size} balance(s) as expired?`)) {
+        fetch('/admin/comp-off/bulk-expire', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                balance_ids: Array.from(selectedBalances)
+            })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                showAlert(`Successfully expired ${data.updated_count} balance(s)`, 'success');
+                setTimeout(() => location.reload(), 1000);
+            } else {
+                showAlert('Failed to expire balances: ' + data.message, 'error');
+            }
+        });
+    }
+}
+
+function processExpiredCredits() {
+    if (confirm('This will automatically expire all credits past their expiry date. Continue?')) {
+        fetch('/admin/comp-off/process-expired', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            }
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                showAlert(`Processed ${data.expired_count} expired credits`, 'success');
+                setTimeout(() => location.reload(), 2000);
+            } else {
+                showAlert('Failed to process expired credits: ' + data.message, 'error');
+            }
+        });
+    }
+}
+
+function runDailyProcessing() {
+    if (confirm('This will run the daily comp-off processing for all punch records. Continue?')) {
+        fetch('/admin/comp-off/daily-processing', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            }
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                showAlert(`Daily processing completed: ${data.new_credits} new credits created`, 'success');
+                setTimeout(() => location.reload(), 2000);
+            } else {
+                showAlert('Failed to run daily processing: ' + data.message, 'error');
+            }
+        });
+    }
+}
+
+function exportBalances() {
+    const params = new URLSearchParams(window.location.search);
+    params.set('export', 'csv');
+    window.open('/admin/comp-off?' + params.toString());
+}
+
+function showAlert(message, type) {
+    const alertsContainer = document.getElementById('alerts');
+    const alert = document.createElement('div');
+    alert.className = `alert alert-${type === 'error' ? 'danger' : type} alert-dismissible fade show`;
+    alert.innerHTML = `
+        ${message}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    `;
+    alertsContainer.appendChild(alert);
+    
+    setTimeout(() => {
+        alert.remove();
+    }, 5000);
+}
+</script>
+{% endblock %}

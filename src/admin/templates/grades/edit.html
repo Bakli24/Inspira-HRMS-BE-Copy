@@ -1,0 +1,573 @@
+{% extends "base.html" %}
+
+{% block title %}Edit {{ grade.name }}{% endblock %}
+{% block page_title %}Edit Grade{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="header-content">
+        <nav class="breadcrumb-nav">
+            <a href="/admin">Dashboard</a>
+            <span class="separator">></span>
+            <a href="/admin/grades">Grades</a>
+            <span class="separator">></span>
+            <a href="/admin/grades/{{ grade.id }}">{{ grade.name }}</a>
+            <span class="separator">></span>
+            <span class="current">Edit</span>
+        </nav>
+        <h2 class="page-title">Edit Grade</h2>
+        <p class="page-subtitle">Modify grade level information</p>
+    </div>
+    <div class="header-actions">
+        <a href="/admin/grades/{{ grade.id }}" class="action-btn secondary">
+            <i class="fas fa-arrow-left"></i>
+            Back to Details
+        </a>
+    </div>
+</div>
+
+<div class="form-container">
+    <div class="form-card">
+        <div class="card-header">
+            <h3 class="card-title">
+                <i class="fas fa-layer-group"></i>
+                Grade Information
+            </h3>
+        </div>
+        
+        {% if error %}
+        <div class="alert alert-error">
+            <i class="fas fa-exclamation-triangle"></i>
+            {{ error }}
+        </div>
+        {% endif %}
+        
+        <form method="post" class="form-content">
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="name" class="form-label">Grade Name *</label>
+                    <input type="text" 
+                           id="name" 
+                           name="name" 
+                           class="form-input"
+                           value="{{ form_data.name if form_data else grade.name }}"
+                           placeholder="Enter grade name"
+                           required>
+                    <div class="form-help">
+                        The display name for this grade level (e.g., "Senior Software Engineer")
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label for="code" class="form-label">Grade Code *</label>
+                    <input type="text" 
+                           id="code" 
+                           name="code" 
+                           class="form-input"
+                           value="{{ form_data.code if form_data else grade.code }}"
+                           placeholder="Enter grade code"
+                           required>
+                    <div class="form-help">
+                        Unique identifier for the grade (e.g., "SSE", "L4")
+                    </div>
+                </div>
+            </div>
+            
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="level" class="form-label">Grade Level *</label>
+                    <select id="level" name="level" class="form-select" required>
+                        <option value="">Select grade level</option>
+                        <option value="TRAINEE" {% if (form_data and form_data.level == 'TRAINEE') or (not form_data and grade.level.value == 'TRAINEE') %}selected{% endif %}>Trainee</option>
+                        <option value="JUNIOR" {% if (form_data and form_data.level == 'JUNIOR') or (not form_data and grade.level.value == 'JUNIOR') %}selected{% endif %}>Junior</option>
+                        <option value="SENIOR" {% if (form_data and form_data.level == 'SENIOR') or (not form_data and grade.level.value == 'SENIOR') %}selected{% endif %}>Senior</option>
+                        <option value="LEAD" {% if (form_data and form_data.level == 'LEAD') or (not form_data and grade.level.value == 'LEAD') %}selected{% endif %}>Lead</option>
+                        <option value="PRINCIPAL" {% if (form_data and form_data.level == 'PRINCIPAL') or (not form_data and grade.level.value == 'PRINCIPAL') %}selected{% endif %}>Principal</option>
+                        <option value="ARCHITECT" {% if (form_data and form_data.level == 'ARCHITECT') or (not form_data and grade.level.value == 'ARCHITECT') %}selected{% endif %}>Architect</option>
+                        <option value="DIRECTOR" {% if (form_data and form_data.level == 'DIRECTOR') or (not form_data and grade.level.value == 'DIRECTOR') %}selected{% endif %}>Director</option>
+                        <option value="VP" {% if (form_data and form_data.level == 'VP') or (not form_data and grade.level.value == 'VP') %}selected{% endif %}>VP</option>
+                    </select>
+                    <div class="form-help">
+                        The hierarchical level for this grade
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label for="parent_grade_id" class="form-label">Parent Grade</label>
+                    <select id="parent_grade_id" name="parent_grade_id" class="form-select">
+                        <option value="">No parent grade</option>
+                        <!-- Options will be populated by JavaScript -->
+                    </select>
+                    <div class="form-help">
+                        Optional parent grade for hierarchical structure
+                    </div>
+                </div>
+            </div>
+            
+            <div class="form-group">
+                <label for="description" class="form-label">Description</label>
+                <textarea id="description" 
+                         name="description" 
+                         class="form-textarea"
+                         rows="3"
+                         placeholder="Enter grade description (optional)">{{ form_data.description if form_data else (grade.description or '') }}</textarea>
+                <div class="form-help">
+                    Optional description of the grade's responsibilities and requirements
+                </div>
+            </div>
+            
+            <div class="form-section">
+                <h4 class="section-title">Salary Information</h4>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="min_salary" class="form-label">Minimum Salary</label>
+                        <input type="number" 
+                               id="min_salary" 
+                               name="min_salary" 
+                               class="form-input"
+                               value="{{ form_data.min_salary if form_data and form_data.min_salary is not none else (grade.min_salary or '') }}"
+                               placeholder="0.00"
+                               step="0.01"
+                               min="0">
+                        <div class="form-help">
+                            Minimum salary for this grade level
+                        </div>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="max_salary" class="form-label">Maximum Salary</label>
+                        <input type="number" 
+                               id="max_salary" 
+                               name="max_salary" 
+                               class="form-input"
+                               value="{{ form_data.max_salary if form_data and form_data.max_salary is not none else (grade.max_salary or '') }}"
+                               placeholder="0.00"
+                               step="0.01"
+                               min="0">
+                        <div class="form-help">
+                            Maximum salary for this grade level
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="form-group">
+                <div class="checkbox-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" 
+                               id="is_active" 
+                               name="is_active" 
+                               class="form-checkbox"
+                               {% if (form_data and form_data.is_active) or (not form_data and grade.is_active) %}checked{% endif %}>
+                        <span class="checkmark"></span>
+                        Active Grade
+                    </label>
+                    <div class="form-help">
+                        Active grades can be assigned to employees
+                    </div>
+                </div>
+            </div>
+            
+            <div class="form-actions">
+                <button type="submit" class="action-btn primary">
+                    <i class="fas fa-save"></i>
+                    Save Changes
+                </button>
+                <a href="/admin/grades/{{ grade.id }}" class="action-btn secondary">
+                    <i class="fas fa-times"></i>
+                    Cancel
+                </a>
+                <button type="button" class="action-btn danger" onclick="confirmDelete()">
+                    <i class="fas fa-trash"></i>
+                    Delete
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<style>
+/* Page Header */
+.page-header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2rem;
+    align-items: start;
+    margin-bottom: 2rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.header-content {
+    min-width: 0;
+}
+
+.breadcrumb-nav {
+    font-size: 0.875rem;
+    margin-bottom: 0.5rem;
+    color: var(--text-muted);
+}
+
+.breadcrumb-nav a {
+    color: var(--accent-primary);
+    text-decoration: none;
+}
+
+.breadcrumb-nav a:hover {
+    text-decoration: underline;
+}
+
+.separator {
+    margin: 0 0.5rem;
+    color: var(--text-muted);
+}
+
+.current {
+    color: var(--text-primary);
+    font-weight: 500;
+}
+
+.page-title {
+    font-size: 1.875rem;
+    font-weight: 700;
+    margin: 0 0 0.25rem 0;
+    color: var(--text-primary);
+}
+
+.page-subtitle {
+    color: var(--text-muted);
+    margin: 0;
+    font-size: 0.875rem;
+}
+
+.header-actions {
+    display: flex;
+    gap: 0.75rem;
+    flex-shrink: 0;
+}
+
+.action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    border-radius: 6px;
+    text-decoration: none;
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: all 0.2s ease;
+    border: none;
+    cursor: pointer;
+}
+
+.action-btn.primary {
+    background: var(--accent-primary);
+    color: white;
+    border: 1px solid var(--accent-primary);
+}
+
+.action-btn.primary:hover {
+    background: var(--accent-primary-dark);
+    border-color: var(--accent-primary-dark);
+}
+
+.action-btn.secondary {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+}
+
+.action-btn.secondary:hover {
+    background: var(--bg-tertiary);
+    border-color: var(--border-color-dark);
+}
+
+.action-btn.danger {
+    background: var(--error-light);
+    color: var(--error-dark);
+    border: 1px solid var(--error);
+}
+
+.action-btn.danger:hover {
+    background: var(--error);
+    color: white;
+    border-color: var(--error);
+}
+
+/* Form Container */
+.form-container {
+    max-width: 800px;
+}
+
+.form-card {
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.card-header {
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
+    padding: 1rem 1.5rem;
+}
+
+.card-title {
+    font-size: 1rem;
+    font-weight: 600;
+    margin: 0;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.card-title i {
+    color: var(--accent-primary);
+}
+
+.form-content {
+    padding: 1.5rem;
+}
+
+/* Alert */
+.alert {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1rem 1.5rem;
+    margin: 0;
+    font-size: 0.875rem;
+}
+
+.alert-error {
+    background: var(--error-light);
+    color: var(--error-dark);
+    border-bottom: 1px solid var(--border-color);
+}
+
+/* Form Elements */
+.form-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+    margin-bottom: 1.5rem;
+}
+
+.form-group {
+    margin-bottom: 1.5rem;
+}
+
+.form-section {
+    margin-bottom: 2rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border-color);
+}
+
+.section-title {
+    font-size: 1.125rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin: 0 0 1rem 0;
+}
+
+.form-label {
+    display: block;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 0.5rem;
+}
+
+.form-input, .form-select, .form-textarea {
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-size: 0.875rem;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.form-input:focus, .form-select:focus, .form-textarea:focus {
+    outline: none;
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 3px var(--accent-primary-light);
+}
+
+.form-textarea {
+    resize: vertical;
+    min-height: 80px;
+}
+
+.form-help {
+    font-size: 0.8125rem;
+    color: var(--text-muted);
+    margin-top: 0.5rem;
+}
+
+/* Checkbox */
+.checkbox-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.checkbox-label {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    cursor: pointer;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+.form-checkbox {
+    width: 18px;
+    height: 18px;
+    border: 2px solid var(--border-color);
+    border-radius: 4px;
+    background: var(--bg-primary);
+    cursor: pointer;
+    position: relative;
+    appearance: none;
+}
+
+.form-checkbox:checked {
+    background: var(--accent-primary);
+    border-color: var(--accent-primary);
+}
+
+.form-checkbox:checked::after {
+    content: '✓';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: white;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+.form-checkbox:focus {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--accent-primary-light);
+}
+
+.form-actions {
+    display: flex;
+    gap: 0.75rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-color);
+    justify-content: flex-start;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+    .page-header {
+        grid-template-columns: 1fr;
+        gap: 1rem;
+    }
+    
+    .header-actions {
+        justify-content: flex-start;
+    }
+    
+    .form-row {
+        grid-template-columns: 1fr;
+        gap: 1rem;
+    }
+    
+    .form-actions {
+        flex-direction: column;
+    }
+    
+    .form-actions .action-btn {
+        justify-content: center;
+    }
+}
+</style>
+
+<script>
+// Load available grades for parent selection
+document.addEventListener('DOMContentLoaded', function() {
+    const nameField = document.getElementById('name');
+    const parentSelect = document.getElementById('parent_grade_id');
+    
+    // Auto-focus on the name field and select text
+    if (nameField) {
+        nameField.focus();
+        nameField.select();
+    }
+    
+    // Load existing grades for parent selection
+    loadParentGrades();
+    
+    // Validate salary range
+    const minSalary = document.getElementById('min_salary');
+    const maxSalary = document.getElementById('max_salary');
+    
+    function validateSalaryRange() {
+        const min = parseFloat(minSalary.value) || 0;
+        const max = parseFloat(maxSalary.value) || 0;
+        
+        if (min > 0 && max > 0 && min > max) {
+            maxSalary.setCustomValidity('Maximum salary must be greater than or equal to minimum salary');
+        } else {
+            maxSalary.setCustomValidity('');
+        }
+    }
+    
+    minSalary.addEventListener('input', validateSalaryRange);
+    maxSalary.addEventListener('input', validateSalaryRange);
+});
+
+async function loadParentGrades() {
+    try {
+        const response = await fetch('/admin/api/grades?size=1000');
+        if (response.ok) {
+            const data = await response.json();
+            const parentSelect = document.getElementById('parent_grade_id');
+            const currentGradeId = '{{ grade.id }}';
+            
+            // Clear existing options except the first one
+            while (parentSelect.children.length > 1) {
+                parentSelect.removeChild(parentSelect.lastChild);
+            }
+            
+            // Add grade options (exclude current grade to prevent circular reference)
+            data.items.forEach(grade => {
+                if (grade.id !== currentGradeId) {
+                    const option = document.createElement('option');
+                    option.value = grade.id;
+                    option.textContent = `${grade.name} (${grade.code})`;
+                    
+                    // Select current parent grade
+                    {% if form_data and form_data.parent_grade_id %}
+                    if (grade.id === '{{ form_data.parent_grade_id }}') {
+                        option.selected = true;
+                    }
+                    {% elif grade.parent_grade_id %}
+                    if (grade.id === '{{ grade.parent_grade_id }}') {
+                        option.selected = true;
+                    }
+                    {% endif %}
+                    
+                    parentSelect.appendChild(option);
+                }
+            });
+        }
+    } catch (error) {
+        console.error('Error loading parent grades:', error);
+    }
+}
+
+function confirmDelete() {
+    if (confirm('Are you sure you want to delete this grade? This action cannot be undone.')) {
+        window.location.href = '/admin/grades/{{ grade.id }}/delete';
+    }
+}
+</script>
+{% endblock %}

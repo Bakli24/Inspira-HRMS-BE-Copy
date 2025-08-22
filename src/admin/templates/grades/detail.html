@@ -1,0 +1,563 @@
+{% extends "base.html" %}
+
+{% block title %}{{ grade.name }} - Grade{% endblock %}
+{% block page_title %}Grade Details{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="header-content">
+        <nav class="breadcrumb-nav">
+            <a href="/admin">Dashboard</a>
+            <span class="separator">></span>
+            <a href="/admin/grades">Grades</a>
+            <span class="separator">></span>
+            <span class="current">{{ grade.name }}</span>
+        </nav>
+        <h2 class="page-title">{{ grade.name }}</h2>
+        <p class="page-subtitle">Grade Code: {{ grade.code }}</p>
+    </div>
+    <div class="header-actions">
+        <a href="/admin/grades/{{ grade.id }}/edit" class="action-btn primary">
+            <i class="fas fa-edit"></i>
+            Edit Grade
+        </a>
+        <a href="/admin/grades" class="action-btn secondary">
+            <i class="fas fa-arrow-left"></i>
+            Back to List
+        </a>
+    </div>
+</div>
+
+<!-- Grade Information -->
+<div class="content-grid">
+    <div class="main-content">
+        <div class="info-card">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="fas fa-layer-group"></i>
+                    Basic Information
+                </h3>
+            </div>
+            <div class="info-grid">
+                <div class="info-item">
+                    <label class="info-label">Grade Name</label>
+                    <div class="info-value">{{ grade.name }}</div>
+                </div>
+                <div class="info-item">
+                    <label class="info-label">Grade Code</label>
+                    <div class="info-value">
+                        <code class="id-code">{{ grade.code }}</code>
+                    </div>
+                </div>
+                <div class="info-item">
+                    <label class="info-label">Grade Level</label>
+                    <div class="info-value">
+                        <span class="level-badge level-{{ grade.level.value.lower() }}">{{ grade.level.value.replace('_', ' ') }}</span>
+                    </div>
+                </div>
+                {% if grade.description %}
+                <div class="info-item">
+                    <label class="info-label">Description</label>
+                    <div class="info-value">{{ grade.description }}</div>
+                </div>
+                {% endif %}
+                <div class="info-item">
+                    <label class="info-label">Status</label>
+                    <div class="info-value">
+                        {% if grade.is_active %}
+                            <span class="status-badge active">Active</span>
+                        {% else %}
+                            <span class="status-badge inactive">Inactive</span>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="info-item">
+                    <label class="info-label">Unique Identifier</label>
+                    <div class="info-value">
+                        <code class="id-code">{{ grade.id }}</code>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {% if grade.min_salary or grade.max_salary %}
+        <div class="info-card">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="fas fa-dollar-sign"></i>
+                    Salary Information
+                </h3>
+            </div>
+            <div class="info-grid">
+                {% if grade.min_salary %}
+                <div class="info-item">
+                    <label class="info-label">Minimum Salary</label>
+                    <div class="info-value salary-amount">${{ "{:,.2f}".format(grade.min_salary) }}</div>
+                </div>
+                {% endif %}
+                {% if grade.max_salary %}
+                <div class="info-item">
+                    <label class="info-label">Maximum Salary</label>
+                    <div class="info-value salary-amount">${{ "{:,.2f}".format(grade.max_salary) }}</div>
+                </div>
+                {% endif %}
+                {% if grade.min_salary and grade.max_salary %}
+                <div class="info-item">
+                    <label class="info-label">Salary Range</label>
+                    <div class="info-value salary-range">
+                        ${{ "{:,.2f}".format(grade.min_salary) }} - ${{ "{:,.2f}".format(grade.max_salary) }}
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="sidebar-content">
+        <div class="info-card">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="fas fa-chart-bar"></i>
+                    Quick Stats
+                </h3>
+            </div>
+            <div class="stat-items">
+                <div class="stat-item">
+                    <div class="stat-icon">
+                        <i class="fas fa-users"></i>
+                    </div>
+                    <div class="stat-details">
+                        <div class="stat-number" id="employee-count">Loading...</div>
+                        <div class="stat-label">Employees</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="info-card">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="fas fa-info-circle"></i>
+                    Grade Details
+                </h3>
+            </div>
+            <div class="detail-items">
+                <div class="detail-item">
+                    <span class="detail-label">Created</span>
+                    <span class="detail-value">{{ grade.created_at.strftime('%B %d, %Y at %I:%M %p') }}</span>
+                </div>
+                <div class="detail-item">
+                    <span class="detail-label">Last Updated</span>
+                    <span class="detail-value">{{ grade.updated_at.strftime('%B %d, %Y at %I:%M %p') }}</span>
+                </div>
+                {% if grade.parent_grade_id %}
+                <div class="detail-item">
+                    <span class="detail-label">Parent Grade</span>
+                    <span class="detail-value">{{ grade.parent_grade_id }}</span>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="info-card">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="fas fa-cog"></i>
+                    Actions
+                </h3>
+            </div>
+            <div class="action-list">
+                <a href="/admin/grades/{{ grade.id }}/edit" class="action-link edit">
+                    <i class="fas fa-edit"></i>
+                    Edit Grade
+                </a>
+                <button class="action-link delete" onclick="confirmDelete()">
+                    <i class="fas fa-trash"></i>
+                    Delete Grade
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+/* Page Header */
+.page-header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2rem;
+    align-items: start;
+    margin-bottom: 2rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.header-content {
+    min-width: 0;
+}
+
+.breadcrumb-nav {
+    font-size: 0.875rem;
+    margin-bottom: 0.5rem;
+    color: var(--text-muted);
+}
+
+.breadcrumb-nav a {
+    color: var(--accent-primary);
+    text-decoration: none;
+}
+
+.breadcrumb-nav a:hover {
+    text-decoration: underline;
+}
+
+.separator {
+    margin: 0 0.5rem;
+    color: var(--text-muted);
+}
+
+.current {
+    color: var(--text-primary);
+    font-weight: 500;
+}
+
+.page-title {
+    font-size: 1.875rem;
+    font-weight: 700;
+    margin: 0 0 0.25rem 0;
+    color: var(--text-primary);
+}
+
+.page-subtitle {
+    color: var(--text-muted);
+    margin: 0;
+    font-size: 0.875rem;
+}
+
+.header-actions {
+    display: flex;
+    gap: 0.75rem;
+    flex-shrink: 0;
+}
+
+.action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    border-radius: 6px;
+    text-decoration: none;
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: all 0.2s ease;
+    border: none;
+    cursor: pointer;
+}
+
+.action-btn.primary {
+    background: var(--accent-primary);
+    color: white;
+    border: 1px solid var(--accent-primary);
+}
+
+.action-btn.primary:hover {
+    background: var(--accent-primary-dark);
+    border-color: var(--accent-primary-dark);
+}
+
+.action-btn.secondary {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+}
+
+.action-btn.secondary:hover {
+    background: var(--bg-tertiary);
+    border-color: var(--border-color-dark);
+}
+
+/* Content Layout */
+.content-grid {
+    display: grid;
+    grid-template-columns: 1fr 300px;
+    gap: 2rem;
+    align-items: start;
+}
+
+.main-content, .sidebar-content {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+}
+
+/* Info Cards */
+.info-card {
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.card-header {
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
+    padding: 1rem 1.5rem;
+}
+
+.card-title {
+    font-size: 1rem;
+    font-weight: 600;
+    margin: 0;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.card-title i {
+    color: var(--accent-primary);
+}
+
+/* Info Grid */
+.info-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 1.5rem;
+    padding: 1.5rem;
+}
+
+.info-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.info-label {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.025em;
+}
+
+.info-value {
+    font-size: 1rem;
+    color: var(--text-primary);
+    font-weight: 500;
+}
+
+.id-code {
+    background: var(--bg-secondary);
+    color: var(--accent-primary);
+    padding: 0.25rem 0.5rem;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    border: 1px solid var(--border-color);
+}
+
+/* Grade Level Badges */
+.level-badge {
+    padding: 4px 8px;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    text-transform: uppercase;
+}
+
+.level-trainee { background: #e3f2fd; color: #1976d2; }
+.level-junior { background: #f3e5f5; color: #7b1fa2; }
+.level-senior { background: #e8f5e8; color: #388e3c; }
+.level-lead { background: #fff3e0; color: #f57c00; }
+.level-principal { background: #fce4ec; color: #c2185b; }
+.level-architect { background: #f1f8e9; color: #689f38; }
+.level-director { background: #e0f2f1; color: #00796b; }
+.level-vp { background: #ffebee; color: #d32f2f; }
+
+/* Status Badge */
+.status-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.75rem;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.status-badge.active {
+    background: var(--success-light);
+    color: var(--success-dark);
+}
+
+.status-badge.inactive {
+    background: var(--warning-light);
+    color: var(--warning-dark);
+}
+
+/* Salary Amounts */
+.salary-amount {
+    font-size: 1.125rem;
+    font-weight: 600;
+    color: var(--success);
+}
+
+.salary-range {
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+/* Stat Items */
+.stat-items {
+    padding: 1.5rem;
+}
+
+.stat-item {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.stat-icon {
+    width: 48px;
+    height: 48px;
+    background: var(--accent-primary);
+    color: white;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25rem;
+}
+
+.stat-details {
+    flex: 1;
+}
+
+.stat-number {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin: 0 0 0.25rem 0;
+}
+
+.stat-label {
+    font-size: 0.875rem;
+    color: var(--text-muted);
+    margin: 0;
+}
+
+/* Detail Items */
+.detail-items {
+    padding: 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.detail-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.detail-label {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.025em;
+}
+
+.detail-value {
+    font-size: 0.875rem;
+    color: var(--text-primary);
+}
+
+/* Action List */
+.action-list {
+    padding: 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.action-link {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-radius: 6px;
+    text-decoration: none;
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: all 0.2s ease;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    color: var(--text-primary);
+}
+
+.action-link:hover {
+    background: var(--bg-secondary);
+}
+
+.action-link.edit:hover {
+    color: var(--success);
+}
+
+.action-link.delete:hover {
+    color: var(--error);
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+    .content-grid {
+        grid-template-columns: 1fr;
+        gap: 1.5rem;
+    }
+    
+    .page-header {
+        grid-template-columns: 1fr;
+        gap: 1rem;
+    }
+    
+    .header-actions {
+        justify-content: flex-start;
+    }
+    
+    .info-grid {
+        grid-template-columns: 1fr;
+    }
+}
+</style>
+
+<script>
+// Load employee count
+document.addEventListener('DOMContentLoaded', function() {
+    loadEmployeeCount();
+});
+
+async function loadEmployeeCount() {
+    try {
+        const response = await fetch('/admin/api/grades/{{ grade.id }}/employees/count');
+        if (response.ok) {
+            const data = await response.json();
+            document.getElementById('employee-count').textContent = data.count || 0;
+        } else {
+            document.getElementById('employee-count').textContent = '0';
+        }
+    } catch (error) {
+        console.error('Error loading employee count:', error);
+        document.getElementById('employee-count').textContent = '0';
+    }
+}
+
+function confirmDelete() {
+    if (confirm('Are you sure you want to delete this grade? This action cannot be undone.')) {
+        window.location.href = '/admin/grades/{{ grade.id }}/delete';
+    }
+}
+</script>
+{% endblock %}

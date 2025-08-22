@@ -1,0 +1,1990 @@
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import and_, extract, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from src.models.employee import Employee
+from src.models.location import Location
+from src.models.roster import (
+    RosterEntry,
+    RosterProcessingLog,
+    RosterStatus,
+    RosterSubmission,
+)
+from src.models.shift import Shift
+from src.services.base_service import BaseService
+from src.utils.validators import CommonValidators as validate
+from src.schemas.roster_schemas import (
+    RosterConflictCheckRequest,
+    RosterConflictCheckResponse,
+    RosterConflictEntry,
+    RosterEntryListQuery,
+    RosterMappingRequestEnhanced,
+    RosterSubmissionCreate,
+    RosterSubmissionListQuery,
+    RosterSubmissionUpdate,
+    RosterUpdateRequest,
+    RosterUpdateResponse,
+    RosterUpdateResult,
+)
+
+
+class RosterService(BaseService[RosterSubmission]):
+    """Service layer for roster management operations"""
+
+    def __init__(self, db: AsyncSession):
+        super().__init__(db, RosterSubmission)
+        self.db = db
+
+    # Roster Submission Management
+    async def create_roster_submission(
+        self, submission_data: RosterSubmissionCreate, submitted_by_id: UUID
+    ) -> RosterSubmission:
+        """Create a new roster submission"""
+        submission = RosterSubmission(
+            title=submission_data.title,
+            description=submission_data.description,
+            roster_start_date=submission_data.roster_start_date,
+            roster_end_date=submission_data.roster_end_date,
+            original_filename=submission_data.original_filename,
+            file_size=submission_data.file_size,
+            total_rows=submission_data.total_rows,
+            total_employees=submission_data.total_employees,
+            week_off_config=submission_data.week_off_config,
+            submitted_by_id=submitted_by_id,
+            status=RosterStatus.DRAFT,
+        )
+
+        self.db.add(submission)
+        await self.db.commit()
+        await self.db.refresh(submission)
+
+        # Log the creation
+        await self._log_processing_step(
+            submission.id,
+            "creation",
+            f"Roster submission '{submission.title}' created",
+            "INFO",
+        )
+
+        return submission
+
+    async def get_roster_submission(
+        self, submission_id: UUID
+    ) -> RosterSubmission | None:
+        """Get roster submission by ID with relationships"""
+        result = await self.db.execute(
+            select(RosterSubmission)
+            .options(
+                selectinload(RosterSubmission.submitted_by),
+                selectinload(RosterSubmission.processed_by),
+            )
+            .where(RosterSubmission.id == submission_id)
+        )
+        return result.scalar_one_or_none()
+
+    async def get_roster_submissions(
+        self,
+        query_params: RosterSubmissionListQuery,
+        current_user_id: UUID | None = None,
+        is_hr_or_admin: bool = False,
+    ) -> tuple[list[RosterSubmission], int]:
+        """Get roster submissions with filtering and access control"""
+
+        # Base query with relationships
+        base_query = select(RosterSubmission).options(
+            selectinload(RosterSubmission.submitted_by),
+            selectinload(RosterSubmission.processed_by),
+        )
+
+        # Apply filters
+        conditions = [RosterSubmission.is_active == True]
+
+        # Access control: non-HR users can only see their own submissions
+        if not is_hr_or_admin and current_user_id:
+            conditions.append(RosterSubmission.submitted_by_id == current_user_id)
+
+        if query_params.status:
+            conditions.append(RosterSubmission.status == query_params.status)
+
+        if query_params.submitted_by_id:
+            conditions.append(
+                RosterSubmission.submitted_by_id == UUID(query_params.submitted_by_id)
+            )
+
+        if query_params.start_date:
+            conditions.append(
+                RosterSubmission.roster_start_date >= query_params.start_date
+            )
+
+        if query_params.end_date:
+            conditions.append(RosterSubmission.roster_end_date <= query_params.end_date)
+
+        if query_params.year:
+            conditions.append(
+                extract("year", RosterSubmission.roster_start_date) == query_params.year
+            )
+
+        if query_params.month:
+            conditions.append(
+                extract("month", RosterSubmission.roster_start_date)
+                == query_params.month
+            )
+
+        # Apply conditions
+        query = base_query.where(and_(*conditions))
+
+        # Get total count
+        count_query = select(func.count(RosterSubmission.id)).where(and_(*conditions))
+        total_result = await self.db.execute(count_query)
+        total = total_result.scalar()
+
+        # Get paginated results, ordered by most recent first
+        query = (
+            query.order_by(RosterSubmission.submitted_at.desc())
+            .offset(query_params.skip)
+            .limit(query_params.limit)
+        )
+        result = await self.db.execute(query)
+        submissions = result.scalars().all()
+
+        return list(submissions), total
+
+    async def update_roster_submission(
+        self,
+        submission_id: UUID,
+        update_data: RosterSubmissionUpdate,
+        updated_by_id: UUID,
+    ) -> RosterSubmission | None:
+        """Update roster submission"""
+        submission = await self.get_roster_submission(submission_id)
+        if not submission:
+            return None
+
+        # Update fields
+        update_dict = update_data.dict(exclude_unset=True)
+        for field, value in update_dict.items():
+            setattr(submission, field, value)
+
+        await self.db.commit()
+        await self.db.refresh(submission)
+
+        # Log the update
+        await self._log_processing_step(
+            submission.id,
+            "update",
+            f"Roster submission updated by {updated_by_id}",
+            "INFO",
+            {"updated_fields": list(update_dict.keys())},
+        )
+
+        return submission
+
+    async def delete_roster_submission(self, submission_id: UUID) -> bool:
+        """Soft delete roster submission"""
+        submission = await self.get_roster_submission(submission_id)
+        if not submission:
+            return False
+
+        submission.is_active = False
+        await self.db.commit()
+
+        # Log the deletion
+        await self._log_processing_step(
+            submission.id, "deletion", "Roster submission soft deleted", "INFO"
+        )
+
+        return True
+
+    # Roster Processing
+    async def process_roster_submission(
+        self, request_data: RosterMappingRequestEnhanced, submitted_by_id: UUID
+    ) -> RosterSubmission:
+        """Process validated roster data and create submission with entries"""
+
+        # DEBUG: Log submission details
+        print("🚀 ROSTER SUBMISSION DEBUG:")
+        print(f"  - Title: {request_data.title}")
+        print(f"  - Start Date: {request_data.roster_start_date}")
+        print(f"  - End Date: {request_data.roster_end_date}")
+        print(f"  - Total Rows: {len(request_data.roster_data)}")
+        print(f"  - Week Off Config: {request_data.week_off_config}")
+
+        # Find Aarav's row for debugging
+        aarav_row = None
+        for row in request_data.roster_data:
+            if row.get("EMP_ID") == "EMPID4563":
+                aarav_row = row
+                break
+
+        if aarav_row:
+            print("🔍 AARAV ROW DATA:")
+            for key, value in aarav_row.items():
+                if key.startswith("day_") and value:
+                    print(f"  - {key}: '{value}'")
+        print("=" * 50)
+
+        # Create the roster submission
+        submission_data = RosterSubmissionCreate(
+            title=request_data.title,
+            description=request_data.description,
+            roster_start_date=request_data.roster_start_date,
+            roster_end_date=request_data.roster_end_date,
+            original_filename=getattr(request_data, 'original_filename', None),
+            file_path=getattr(request_data, 'file_path', None),
+            file_size=getattr(request_data, 'file_size', None),
+            total_rows=len(request_data.roster_data),
+            total_employees=len(
+                set(
+                    row.get("EMP_ID")
+                    for row in request_data.roster_data
+                    if row.get("EMP_ID")
+                )
+            ),
+            week_off_config=request_data.week_off_config,
+        )
+
+        submission = await self.create_roster_submission(
+            submission_data, submitted_by_id
+        )
+
+        # Update status to processing
+        submission.status = RosterStatus.PROCESSING
+        await self.db.commit()
+
+        await self._log_processing_step(
+            submission.id,
+            "processing_start",
+            f"Started processing {len(request_data.roster_data)} roster rows",
+            "INFO",
+        )
+
+        try:
+            # Process each roster row
+            successful_entries = 0
+            failed_entries = 0
+
+            # Group roster data by employee and date for efficient processing
+            entries_to_create = []
+
+            for row_index, row_data in enumerate(request_data.roster_data):
+                try:
+                    employee_id = row_data.get("EMP_ID")
+                    if not employee_id:
+                        failed_entries += 1
+                        continue
+
+                    # Get employee UUID from employee_id string
+                    employee_result = await self.db.execute(
+                        select(Employee.id).where(Employee.employee_id == employee_id)
+                    )
+                    employee_uuid = employee_result.scalar_one_or_none()
+
+                    if not employee_uuid:
+                        failed_entries += 1
+                        continue
+
+                    # Get location UUID
+                    location_code = row_data.get("Location")
+                    location_uuid = None
+                    if location_code:
+                        location_result = await self.db.execute(
+                            select(Location.id).where(
+                                Location.location_code == location_code
+                            )
+                        )
+                        location_uuid = location_result.scalar_one_or_none()
+
+                    # Process each day column - Fixed mapping issue
+                    current_date = request_data.roster_start_date
+
+                    # Calculate how many days since roster start date to map to correct day_X field
+                    while current_date <= request_data.roster_end_date:
+                        days_from_start = (
+                            current_date - request_data.roster_start_date
+                        ).days + 1
+                        day_field = f"day_{days_from_start}"
+                        shift_code = row_data.get(day_field, "").strip()
+
+                        # DEBUG: Key mapping for troubleshooting
+                        if employee_id == "EMPID4563" and current_date.day == 26:
+                            print("🎯 JULY 26TH MAPPING - Aarav:")
+                            print(f"  - current_date: {current_date}")
+                            print(f"  - days_from_start: {days_from_start}")
+                            print(f"  - day_field: {day_field}")
+                            print(f"  - shift_code from payload: '{shift_code}'")
+
+                        if shift_code:  # Only process non-empty shifts
+                            # Get shift UUID
+                            shift_uuid = None
+                            if shift_code and shift_code not in ["WO", "Holiday", ""]:
+                                shift_result = await self.db.execute(
+                                    select(Shift.id).where(Shift.code == shift_code)
+                                )
+                                shift_uuid = shift_result.scalar_one_or_none()
+
+                            # Always set is_week_off = False - roster data is the source of truth
+                            # Only shift_code determines the actual schedule, not automatic weekend detection
+                            is_week_off = False  # Always False - roster data is authoritative
+                            is_holiday = shift_code == "Holiday"
+
+                            # DEBUG: Log the initial assignment
+                            if employee_id == "EMPID4563" and days_from_start <= 5:
+                                print(
+                                    f"  - Initial is_week_off: {is_week_off} (shift_code == 'WO')"
+                                )
+                                print(
+                                    f"  - Initial is_holiday: {is_holiday} (shift_code == 'Holiday')"
+                                )
+
+                            # DISABLED: Week-off config validation - data stored as-is
+                            # Special case: if no explicit shift is assigned but it's a configured week-off day,
+                            # only then mark as week-off (this handles empty cells on weekends)
+                            # if not shift_code or shift_code.strip() == '':
+                            #     is_week_off = self._is_week_off_day(current_date, request_data.week_off_config)
+                            #     if employee_id == 'EMPID4563' and days_from_start <= 5:
+                            #         print(f"  - Empty shift detected, checking week-off config")
+                            #         print(f"  - Updated is_week_off: {is_week_off}")
+                            # else:
+                            #     if employee_id == 'EMPID4563' and days_from_start <= 5:
+                            #         print(f"  - Explicit shift found: '{shift_code}', preserving is_week_off: {is_week_off}")
+
+                            # Data stored exactly as provided in Excel/frontend
+                            if employee_id == "EMPID4563" and days_from_start <= 5:
+                                print(
+                                    f"  - Storing data as-is: '{shift_code}', is_week_off: {is_week_off}"
+                                )
+
+                            # Create roster entry
+                            entry_data = {
+                                "roster_submission_id": submission.id,
+                                "employee_id": employee_uuid,
+                                "shift_id": shift_uuid,
+                                "location_id": location_uuid,
+                                "roster_date": current_date,
+                                "shift_code": shift_code,
+                                "original_data": row_data,
+                                "effective_from": request_data.effective_from
+                                or current_date,
+                                "is_week_off": is_week_off,
+                                "is_holiday": is_holiday,
+                                "is_processed": True,
+                            }
+
+                            # DEBUG: Log final entry data for Aarav
+                            if employee_id == "EMPID4563" and days_from_start <= 5:
+                                print("  - FINAL ENTRY DATA:")
+                                print(f"    - shift_code: '{entry_data['shift_code']}'")
+                                print(f"    - is_week_off: {entry_data['is_week_off']}")
+                                print(f"    - is_holiday: {entry_data['is_holiday']}")
+                                print(f"    - roster_date: {entry_data['roster_date']}")
+                                print(
+                                    "  - Will be stored in database with these values"
+                                )
+                                print("=" * 50)
+
+                            entries_to_create.append(entry_data)
+                            successful_entries += 1
+
+                        current_date += timedelta(days=1)
+
+                except Exception as e:
+                    failed_entries += 1
+                    await self._log_processing_step(
+                        submission.id,
+                        "row_processing_error",
+                        f"Error processing row {row_index + 1}: {str(e)}",
+                        "ERROR",
+                        {"row_data": row_data, "error": str(e)},
+                    )
+                    continue
+
+            # Process entries: Update existing ones or create new ones
+            if entries_to_create:
+                print(f"🔄 Processing {len(entries_to_create)} roster entries...")
+                
+                created_count = 0
+                updated_count = 0
+                
+                # Group entries by employee_id and roster_date for efficient processing
+                for entry_data in entries_to_create:
+                    # Check if entry already exists for this employee+date
+                    existing_query = select(RosterEntry).where(
+                        and_(
+                            RosterEntry.employee_id == entry_data["employee_id"],
+                            RosterEntry.roster_date == entry_data["roster_date"]
+                        )
+                    ).order_by(
+                        RosterEntry.is_manual_override.desc(),
+                        RosterEntry.created_at.desc()
+                    ).limit(1)  # Get the most recent entry
+                    
+                    result = await self.db.execute(existing_query)
+                    existing_entry = result.scalar_one_or_none()
+                    
+                    if existing_entry:
+                        # Update existing entry with new data
+                        print(f"🔄 Updating existing entry for employee {entry_data['employee_id']} on {entry_data['roster_date']}")
+                        
+                        # Update the entry (roster uploads can override manual changes)
+                        print(f"🔄 Updating entry (was manual_override: {existing_entry.is_manual_override})")
+                        existing_entry.shift_id = entry_data["shift_id"]
+                        existing_entry.shift_code = entry_data["shift_code"]
+                        existing_entry.location_id = entry_data["location_id"]
+                        existing_entry.is_week_off = entry_data["is_week_off"]
+                        existing_entry.is_holiday = entry_data["is_holiday"]
+                        existing_entry.original_data = entry_data["original_data"]
+                        existing_entry.roster_submission_id = entry_data["roster_submission_id"]
+                        existing_entry.is_manual_override = False  # Reset manual override flag
+                        existing_entry.updated_at = datetime.now(timezone.utc)
+                        
+                        updated_count += 1
+                    else:
+                        # Create new entry
+                        print(f"➕ Creating new entry for employee {entry_data['employee_id']} on {entry_data['roster_date']}")
+                        new_entry = RosterEntry(**entry_data)
+                        self.db.add(new_entry)
+                        created_count += 1
+                
+                await self.db.commit()
+                print(f"✅ Roster processing complete: {created_count} created, {updated_count} updated")
+
+            # Update submission statistics
+            submission.successful_entries = successful_entries
+            submission.failed_entries = failed_entries
+            submission.status = (
+                RosterStatus.COMPLETED
+            )  # Always set to COMPLETED for now
+            submission.processed_by_id = submitted_by_id
+            submission.processed_at = datetime.now(timezone.utc)
+
+            await self.db.commit()
+
+            await self._log_processing_step(
+                submission.id,
+                "processing_complete",
+                f"Processing completed: {successful_entries} successful, {failed_entries} failed",
+                "INFO",  # Always log as INFO since status is always COMPLETED
+                {
+                    "successful_entries": successful_entries,
+                    "failed_entries": failed_entries,
+                    "total_entries": len(entries_to_create),
+                },
+            )
+
+            # Send notifications to affected employees
+            print("🔔 ===== ROSTER NOTIFICATION DEBUG START =====")
+            print(f"🔔 Submission ID: {submission.id}")
+            print(f"🔔 Submission Title: {submission.title}")
+            print(f"🔔 Successful Entries: {successful_entries}")
+            print(f"🔔 Submitted By ID: {submitted_by_id}")
+            
+            try:
+                print("🔔 Step 1: Importing RosterNotificationService...")
+                from src.services.roster_notification_service import RosterNotificationService
+                print("🔔 Step 1: ✅ Import successful")
+                
+                # Get submitter name
+                print("🔔 Step 2: Getting submitter name...")
+                submitter_result = await self.db.execute(
+                    select(Employee.first_name, Employee.last_name).where(Employee.id == submitted_by_id)
+                )
+                submitter = submitter_result.first()
+                submitter_name = f"{submitter.first_name} {submitter.last_name}".strip() if submitter else "HR Team"
+                print(f"🔔 Step 2: ✅ Submitter name: {submitter_name}")
+                
+                # Initialize notification service
+                print("🔔 Step 3: Initializing RosterNotificationService...")
+                notification_service = RosterNotificationService(self.db)
+                print("🔔 Step 3: ✅ Notification service initialized")
+                
+                # Send notifications
+                print("🔔 Step 4: Calling send_roster_submission_notifications...")
+                print(f"🔔 Parameters:")
+                print(f"   - submission: {submission}")
+                print(f"   - submitted_by_name: {submitter_name}")
+                
+                notification_ids = await notification_service.send_roster_submission_notifications(
+                    submission=submission,
+                    submitted_by_name=submitter_name
+                )
+                
+                print(f"🔔 Step 4: ✅ Notifications sent, IDs: {notification_ids}")
+                print(f"🔔 Step 4: ✅ Total notifications: {len(notification_ids)}")
+                
+                await self._log_processing_step(
+                    submission.id,
+                    "notifications_sent",
+                    f"Sent {len(notification_ids)} notifications to affected employees",
+                    "INFO",
+                    {
+                        "notification_ids": notification_ids,
+                        "notifications_count": len(notification_ids),
+                        "submitter_name": submitter_name
+                    },
+                )
+                
+                print("🔔 Step 5: ✅ Notification step logged successfully")
+                
+            except Exception as notification_error:
+                print(f"🔔 ❌ NOTIFICATION ERROR: {str(notification_error)}")
+                print(f"🔔 ❌ Error type: {type(notification_error).__name__}")
+                import traceback
+                print(f"🔔 ❌ Full traceback:")
+                traceback.print_exc()
+                
+                # Log notification failure but don't fail the entire process
+                await self._log_processing_step(
+                    submission.id,
+                    "notification_failed",
+                    f"Failed to send notifications: {str(notification_error)}",
+                    "WARNING",
+                    {
+                        "error": str(notification_error),
+                        "error_type": type(notification_error).__name__,
+                        "submitter_name": submitter_name if 'submitter_name' in locals() else "Unknown"
+                    },
+                )
+                
+            print("🔔 ===== ROSTER NOTIFICATION DEBUG END =====")
+            print()
+
+        except Exception as e:
+            # Mark submission as failed
+            submission.status = RosterStatus.FAILED
+            submission.failed_entries = len(request_data.roster_data)
+            await self.db.commit()
+
+            await self._log_processing_step(
+                submission.id,
+                "processing_failed",
+                f"Processing failed with error: {str(e)}",
+                "ERROR",
+                {"error": str(e)},
+            )
+
+            raise e
+
+        return submission
+
+    # Roster Entry Management
+    async def get_roster_entries(
+        self,
+        query_params: RosterEntryListQuery,
+        current_user_id: UUID | None = None,
+        is_hr_or_admin: bool = False,
+    ) -> tuple[list[RosterEntry], int]:
+        """Get roster entries with filtering"""
+
+        # Base query with relationships
+        base_query = select(RosterEntry).options(
+            selectinload(RosterEntry.employee),
+            selectinload(RosterEntry.shift),
+            selectinload(RosterEntry.location),
+            selectinload(RosterEntry.roster_submission),
+        )
+
+        # Apply filters
+        conditions = []
+
+        # Access control: non-HR users can only see entries from their submissions or their own entries
+        if not is_hr_or_admin and current_user_id:
+            conditions.append(
+                or_(
+                    RosterEntry.employee_id == current_user_id,
+                    RosterEntry.roster_submission.has(
+                        RosterSubmission.submitted_by_id == current_user_id
+                    ),
+                )
+            )
+
+        if query_params.roster_submission_id:
+            conditions.append(
+                RosterEntry.roster_submission_id
+                == UUID(query_params.roster_submission_id)
+            )
+
+        if query_params.employee_id:
+            conditions.append(RosterEntry.employee_id == UUID(query_params.employee_id))
+
+        if query_params.roster_date:
+            conditions.append(RosterEntry.roster_date == query_params.roster_date)
+
+        if query_params.start_date:
+            conditions.append(RosterEntry.roster_date >= query_params.start_date)
+
+        if query_params.end_date:
+            conditions.append(RosterEntry.roster_date <= query_params.end_date)
+
+        if query_params.shift_id:
+            conditions.append(RosterEntry.shift_id == UUID(query_params.shift_id))
+
+        if query_params.location_id:
+            conditions.append(RosterEntry.location_id == UUID(query_params.location_id))
+
+        if query_params.is_current is not None:
+            today = date.today()
+            if query_params.is_current:
+                conditions.append(
+                    and_(
+                        RosterEntry.effective_from <= today,
+                        or_(
+                            RosterEntry.effective_to.is_(None),
+                            RosterEntry.effective_to >= today,
+                        ),
+                    )
+                )
+            else:
+                conditions.append(
+                    or_(
+                        RosterEntry.effective_from > today,
+                        RosterEntry.effective_to < today,
+                    )
+                )
+
+        if query_params.is_week_off is not None:
+            conditions.append(RosterEntry.is_week_off == query_params.is_week_off)
+
+        if query_params.is_holiday is not None:
+            conditions.append(RosterEntry.is_holiday == query_params.is_holiday)
+
+        # Apply conditions
+        if conditions:
+            query = base_query.where(and_(*conditions))
+        else:
+            query = base_query
+
+        # Get total count
+        count_query = select(func.count(RosterEntry.id))
+        if conditions:
+            count_query = count_query.where(and_(*conditions))
+
+        total_result = await self.db.execute(count_query)
+        total = total_result.scalar()
+
+        # Get paginated results, ordered by date and employee  
+        # For duplicate entries (same employee+date), prioritize manual overrides and newer entries
+        query = (
+            query.order_by(
+                RosterEntry.roster_date.desc(), 
+                RosterEntry.employee_id,
+                RosterEntry.is_manual_override.desc(),
+                RosterEntry.created_at.desc()
+            )
+            .offset(query_params.skip)
+            .limit(query_params.limit)
+        )
+        result = await self.db.execute(query)
+        entries = result.scalars().all()
+
+        return list(entries), total
+
+    async def get_employee_current_shift(
+        self, employee_id: UUID, target_date: date = None
+    ) -> RosterEntry | None:
+        """Get employee's current shift for a specific date"""
+        if target_date is None:
+            target_date = date.today()
+
+        result = await self.db.execute(
+            select(RosterEntry)
+            .options(
+                selectinload(RosterEntry.shift),
+                selectinload(RosterEntry.location),
+                selectinload(RosterEntry.roster_submission)
+            )
+            .where(
+                and_(
+                    RosterEntry.employee_id == employee_id,
+                    RosterEntry.roster_date == target_date,
+                    RosterEntry.effective_from <= target_date,
+                    or_(
+                        RosterEntry.effective_to.is_(None),
+                        RosterEntry.effective_to >= target_date,
+                    ),
+                    RosterEntry.is_processed == True,
+                )
+            )
+            .order_by(RosterEntry.created_at.desc())
+            .limit(1)
+        )
+
+        return result.scalar_one_or_none()
+
+    async def get_roster_statistics(
+        self, current_user_id: UUID | None = None, is_hr_or_admin: bool = False
+    ) -> dict[str, Any]:
+        """Get roster statistics for dashboard"""
+
+        # Base conditions for access control
+        access_conditions = []
+        if not is_hr_or_admin and current_user_id:
+            access_conditions.append(
+                RosterSubmission.submitted_by_id == current_user_id
+            )
+
+        # Get submission counts by status
+        status_query = select(
+            RosterSubmission.status, func.count(RosterSubmission.id).label("count")
+        ).where(RosterSubmission.is_active == True)
+
+        if access_conditions:
+            status_query = status_query.where(and_(*access_conditions))
+
+        status_query = status_query.group_by(RosterSubmission.status)
+        status_result = await self.db.execute(status_query)
+        status_counts = {row.status: row.count for row in status_result}
+
+        # Get recent submissions
+        recent_query = (
+            select(RosterSubmission)
+            .options(selectinload(RosterSubmission.submitted_by))
+            .where(RosterSubmission.is_active == True)
+        )
+
+        if access_conditions:
+            recent_query = recent_query.where(and_(*access_conditions))
+
+        recent_query = recent_query.order_by(
+            RosterSubmission.submitted_at.desc()
+        ).limit(5)
+        recent_result = await self.db.execute(recent_query)
+        recent_submissions = list(recent_result.scalars().all())
+
+        # Calculate processing times and success rates
+        processing_query = select(
+            func.avg(
+                func.extract(
+                    "epoch",
+                    RosterSubmission.processed_at - RosterSubmission.submitted_at,
+                )
+                / 60
+            ).label("avg_processing_minutes"),
+            func.avg(
+                RosterSubmission.successful_entries
+                * 100.0
+                / func.nullif(
+                    RosterSubmission.successful_entries
+                    + RosterSubmission.failed_entries,
+                    0,
+                )
+            ).label("avg_success_rate"),
+        ).where(
+            and_(
+                RosterSubmission.is_active == True,
+                RosterSubmission.processed_at.isnot(None),
+                RosterSubmission.status.in_(
+                    [RosterStatus.COMPLETED, RosterStatus.FAILED]
+                ),
+            )
+        )
+
+        if access_conditions:
+            processing_query = processing_query.where(and_(*access_conditions))
+
+        processing_result = await self.db.execute(processing_query)
+        processing_stats = processing_result.first()
+
+        # Get employee coverage statistics
+        coverage_query = (
+            select(
+                func.count(func.distinct(RosterEntry.employee_id)).label(
+                    "total_employees"
+                ),
+                func.count(RosterEntry.id).label("active_entries"),
+            )
+            .select_from(RosterEntry.join(RosterSubmission))
+            .where(
+                and_(
+                    RosterEntry.effective_from <= date.today(),
+                    or_(
+                        RosterEntry.effective_to.is_(None),
+                        RosterEntry.effective_to >= date.today(),
+                    ),
+                    RosterSubmission.is_active == True,
+                )
+            )
+        )
+
+        if access_conditions:
+            coverage_query = coverage_query.where(and_(*access_conditions))
+
+        coverage_result = await self.db.execute(coverage_query)
+        coverage_stats = coverage_result.first()
+
+        return {
+            "total_submissions": sum(status_counts.values()),
+            "pending_submissions": status_counts.get(RosterStatus.PENDING, 0)
+            + status_counts.get(RosterStatus.PROCESSING, 0),
+            "completed_submissions": status_counts.get(RosterStatus.COMPLETED, 0),
+            "failed_submissions": status_counts.get(RosterStatus.FAILED, 0),
+            "recent_submissions": recent_submissions,
+            "avg_processing_time": float(processing_stats.avg_processing_minutes or 0),
+            "success_rate": float(processing_stats.avg_success_rate or 0),
+            "total_employees_covered": coverage_stats.total_employees or 0,
+            "active_roster_entries": coverage_stats.active_entries or 0,
+        }
+
+    # Helper methods
+    def _is_week_off_day(self, target_date: date, week_off_config: list[str]) -> bool:
+        """Check if a date falls on a configured week-off day"""
+        if not week_off_config:
+            return False
+
+        day_names = [
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday",
+        ]
+        day_name = day_names[target_date.weekday()]
+
+        return day_name in week_off_config
+
+    async def _log_processing_step(
+        self,
+        roster_submission_id: UUID,
+        step: str,
+        message: str,
+        level: str,
+        context_data: dict[str, Any] | None = None,
+    ):
+        """Log a processing step"""
+        log_entry = RosterProcessingLog(
+            roster_submission_id=roster_submission_id,
+            step=step,
+            message=message,
+            level=level,
+            context_data=context_data,
+        )
+
+        self.db.add(log_entry)
+        # Note: Don't commit here, let the calling method handle commits
+
+    async def update_roster_entries(
+        self,
+        submission_id: UUID,
+        update_request: RosterUpdateRequest,
+        updated_by_id: UUID,
+    ) -> RosterUpdateResponse:
+        """
+        Update roster entries for a specific submission.
+        
+        This method processes the update request and modifies existing roster entries
+        based on the provided changes.
+        """
+        results = []
+        successful_changes = 0
+        failed_changes = 0
+        
+        # Process each employee's changes
+        for employee_update in update_request.changes:
+            # First, get the employee by employee_id (not UUID)
+            employee_result = await self.db.execute(
+                select(Employee).where(Employee.employee_id == employee_update.employee_id)
+            )
+            employee = employee_result.scalar_one_or_none()
+            
+            if not employee:
+                # Employee not found - mark all changes as failed
+                for date_str, change in employee_update.changes.items():
+                    results.append(
+                        RosterUpdateResult(
+                            employee_id=employee_update.employee_id,
+                            date=date_str,
+                            status="failed",
+                            message=f"Employee {employee_update.employee_id} not found",
+                            old_value=change.from_value,
+                            new_value=change.to_value,
+                        )
+                    )
+                    failed_changes += 1
+                continue
+            
+            # Process each date change for this employee
+            for date_str, change in employee_update.changes.items():
+                try:
+                    # Parse the date
+                    roster_date = datetime.strptime(date_str, "%Y-%m-%d").date()
+                    
+                    # Find the existing roster entry
+                    entry_result = await self.db.execute(
+                        select(RosterEntry)
+                        .options(selectinload(RosterEntry.shift))
+                        .where(
+                            and_(
+                                RosterEntry.roster_submission_id == submission_id,
+                                RosterEntry.employee_id == employee.id,
+                                RosterEntry.roster_date == roster_date,
+                            )
+                        )
+                    )
+                    existing_entry = entry_result.scalar_one_or_none()
+                    
+                    if not existing_entry:
+                        results.append(
+                            RosterUpdateResult(
+                                employee_id=employee_update.employee_id,
+                                date=date_str,
+                                status="failed",
+                                message=f"No roster entry found for {employee_update.employee_id} on {date_str}",
+                                old_value=change.from_value,
+                                new_value=change.to_value,
+                            )
+                        )
+                        failed_changes += 1
+                        continue
+                    
+                    # Validate the change field
+                    if change.field != "shift_code":
+                        results.append(
+                            RosterUpdateResult(
+                                employee_id=employee_update.employee_id,
+                                date=date_str,
+                                status="failed",
+                                message=f"Unsupported field: {change.field}. Only 'shift_code' is currently supported.",
+                                old_value=change.from_value,
+                                new_value=change.to_value,
+                            )
+                        )
+                        failed_changes += 1
+                        continue
+                    
+                    # Verify the current value matches what the frontend expects
+                    current_value = existing_entry.shift_code or ""
+                    if current_value != change.from_value:
+                        results.append(
+                            RosterUpdateResult(
+                                employee_id=employee_update.employee_id,
+                                date=date_str,
+                                status="failed",
+                                message=f"Current value '{current_value}' doesn't match expected '{change.from_value}'. Data may have changed.",
+                                old_value=current_value,
+                                new_value=change.to_value,
+                            )
+                        )
+                        failed_changes += 1
+                        continue
+                    
+                    # Validate the new shift code exists (if not empty or special codes)
+                    new_shift_id = None
+                    if change.to_value and change.to_value not in ["WO", "Holiday", "Comp OFF", ""]:
+                        shift_result = await self.db.execute(
+                            select(Shift).where(
+                                and_(
+                                    Shift.code == change.to_value,
+                                    Shift.is_active == True
+                                )
+                            )
+                        )
+                        shift = shift_result.scalar_one_or_none()
+                        if shift:
+                            new_shift_id = shift.id
+                        else:
+                            results.append(
+                                RosterUpdateResult(
+                                    employee_id=employee_update.employee_id,
+                                    date=date_str,
+                                    status="failed",
+                                    message=f"Invalid shift code: {change.to_value}",
+                                    old_value=change.from_value,
+                                    new_value=change.to_value,
+                                )
+                            )
+                            failed_changes += 1
+                            continue
+                    
+                    # Update the roster entry
+                    existing_entry.shift_code = change.to_value
+                    existing_entry.shift_id = new_shift_id
+                    existing_entry.is_week_off = False  # Always False - roster data is authoritative
+                    existing_entry.is_holiday = change.to_value == "Holiday"
+                    existing_entry.is_manual_override = True
+                    existing_entry.updated_at = datetime.now(timezone.utc)
+                    
+                    # Log the change
+                    await self._log_processing_step(
+                        roster_submission_id=submission_id,
+                        step="roster_update",
+                        message=f"Updated {employee_update.employee_id} roster for {date_str}: {change.from_value} -> {change.to_value}",
+                        level="INFO",
+                        context_data={
+                            "employee_id": employee_update.employee_id,
+                            "date": date_str,
+                            "field": change.field,
+                            "old_value": change.from_value,
+                            "new_value": change.to_value,
+                            "updated_by": str(updated_by_id),
+                        },
+                    )
+                    
+                    results.append(
+                        RosterUpdateResult(
+                            employee_id=employee_update.employee_id,
+                            date=date_str,
+                            status="success",
+                            message="Successfully updated roster entry",
+                            old_value=change.from_value,
+                            new_value=change.to_value,
+                        )
+                    )
+                    successful_changes += 1
+                    
+                except ValueError as e:
+                    results.append(
+                        RosterUpdateResult(
+                            employee_id=employee_update.employee_id,
+                            date=date_str,
+                            status="failed",
+                            message=f"Invalid date format: {date_str}",
+                            old_value=change.from_value,
+                            new_value=change.to_value,
+                        )
+                    )
+                    failed_changes += 1
+                    
+                except Exception as e:
+                    results.append(
+                        RosterUpdateResult(
+                            employee_id=employee_update.employee_id,
+                            date=date_str,
+                            status="failed",
+                            message=f"Unexpected error: {str(e)}",
+                            old_value=change.from_value,
+                            new_value=change.to_value,
+                        )
+                    )
+                    failed_changes += 1
+        
+        # Commit all changes
+        await self.db.commit()
+        
+        # Get current user info for response
+        user_result = await self.db.execute(
+            select(Employee).where(Employee.id == updated_by_id)
+        )
+        updated_by_user = user_result.scalar_one_or_none()
+        updated_by_name = updated_by_user.employee_id if updated_by_user else str(updated_by_id)
+        
+        # Send notifications if there were successful changes
+        if successful_changes > 0:
+            try:
+                print(f"🔔 Sending notifications for {successful_changes} roster updates...")
+                
+                # Import notification service
+                from src.services.roster_notification_service import RosterNotificationService
+                
+                # Get submission details for context
+                submission = await self.get_roster_submission(submission_id)
+                if submission:
+                    # Get updater's full name
+                    updater_name = f"{updated_by_user.first_name} {updated_by_user.last_name}".strip() if updated_by_user else "HR Team"
+                    
+                    # Prepare affected employee changes for notification
+                    affected_employee_changes = []
+                    for result in results:
+                        if result.status == "success":
+                            # Get the employee's UUID and name
+                            emp_result = await self.db.execute(
+                                select(Employee).where(Employee.employee_id == result.employee_id)
+                            )
+                            employee = emp_result.scalar_one_or_none()
+                            
+                            if employee:
+                                affected_employee_changes.append({
+                                    "employee_id": str(employee.id),
+                                    "employee_name": f"{employee.first_name} {employee.last_name}".strip(),
+                                    "roster_date": result.date,
+                                    "old_shift_code": result.old_value,
+                                    "new_shift_code": result.new_value,
+                                })
+                    
+                    # Initialize notification service and send notifications
+                    notification_service = RosterNotificationService(self.db)
+                    notification_ids = await notification_service.send_roster_update_notifications(
+                        submission=submission,
+                        updated_by_name=updater_name,
+                        affected_employee_changes=affected_employee_changes
+                    )
+                    
+                    print(f"✅ Sent {len(notification_ids)} notifications for roster updates")
+                    
+                    # Log notification step
+                    await self._log_processing_step(
+                        submission_id,
+                        "update_notifications_sent",
+                        f"Sent {len(notification_ids)} notifications for roster updates",
+                        "INFO",
+                        {
+                            "notification_ids": notification_ids,
+                            "updater_name": updater_name,
+                            "successful_changes": successful_changes
+                        },
+                    )
+                    await self.db.commit()  # Commit the log entry
+                    
+            except Exception as notification_error:
+                print(f"❌ Failed to send update notifications: {str(notification_error)}")
+                # Log failure but don't fail the update
+                await self._log_processing_step(
+                    submission_id,
+                    "update_notification_failed",
+                    f"Failed to send update notifications: {str(notification_error)}",
+                    "WARNING",
+                    {"error": str(notification_error)},
+                )
+                await self.db.commit()  # Commit the log entry
+        
+        return RosterUpdateResponse(
+            submission_id=str(submission_id),
+            total_changes=len(results),
+            successful_changes=successful_changes,
+            failed_changes=failed_changes,
+            results=results,
+            updated_at=datetime.now(timezone.utc),
+            updated_by=updated_by_name,
+        )
+
+    async def check_roster_conflicts(
+        self, 
+        conflict_request: RosterConflictCheckRequest,
+        current_user_id: UUID
+    ) -> RosterConflictCheckResponse:
+        """
+        Check for conflicts with existing roster entries before submission.
+        
+        This method identifies overlapping roster assignments that would
+        conflict with existing active roster entries in the system.
+        """
+        conflicts = []
+        conflict_summary = {"by_employee": {}, "by_date": {}}
+        
+        # Helper function to parse date from roster data header
+        def calculate_roster_date(day_field: str, start_date: date) -> date:
+            """Calculate actual date from day_X field and start date"""
+            day_number = int(day_field.split("_")[1])
+            return start_date + timedelta(days=day_number - 1)
+        
+        # Process each row in the roster data
+        for row_data in conflict_request.roster_data:
+            employee_id = row_data.get("EMP_ID", "").strip()
+            employee_name = row_data.get("NAME", "").strip()
+            
+            if not employee_id:
+                continue
+                
+            # Get the employee record
+            employee_result = await self.db.execute(
+                select(Employee).where(Employee.employee_id == employee_id)
+            )
+            employee = employee_result.scalar_one_or_none()
+            
+            if not employee:
+                continue
+            
+            # Check each day field for conflicts
+            for field_name, shift_value in row_data.items():
+                if not field_name.startswith("day_") or not shift_value:
+                    continue
+                    
+                try:
+                    roster_date = calculate_roster_date(field_name, conflict_request.roster_start_date)
+                    
+                    # Skip dates outside the roster period
+                    if roster_date < conflict_request.roster_start_date or roster_date > conflict_request.roster_end_date:
+                        continue
+                    
+                    # Check for existing roster entries for this employee and date
+                    existing_entry_result = await self.db.execute(
+                        select(RosterEntry, RosterSubmission, Employee.employee_id.label("submitted_by_employee_id"))
+                        .join(RosterSubmission, RosterEntry.roster_submission_id == RosterSubmission.id)
+                        .join(Employee, RosterSubmission.submitted_by_id == Employee.id)
+                        .where(
+                            and_(
+                                RosterEntry.employee_id == employee.id,
+                                RosterEntry.roster_date == roster_date,
+                                RosterSubmission.status.in_([
+                                    RosterStatus.SUBMITTED,
+                                    RosterStatus.PROCESSING, 
+                                    RosterStatus.COMPLETED
+                                ])  # Check all active submissions (not drafts, failed, or cancelled)
+                            )
+                        )
+                        .order_by(RosterEntry.created_at.desc())  # Get most recent entries first
+                    )
+                    
+                    existing_entries = existing_entry_result.all()
+                    
+                    for existing_entry, existing_submission, submitted_by_employee_id in existing_entries:
+                        # Report any existing entry as a potential conflict/overwrite
+                        existing_shift_code = existing_entry.shift_code or ""
+                        new_shift_code = str(shift_value).strip()
+                        
+                        # Always report existing entries (both duplicates and conflicts)
+                        
+                        # Create conflict entry
+                        conflict = RosterConflictEntry(
+                            employee_id=employee_id,
+                            employee_name=employee_name,
+                            roster_date=roster_date,
+                            existing_shift_code=existing_shift_code,
+                            new_shift_code=new_shift_code,
+                            existing_submission_id=str(existing_submission.id),
+                            existing_submission_title=existing_submission.title,
+                            existing_submitted_by=submitted_by_employee_id,
+                            existing_submitted_at=existing_submission.submitted_at,
+                        )
+                        
+                        conflicts.append(conflict)
+                        
+                        # Update summary by employee
+                        if employee_id not in conflict_summary["by_employee"]:
+                            conflict_summary["by_employee"][employee_id] = {
+                                "employee_name": employee_name,
+                                "dates": [],
+                                "conflicts": 0
+                            }
+                        
+                        date_str = roster_date.isoformat()
+                        if date_str not in conflict_summary["by_employee"][employee_id]["dates"]:
+                            conflict_summary["by_employee"][employee_id]["dates"].append(date_str)
+                        conflict_summary["by_employee"][employee_id]["conflicts"] += 1
+                        
+                        # Update summary by date
+                        if date_str not in conflict_summary["by_date"]:
+                            conflict_summary["by_date"][date_str] = {
+                                "employees": [],
+                                "conflicts": 0
+                            }
+                        
+                        if employee_id not in conflict_summary["by_date"][date_str]["employees"]:
+                            conflict_summary["by_date"][date_str]["employees"].append(employee_id)
+                        conflict_summary["by_date"][date_str]["conflicts"] += 1
+                        
+                except (ValueError, IndexError):
+                    # Skip invalid day fields or date calculations
+                    continue
+        
+        # Calculate summary statistics
+        has_conflicts = len(conflicts) > 0
+        total_conflicts = len(conflicts)
+        affected_employees = len(conflict_summary["by_employee"])
+        affected_dates = len(conflict_summary["by_date"])
+        
+        # Determine if submission can proceed
+        # For now, conflicts prevent submission, but this could be configurable
+        can_proceed = not has_conflicts
+        
+        # Check for back-to-back night shift violations
+        night_shift_violations = await self._check_night_shift_violations(conflict_request)
+        
+        # Update conflict status if night shift violations found
+        if night_shift_violations:
+            has_conflicts = True
+            conflicts.extend(night_shift_violations)
+            total_conflicts = len(conflicts)
+            can_proceed = False
+        
+        return RosterConflictCheckResponse(
+            has_conflicts=has_conflicts,
+            total_conflicts=total_conflicts,
+            affected_employees=affected_employees,
+            affected_dates=affected_dates,
+            conflicts=conflicts,
+            conflict_summary=conflict_summary,
+            checked_at=datetime.now(timezone.utc),
+            can_proceed=can_proceed,
+        )
+
+    async def _check_night_shift_violations(
+        self, 
+        conflict_request: RosterConflictCheckRequest
+    ) -> list[RosterConflictEntry]:
+        """
+        Check for back-to-back night shift violations (maximum of 5 continuous days).
+        
+        This method validates that no employee is assigned more than 5 consecutive
+        night shifts, as per regulatory and safety requirements.
+        """
+        violations = []
+        
+        # Helper function to calculate roster date from day field
+        def calculate_roster_date(day_field: str, start_date: date) -> date:
+            day_number = int(day_field.split("_")[1])
+            return start_date + timedelta(days=day_number - 1)
+        
+        # Get all night shifts from the database
+        night_shift_result = await self.db.execute(
+            select(Shift).where(
+                and_(
+                    Shift.is_active == True,
+                    or_(
+                        Shift.shift_type == "NIGHT",
+                        Shift.is_overnight == True
+                    )
+                )
+            )
+        )
+        night_shifts = night_shift_result.scalars().all()
+        night_shift_codes = {shift.code for shift in night_shifts}
+        
+        # Group roster data by employee
+        employee_schedules = {}
+        
+        for row_data in conflict_request.roster_data:
+            employee_id = row_data.get("EMP_ID", "").strip()
+            employee_name = row_data.get("NAME", "").strip()
+            
+            if not employee_id:
+                continue
+            
+            if employee_id not in employee_schedules:
+                employee_schedules[employee_id] = {
+                    "name": employee_name,
+                    "shifts": {}
+                }
+            
+            # Extract shift data for each day
+            for field_name, shift_value in row_data.items():
+                if not field_name.startswith("day_") or not shift_value:
+                    continue
+                
+                try:
+                    roster_date = calculate_roster_date(field_name, conflict_request.roster_start_date)
+                    
+                    # Skip dates outside the roster period
+                    if roster_date < conflict_request.roster_start_date or roster_date > conflict_request.roster_end_date:
+                        continue
+                    
+                    shift_code = str(shift_value).strip()
+                    employee_schedules[employee_id]["shifts"][roster_date] = shift_code
+                    
+                except (ValueError, IndexError):
+                    continue
+        
+        # Check each employee for night shift violation
+        for employee_id, schedule_data in employee_schedules.items():
+            employee_name = schedule_data["name"]
+            shifts = schedule_data["shifts"]
+            
+            # Get existing roster entries for this employee to include in analysis
+            employee_result = await self.db.execute(
+                select(Employee).where(Employee.employee_id == employee_id)
+            )
+            employee = employee_result.scalar_one_or_none()
+            
+            if not employee:
+                continue
+            
+            # Get existing roster entries for 14 days before and after the roster period
+            # to check for continuous night shifts across roster boundaries
+            analysis_start = conflict_request.roster_start_date - timedelta(days=14)
+            analysis_end = conflict_request.roster_end_date + timedelta(days=14)
+            
+            existing_entries_result = await self.db.execute(
+                select(RosterEntry)
+                .options(selectinload(RosterEntry.shift))
+                .where(
+                    and_(
+                        RosterEntry.employee_id == employee.id,
+                        RosterEntry.roster_date >= analysis_start,
+                        RosterEntry.roster_date <= analysis_end,
+                        RosterEntry.is_processed == True
+                    )
+                )
+                .order_by(RosterEntry.roster_date)
+            )
+            existing_entries = existing_entries_result.scalars().all()
+            
+            # Build complete schedule combining existing and new data
+            complete_schedule = {}
+            
+            # Add existing entries
+            for entry in existing_entries:
+                if entry.shift and entry.shift.code:
+                    complete_schedule[entry.roster_date] = entry.shift.code
+                elif entry.shift_code:
+                    complete_schedule[entry.roster_date] = entry.shift_code
+            
+            # Override with new roster data
+            complete_schedule.update(shifts)
+            
+            # First pass: Identify all consecutive night shift sequences
+            night_sequences = []
+            consecutive_nights = 0
+            night_shift_start = None
+            current_date = analysis_start
+            
+            while current_date <= analysis_end:
+                shift_code = complete_schedule.get(current_date, "")
+                is_night_shift = shift_code in night_shift_codes
+                
+                if is_night_shift:
+                    if consecutive_nights == 0:
+                        night_shift_start = current_date
+                    consecutive_nights += 1
+                else:
+                    # End of a night shift sequence
+                    if consecutive_nights > 0:
+                        night_sequences.append({
+                            'start_date': night_shift_start,
+                            'end_date': current_date - timedelta(days=1),
+                            'length': consecutive_nights
+                        })
+                    consecutive_nights = 0
+                    night_shift_start = None
+                
+                current_date += timedelta(days=1)
+            
+            # Handle sequence that ends at the last day
+            if consecutive_nights > 0:
+                night_sequences.append({
+                    'start_date': night_shift_start,
+                    'end_date': analysis_end,
+                    'length': consecutive_nights
+                })
+            
+            # Second pass: Create violations for sequences exceeding 5 days
+            for sequence in night_sequences:
+                if sequence['length'] > 5:
+                    violation = RosterConflictEntry(
+                        employee_id=employee_id,
+                        employee_name=employee_name,
+                        roster_date=sequence['start_date'],  # Use start date for reference
+                        existing_shift_code="",
+                        new_shift_code="Night",
+                        existing_submission_id="",
+                        existing_submission_title="Night Shift Violation",
+                        existing_submitted_by="System Validation",
+                        existing_submitted_at=datetime.now(timezone.utc),
+                    )
+                    
+                    # Create detailed violation message
+                    violation_message = (
+                        f"Night shift violation: Employee {employee_name} ({employee_id}) "
+                        f"has {sequence['length']} consecutive night shifts "
+                        f"from {sequence['start_date'].strftime('%Y-%m-%d')} to {sequence['end_date'].strftime('%Y-%m-%d')}. "
+                        f"Maximum allowed is 5 consecutive days."
+                    )
+                    
+                    # Store violation details
+                    violation.existing_submission_title = violation_message
+                    
+                    violations.append(violation)
+        
+        return violations
+
+    # Roster Override Methods
+
+    async def compare_roster_with_existing(
+        self,
+        new_roster_data: list[dict[str, Any]],
+        start_date: date,
+        end_date: date,
+        location_filter: str | None = None,
+    ) -> dict[str, Any]:
+        """
+        Compare new roster data with existing roster entries for the same period.
+        
+        Returns detailed comparison with added, modified, and removed employees.
+        """
+        from src.schemas.roster_schemas import RosterEmployeeDiff
+        
+        # Helper function to calculate roster date from day field
+        def calculate_roster_date(day_field: str, start_date: date) -> date:
+            day_number = int(day_field.split("_")[1])
+            return start_date + timedelta(days=day_number - 1)
+        
+        # Step 1: Parse new roster data into a structured format
+        new_roster_map = {}  # employee_id -> {date -> shift_code}
+        employee_names = {}  # employee_id -> name
+        
+        for row_data in new_roster_data:
+            employee_id = row_data.get("EMP_ID", "").strip()
+            employee_name = row_data.get("NAME", "").strip()
+            location = row_data.get("Location", "").strip()
+            
+            if not employee_id:
+                continue
+            
+            # Apply location filter if specified
+            if location_filter and location != location_filter:
+                continue
+            
+            employee_names[employee_id] = employee_name
+            new_roster_map[employee_id] = {}
+            
+            # Process each day field
+            for field_name, shift_value in row_data.items():
+                if not field_name.startswith("day_") or not shift_value:
+                    continue
+                
+                try:
+                    roster_date = calculate_roster_date(field_name, start_date)
+                    
+                    # Skip dates outside the roster period
+                    if roster_date < start_date or roster_date > end_date:
+                        continue
+                    
+                    shift_code = str(shift_value).strip()
+                    new_roster_map[employee_id][roster_date] = shift_code
+                    
+                except (ValueError, IndexError):
+                    continue
+        
+        # Step 2: Get existing roster entries for the same period
+        existing_entries_result = await self.db.execute(
+            select(RosterEntry, Employee.employee_id)
+            .join(Employee, RosterEntry.employee_id == Employee.id)
+            .where(
+                and_(
+                    RosterEntry.roster_date >= start_date,
+                    RosterEntry.roster_date <= end_date,
+                    RosterSubmission.status.in_([
+                        RosterStatus.SUBMITTED,
+                        RosterStatus.PROCESSING,
+                        RosterStatus.COMPLETED
+                    ])
+                )
+            )
+            .join(RosterSubmission, RosterEntry.roster_submission_id == RosterSubmission.id)
+        )
+        
+        existing_entries = existing_entries_result.all()
+        existing_roster_map = {}  # employee_id -> {date -> shift_code}
+        existing_employee_names = {}
+        
+        for entry, employee_id in existing_entries:
+            if employee_id not in existing_roster_map:
+                existing_roster_map[employee_id] = {}
+            
+            existing_roster_map[employee_id][entry.roster_date] = entry.shift_code or ""
+            
+            # Get employee name
+            if employee_id not in existing_employee_names:
+                employee_result = await self.db.execute(
+                    select(Employee.first_name, Employee.last_name)
+                    .where(Employee.employee_id == employee_id)
+                )
+                emp_data = employee_result.first()
+                if emp_data:
+                    existing_employee_names[employee_id] = f"{emp_data.first_name} {emp_data.last_name}".strip()
+                else:
+                    existing_employee_names[employee_id] = employee_id
+        
+        # Step 3: Compare and categorize differences
+        added_employees = []  # New employees not in existing roster
+        modified_employees = []  # Employees with shift changes
+        removed_employees = []  # Employees removed from roster
+        
+        all_employees = set(new_roster_map.keys()) | set(existing_roster_map.keys())
+        
+        for employee_id in all_employees:
+            employee_name = employee_names.get(employee_id) or existing_employee_names.get(employee_id, employee_id)
+            new_schedule = new_roster_map.get(employee_id, {})
+            existing_schedule = existing_roster_map.get(employee_id, {})
+            
+            if employee_id in new_roster_map and employee_id not in existing_roster_map:
+                # Added employee
+                date_changes = {}
+                for roster_date, shift_code in new_schedule.items():
+                    date_changes[roster_date.isoformat()] = {
+                        "old": "",
+                        "new": shift_code
+                    }
+                
+                if date_changes:
+                    added_employees.append(RosterEmployeeDiff(
+                        employee_id=employee_id,
+                        employee_name=employee_name,
+                        change_type="added",
+                        date_changes=date_changes,
+                        total_changes=len(date_changes)
+                    ))
+            
+            elif employee_id not in new_roster_map and employee_id in existing_roster_map:
+                # Removed employee
+                date_changes = {}
+                for roster_date, shift_code in existing_schedule.items():
+                    date_changes[roster_date.isoformat()] = {
+                        "old": shift_code,
+                        "new": ""
+                    }
+                
+                if date_changes:
+                    removed_employees.append(RosterEmployeeDiff(
+                        employee_id=employee_id,
+                        employee_name=employee_name,
+                        change_type="removed",
+                        date_changes=date_changes,
+                        total_changes=len(date_changes)
+                    ))
+            
+            elif employee_id in new_roster_map and employee_id in existing_roster_map:
+                # Potentially modified employee - check for changes
+                date_changes = {}
+                all_dates = set(new_schedule.keys()) | set(existing_schedule.keys())
+                
+                for roster_date in all_dates:
+                    new_shift = new_schedule.get(roster_date, "")
+                    existing_shift = existing_schedule.get(roster_date, "")
+                    
+                    if new_shift != existing_shift:
+                        date_changes[roster_date.isoformat()] = {
+                            "old": existing_shift,
+                            "new": new_shift
+                        }
+                
+                if date_changes:
+                    modified_employees.append(RosterEmployeeDiff(
+                        employee_id=employee_id,
+                        employee_name=employee_name,
+                        change_type="modified",
+                        date_changes=date_changes,
+                        total_changes=len(date_changes)
+                    ))
+        
+        # Step 4: Get existing submissions for reference
+        existing_submissions_result = await self.db.execute(
+            select(RosterSubmission, Employee.employee_id)
+            .join(Employee, RosterSubmission.submitted_by_id == Employee.id)
+            .where(
+                and_(
+                    or_(
+                        and_(
+                            RosterSubmission.roster_start_date <= end_date,
+                            RosterSubmission.roster_end_date >= start_date
+                        )
+                    ),
+                    RosterSubmission.status.in_([
+                        RosterStatus.SUBMITTED,
+                        RosterStatus.PROCESSING,
+                        RosterStatus.COMPLETED
+                    ])
+                )
+            )
+            .order_by(RosterSubmission.submitted_at.desc())
+        )
+        
+        existing_submissions = []
+        for submission, submitter_id in existing_submissions_result.all():
+            existing_submissions.append({
+                "id": str(submission.id),
+                "title": submission.title,
+                "submitted_by": submitter_id,
+                "submitted_at": submission.submitted_at,
+                "status": submission.status.value,
+                "date_range": f"{submission.roster_start_date} to {submission.roster_end_date}"
+            })
+        
+        # Step 5: Calculate summary statistics
+        total_changes = len(added_employees) + sum(emp.total_changes for emp in modified_employees) + len(removed_employees)
+        employees_affected = len(added_employees) + len(modified_employees) + len(removed_employees)
+        has_changes = total_changes > 0
+        can_override = has_changes  # Allow override if there are changes
+        
+        comparison_details = {
+            "comparison_summary": f"Found {total_changes} changes across {employees_affected} employees",
+            "date_range": f"{start_date} to {end_date}",
+            "location_filter": location_filter,
+            "analysis_completed_at": datetime.now(timezone.utc).isoformat()
+        }
+        
+        return {
+            "has_changes": has_changes,
+            "can_override": can_override,
+            "comparison_details": comparison_details,
+            "added_employees": added_employees,
+            "modified_employees": modified_employees,
+            "removed_employees": removed_employees,
+            "total_employees_new": len(new_roster_map),
+            "total_employees_existing": len(existing_roster_map),
+            "total_changes": total_changes,
+            "employees_affected": employees_affected,
+            "existing_submissions": existing_submissions
+        }
+
+    async def process_roster_override(
+        self,
+        roster_data: list[dict[str, Any]],
+        title: str,
+        description: str | None,
+        start_date: date,
+        end_date: date,
+        week_off_config: list[str],
+        override_reason: str | None,
+        notify_employees: bool,
+        effective_immediately: bool,
+        submitted_by_id: UUID,
+    ) -> dict[str, Any]:
+        """
+        Process roster override by creating new submission and handling existing entries.
+        
+        This method:
+        1. Creates a new roster submission
+        2. Marks conflicting existing entries as replaced
+        3. Creates audit log entries
+        4. Sends employee notifications if requested
+        5. Returns processing results
+        """
+        processing_logs = []
+        processing_logs.append("Started roster override processing")
+        
+        try:
+            # Step 1: Create the new roster submission
+            from src.schemas.roster_schemas import RosterMappingRequestEnhanced
+            
+            enhanced_request = RosterMappingRequestEnhanced(
+                roster_data=roster_data,
+                title=title,
+                description=description or f"Roster Override: {override_reason}" if override_reason else "Roster Override",
+                roster_start_date=start_date,
+                roster_end_date=end_date,
+                week_off_config=week_off_config,
+                effective_from=start_date if effective_immediately else None,
+                notes=f"Override Reason: {override_reason}" if override_reason else None
+            )
+            
+            # Use existing submission processing
+            submission = await self.process_roster_submission(enhanced_request, submitted_by_id)
+            processing_logs.append(f"Created new roster submission: {submission.title}")
+            
+            # Step 2: Mark existing conflicting entries as replaced
+            existing_entries_replaced = await self._mark_existing_entries_as_replaced(
+                start_date, end_date, submission.id, roster_data
+            )
+            processing_logs.append(f"Marked {existing_entries_replaced} existing entries as replaced")
+            
+            # Step 3: Create audit log entry
+            audit_log_id = await self._create_override_audit_log(
+                submission.id, submitted_by_id, override_reason, existing_entries_replaced
+            )
+            processing_logs.append(f"Created audit log entry: {audit_log_id}")
+            
+            # Step 4: Send employee notifications if requested
+            notifications_sent = 0
+            if notify_employees:
+                notifications_sent = await self._send_override_notifications(
+                    submission.id, roster_data, override_reason
+                )
+                processing_logs.append(f"Sent notifications to {notifications_sent} employees")
+            
+            processing_logs.append("Override completed successfully")
+            
+            return {
+                "success": True,
+                "submission_id": str(submission.id),
+                "submission_title": submission.title,
+                "total_entries_processed": submission.total_rows,
+                "successful_entries": submission.successful_entries,
+                "failed_entries": submission.failed_entries,
+                "employees_affected": len(set(row.get("EMP_ID", "") for row in roster_data if row.get("EMP_ID"))),
+                "existing_entries_replaced": existing_entries_replaced,
+                "new_entries_created": submission.successful_entries,
+                "notifications_sent": notifications_sent,
+                "processing_logs": processing_logs,
+                "audit_log_id": audit_log_id
+            }
+            
+        except Exception as e:
+            processing_logs.append(f"Error during override processing: {str(e)}")
+            raise e
+
+    async def _mark_existing_entries_as_replaced(
+        self, 
+        start_date: date, 
+        end_date: date, 
+        new_submission_id: UUID,
+        roster_data: list[dict[str, Any]]
+    ) -> int:
+        """Mark existing roster entries as replaced by the new submission"""
+        
+        # Helper function to calculate roster date from day field
+        def calculate_roster_date(day_field: str, start_date: date) -> date:
+            day_number = int(day_field.split("_")[1])
+            return start_date + timedelta(days=day_number - 1)
+        
+        replaced_count = 0
+        
+        # Process each employee in the new roster data
+        for row_data in roster_data:
+            employee_id = row_data.get("EMP_ID", "").strip()
+            if not employee_id:
+                continue
+            
+            # Get the employee record
+            employee_result = await self.db.execute(
+                select(Employee).where(Employee.employee_id == employee_id)
+            )
+            employee = employee_result.scalar_one_or_none()
+            if not employee:
+                continue
+            
+            # Process each day field
+            for field_name, shift_value in row_data.items():
+                if not field_name.startswith("day_") or not shift_value:
+                    continue
+                
+                try:
+                    roster_date = calculate_roster_date(field_name, start_date)
+                    
+                    # Skip dates outside the roster period
+                    if roster_date < start_date or roster_date > end_date:
+                        continue
+                    
+                    # Find existing entries for this employee and date
+                    existing_entries_result = await self.db.execute(
+                        select(RosterEntry)
+                        .join(RosterSubmission, RosterEntry.roster_submission_id == RosterSubmission.id)
+                        .where(
+                            and_(
+                                RosterEntry.employee_id == employee.id,
+                                RosterEntry.roster_date == roster_date,
+                                RosterSubmission.status.in_([
+                                    RosterStatus.SUBMITTED,
+                                    RosterStatus.PROCESSING,
+                                    RosterStatus.COMPLETED
+                                ])
+                            )
+                        )
+                    )
+                    
+                    existing_entries = existing_entries_result.scalars().all()
+                    
+                    # Mark each existing entry as replaced
+                    for entry in existing_entries:
+                        # Add a note about replacement
+                        if entry.original_data:
+                            entry.original_data["replaced_by_submission"] = str(new_submission_id)
+                            entry.original_data["replaced_at"] = datetime.now(timezone.utc).isoformat()
+                        else:
+                            entry.original_data = {
+                                "replaced_by_submission": str(new_submission_id),
+                                "replaced_at": datetime.now(timezone.utc).isoformat()
+                            }
+                        
+                        # Mark as manual override to distinguish from original entries
+                        entry.is_manual_override = True
+                        entry.processing_error = f"Replaced by roster override: {new_submission_id}"
+                        entry.updated_at = datetime.now(timezone.utc)
+                        
+                        replaced_count += 1
+                        
+                except (ValueError, IndexError):
+                    continue
+        
+        await self.db.commit()
+        return replaced_count
+
+    async def _create_override_audit_log(
+        self,
+        submission_id: UUID,
+        submitted_by_id: UUID,
+        override_reason: str | None,
+        entries_replaced: int
+    ) -> str:
+        """Create audit log entry for roster override"""
+        
+        # For now, create a processing log entry
+        # In a full implementation, this would create entries in a dedicated audit table
+        await self._log_processing_step(
+            submission_id,
+            "roster_override",
+            f"Roster override completed. Reason: {override_reason or 'Not specified'}. "
+            f"Replaced {entries_replaced} existing entries.",
+            "INFO",
+            {
+                "override_reason": override_reason,
+                "entries_replaced": entries_replaced,
+                "submitted_by": str(submitted_by_id),
+                "override_timestamp": datetime.now(timezone.utc).isoformat()
+            }
+        )
+        
+        # Return a mock audit log ID
+        return f"audit_{submission_id}_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}"
+
+    async def _send_override_notifications(
+        self,
+        submission_id: UUID,
+        roster_data: list[dict[str, Any]],
+        override_reason: str | None
+    ) -> int:
+        """Send notifications to employees affected by roster override"""
+        
+        try:
+            from src.services.roster_notification_service import RosterNotificationService
+            
+            # Get submission details
+            submission = await self.get_roster_submission(submission_id)
+            if not submission:
+                return 0
+                
+            # Get submitter name
+            submitter_result = await self.db.execute(
+                select(Employee.first_name, Employee.last_name).where(Employee.id == submission.submitted_by_id)
+            )
+            submitter = submitter_result.first()
+            submitter_name = f"{submitter.first_name} {submitter.last_name}".strip() if submitter else "HR Team"
+            
+            # Get affected employee changes for detailed notifications
+            affected_employee_changes = []
+            
+            # Group roster data by employee to get their changes
+            employee_changes = {}
+            for row_data in roster_data:
+                employee_id = row_data.get("EMP_ID", "").strip()
+                if not employee_id:
+                    continue
+                    
+                if employee_id not in employee_changes:
+                    employee_changes[employee_id] = []
+                    
+                # Process each day column to find changes
+                current_date = submission.roster_start_date
+                for day_key, shift_code in row_data.items():
+                    if day_key.startswith("day_") and shift_code:
+                        # Get employee UUID
+                        emp_result = await self.db.execute(
+                            select(Employee).where(Employee.employee_id == employee_id)
+                        )
+                        employee = emp_result.scalar_one_or_none()
+                        
+                        if employee:
+                            employee_changes[employee_id].append({
+                                "employee_id": str(employee.id),
+                                "employee_name": f"{employee.first_name} {employee.last_name}".strip(),
+                                "roster_date": current_date.strftime("%Y-%m-%d"),
+                                "new_shift_code": shift_code,
+                                "old_shift_code": "Existing",  # We could query this if needed
+                            })
+                    
+                    # Move to next date
+                    if day_key.startswith("day_"):
+                        day_number = int(day_key.split("_")[1])
+                        current_date = submission.roster_start_date + timedelta(days=day_number - 1)
+            
+            # Flatten employee changes for notification service
+            for emp_id, changes in employee_changes.items():
+                affected_employee_changes.extend(changes)
+            
+            # Send notifications using roster notification service
+            notification_service = RosterNotificationService(self.db)
+            notification_ids = await notification_service.send_roster_override_notifications(
+                submission=submission,
+                submitted_by_name=submitter_name,
+                override_reason=override_reason or "Roster override",
+                affected_employee_changes=affected_employee_changes
+            )
+            
+            return len(notification_ids)
+            
+        except Exception as e:
+            print(f"Failed to send override notifications: {str(e)}")
+            return 0

@@ -1,0 +1,1359 @@
+"""Punch in/out endpoints with geo-tagging and geo-fencing"""
+
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status, Query
+from slowapi import Limiter
+from slowapi.util import get_remote_address
+from sqlalchemy import and_, desc, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.api.v1.dependencies.auth import get_current_user
+from src.db.database import get_async_session, get_async_read_session
+from src.models.employee import Employee
+from src.models.leave import Holiday, LeaveApplication, LeaveStatus, LeaveType
+from src.models.location import Location
+from src.models.punch import PunchRecord
+from src.models.roster import RosterEntry
+from src.models.shift import EmployeeShiftMapping, Shift
+from src.schemas.punch_schemas import (
+    AttendanceHistoryQuery,
+    AttendanceHistoryResponse,
+    AttendanceRecordResponse,
+    PunchInRequest,
+    PunchOutRequest,
+    PunchRecordResponse,
+    PunchStatusResponse,
+    PunchValidationResponse,
+    ShiftInfoResponse,
+)
+from src.services.shift_validation_service import ShiftValidationService, ShiftValidationResult
+from src.services.shift_date_service import ShiftDateService
+from src.core.config import get_settings
+from src.core.timezone_service import TimezoneService
+from src.services.audit_service import AuditService
+from src.core.enums import AuditActionEnum, ModuleEnum
+from src.utils.response_handler import handle_db_transaction, APIResponse, handle_service_errors
+from src.utils.validators import CommonValidators as validate
+
+router = APIRouter(prefix="/punch", tags=["Punch Management"])
+
+# Rate limiter for punch operations
+limiter = Limiter(key_func=get_remote_address)
+
+
+async def build_shift_info(
+    employee_id: UUID, target_date: date, session: AsyncSession
+) -> ShiftInfoResponse | None:
+    """Build comprehensive shift information from roster and shift data"""
+
+    try:
+        # First, get roster entry for the specific date
+        roster_result = await session.execute(
+            select(RosterEntry, Shift, Location)
+            .join(Shift, RosterEntry.shift_id == Shift.id, isouter=True)
+            .join(Location, RosterEntry.location_id == Location.id, isouter=True)
+            .where(
+                and_(
+                    RosterEntry.employee_id == employee_id,
+                    RosterEntry.roster_date == target_date,
+                    RosterEntry.is_processed,
+                )
+            )
+            .order_by(desc(RosterEntry.created_at))
+        )
+
+        roster_data = roster_result.first()
+    except Exception as e:
+        print(f"Error fetching roster data: {e}")
+        return None
+
+    if roster_data:
+        # Use roster data first (most specific)
+        roster_entry, shift, location = roster_data
+
+        # If we have a shift, use it fully
+        if shift:
+            return ShiftInfoResponse(
+                shift_id=shift.id,
+                shift_name=shift.name,
+                shift_code=roster_entry.shift_code or shift.code,
+                start_time=shift.start_time.strftime("%H:%M"),
+                end_time=shift.end_time.strftime("%H:%M") if shift.end_time else None,
+                duration_hours=shift.duration_hours,
+                total_work_hours=shift.total_work_hours,
+                is_overnight=shift.is_overnight,
+                shift_type=shift.shift_type,
+                color_code=shift.color_code,
+                assigned_from_roster=True,
+                roster_date=roster_entry.roster_date,
+                is_week_off=roster_entry.is_week_off,
+                roster_location=location.name if location else None,
+            )
+
+        # If we only have roster entry with shift_code but no linked shift
+        elif roster_entry.shift_code:
+            # Create basic shift info from shift_code
+            shift_name = f"{roster_entry.shift_code} Shift"
+            default_times = {
+                "Morning": ("09:00", "17:00"),
+                "Afternoon": ("13:00", "21:00"),
+                "Evening": ("17:00", "01:00"),
+                "Night": ("21:00", "05:00"),
+                "General": ("09:00", "17:00"),
+            }
+
+            start_time, end_time = default_times.get(
+                roster_entry.shift_code, ("09:00", "17:00")
+            )
+
+            return ShiftInfoResponse(
+                shift_id=None,
+                shift_name=shift_name,
+                shift_code=roster_entry.shift_code,
+                start_time=start_time,
+                end_time=end_time,
+                duration_hours=8.0,  # Default 8 hours
+                total_work_hours=8.0,
+                is_overnight=roster_entry.shift_code in ["Night", "Evening"],
+                shift_type="REGULAR",
+                color_code="#3498db",  # Default blue
+                assigned_from_roster=True,
+                roster_date=roster_entry.roster_date,
+                is_week_off=roster_entry.is_week_off,
+                roster_location=location.name if location else None,
+            )
+
+    # No roster data = No schedule assigned
+    return None
+
+
+async def get_employee_work_location(
+    employee_id: UUID, session: AsyncSession
+) -> Location | None:
+    """Get employee's work location for geo-fencing"""
+
+    query = (
+        select(Location)
+        .join(Employee, Employee.base_location_id == Location.id)
+        .where(Employee.id == employee_id)
+    )
+
+    result = await session.execute(query)
+    return result.scalar_one_or_none()
+
+
+async def is_week_off_or_holiday(
+    employee_id: UUID, target_date: date, session: AsyncSession
+) -> tuple[bool, str | None]:
+    """Check if a date is a week off or holiday for the employee"""
+
+    # Check if it's marked as week off in roster
+    roster_query = select(RosterEntry).where(
+        and_(
+            RosterEntry.employee_id == employee_id,
+            RosterEntry.roster_date == target_date,
+            RosterEntry.is_processed == True,
+            RosterEntry.is_week_off == True,
+        )
+    )
+
+    roster_result = await session.execute(roster_query)
+    week_off_entry = roster_result.first()
+
+    if week_off_entry:
+        return True, "Week Off"
+
+    # Check if it's a holiday
+    employee_result = await session.execute(
+        select(Employee).where(Employee.id == employee_id)
+    )
+    employee = employee_result.scalar_one_or_none()
+
+    if employee:
+        # Check for company-wide holidays or location-specific holidays
+        holiday_query = select(Holiday).where(
+            and_(
+                Holiday.holiday_date == target_date,
+                Holiday.is_active == True,
+                or_(
+                    Holiday.location_id.is_(None),  # Company-wide holiday
+                    Holiday.location_id
+                    == employee.base_location_id,  # Location-specific
+                ),
+            )
+        )
+
+        holiday_result = await session.execute(holiday_query)
+        holiday = holiday_result.first()
+
+        if holiday:
+            return True, f"Holiday: {holiday[0].name}" if holiday else "Holiday"
+
+    return False, None
+
+
+async def calculate_comp_off_credits(work_hours: float) -> float:
+    """Calculate comp off credits based on work duration"""
+    if work_hours >= 8.0:
+        return 1.0
+    elif work_hours >= 4.0:
+        return 0.5
+    else:
+        return 0.0
+
+
+async def create_comp_off_leave(
+    employee_id: UUID,
+    credits: float,
+    punch_date: date,
+    reason: str,
+    session: AsyncSession,
+) -> LeaveApplication:
+    """Create a comp off leave application with the earned credits"""
+
+    # Create a comp off leave application
+    comp_off_leave = LeaveApplication(
+        employee_id=employee_id,
+        leave_type=LeaveType.COMP_OFF,
+        start_date=punch_date,  # Using punch date as reference
+        end_date=punch_date,
+        days_requested=credits,
+        reason=f"Comp off earned for working on {reason} - {punch_date}",
+        status=LeaveStatus.APPROVED,  # Auto-approve comp off credits
+        applied_on=datetime.now(timezone.utc),
+        created_by_id=employee_id,
+    )
+
+    session.add(comp_off_leave)
+    return comp_off_leave
+
+
+async def get_punch_record_for_shift_date(
+    employee_id: UUID, shift_date: date, session: AsyncSession
+) -> PunchRecord | None:
+    """Get punch record for the employee's shift date (handles rollover logic)"""
+
+    query = (
+        select(PunchRecord)
+        .where(
+            and_(
+                PunchRecord.employee_id == employee_id, 
+                PunchRecord.date == shift_date
+            )
+        )
+        .order_by(desc(PunchRecord.created_at))
+    )
+
+    result = await session.execute(query)
+    return result.scalar_one_or_none()
+
+async def get_today_punch_record(
+    employee_id: UUID, target_date: date, session: AsyncSession
+) -> PunchRecord | None:
+    """
+    DEPRECATED: Use get_punch_record_for_shift_date instead.
+    This function is kept for backward compatibility but may return incorrect results for night shifts.
+    """
+    return await get_punch_record_for_shift_date(employee_id, target_date, session)
+
+
+def validate_punch_location(
+    punch_lat: float,
+    punch_long: float,
+    office_lat: float,
+    office_long: float,
+    allowed_radius: float = 100.0,
+) -> tuple[bool, float]:
+    """Validate punch location against office location using Haversine formula"""
+
+    import math
+
+    # Convert to radians
+    lat1, lon1, lat2, lon2 = map(
+        math.radians, [punch_lat, punch_long, office_lat, office_long]
+    )
+
+    # Haversine formula
+    dlat = lat2 - lat1
+    dlon = lon2 - lon1
+    a = (
+        math.sin(dlat / 2) ** 2
+        + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    )
+    c = 2 * math.asin(math.sqrt(a))
+    distance = 6371000 * c  # Earth radius in meters
+
+    is_valid = distance <= allowed_radius
+    return is_valid, distance
+
+
+async def create_punch_record_response(
+    punch_record: PunchRecord, session: AsyncSession, warning_message: str | None = None
+) -> PunchRecordResponse:
+    """Create PunchRecordResponse with enhanced shift information"""
+
+    # Get shift information
+    shift_info = await build_shift_info(
+        punch_record.employee_id, punch_record.date, session
+    )
+
+    # Create response using the model data
+    response_dict = {
+        "punch_id": punch_record.punch_id,
+        "employee_id": punch_record.employee_id,
+        "date": punch_record.date,
+        "punch_in": punch_record.punch_in,
+        "punch_out": punch_record.punch_out,
+        "total_hours": punch_record.total_hours,
+        "lat": punch_record.lat,
+        "long": punch_record.long,
+        "expected_lat": punch_record.expected_lat,
+        "expected_long": punch_record.expected_long,
+        "location_validation_status": punch_record.location_validation_status,
+        "distance_from_office": punch_record.distance_from_office,
+        "geo_fence_radius": punch_record.geo_fence_radius,
+        "regular_hours": punch_record.regular_hours,
+        "overtime_hours": punch_record.overtime_hours,
+        "break_time_taken": punch_record.break_time_taken,
+        "punch_status": punch_record.punch_status,
+        "is_late": punch_record.is_late,
+        "is_early_out": punch_record.is_early_out,
+        "is_holiday": punch_record.is_holiday,
+        "is_weekend": punch_record.is_weekend,
+        "device_type": punch_record.device_type,
+        "remote_ip": str(punch_record.remote_ip) if punch_record.remote_ip else None,
+        "warning_message": warning_message,
+        "shift_info": shift_info,
+        "created_at": punch_record.created_at,
+        "updated_at": punch_record.updated_at,
+    }
+
+    return PunchRecordResponse(**response_dict)
+
+
+@router.get("/status", response_model=PunchStatusResponse)
+async def get_punch_status(
+    request: Request,
+    current_user: Employee = Depends(get_current_user),
+    session: AsyncSession = Depends(get_async_read_session),  # Use read replica for status check
+):
+    """Get current punch status for the authenticated employee with shift-aware date"""
+
+    current_time = datetime.now(timezone.utc)
+    
+    # Get shift-aware date for current time
+    shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
+        current_user.id, current_time, session
+    )
+    
+    print(f"🐛 STATUS DEBUG - Employee: {current_user.employee_id}")
+    print(f"🐛 Current time: {current_time}")
+    print(f"🐛 Calculated shift date: {shift_date}")
+
+    # Get punch record for calculated shift date (with error handling)
+    punch_record = None
+    try:
+        punch_record = await get_punch_record_for_shift_date(current_user.id, shift_date, session)
+    except Exception as e:
+        # Punch records table may not exist yet
+        print(f"Warning: Could not fetch punch record: {e}")
+
+    # Create a fresh session for shift and location data to avoid transaction issues
+    from src.db.database import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as fresh_session:
+        # Get comprehensive shift information from roster/mapping using shift date
+        try:
+            shift_info = await build_shift_info(current_user.id, shift_date, fresh_session)
+        except Exception as e:
+            print(f"Warning: Could not fetch shift info: {e}")
+            shift_info = None
+
+        # Get work location (with error handling)
+        work_location = None
+        try:
+            work_location = await get_employee_work_location(
+                current_user.id, fresh_session
+            )
+        except Exception as e:
+            print(f"Warning: Could not fetch work location: {e}")
+
+    # Calculate today's total hours
+    today_total_hours = None
+    if punch_record and punch_record.total_hours:
+        today_total_hours = punch_record.total_hours
+
+    # Create enhanced punch record response if exists
+    current_punch_record = None
+    if punch_record:
+        try:
+            current_punch_record = await create_punch_record_response(
+                punch_record, session
+            )
+        except Exception as e:
+            print(f"Warning: Could not create punch record response: {e}")
+
+    # Prepare response
+    response = PunchStatusResponse(
+        is_punched_in=punch_record is not None
+        and punch_record.punch_in is not None
+        and punch_record.punch_out is None,
+        current_punch_record=current_punch_record,
+        today_total_hours=today_total_hours,
+        shift_info=shift_info,
+        # Legacy fields for backward compatibility
+        shift_start_time=shift_info.start_time if shift_info else None,
+        shift_end_time=shift_info.end_time if shift_info else None,
+        expected_location=(
+            {
+                "lat": float(work_location.latitude),
+                "long": float(work_location.longitude),
+            }
+            if work_location and work_location.latitude and work_location.longitude
+            else None
+        ),
+        geo_fence_radius=100.0,  # Default radius, can be made configurable
+    )
+
+    return response
+
+
+@router.post("/validate-location", response_model=PunchValidationResponse)
+async def validate_punch_location_endpoint(
+    request: Request,
+    punch_request: PunchInRequest,
+    current_user: Employee = Depends(get_current_user),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Validate punch location before actual punch"""
+
+    # Get work location
+    work_location = await get_employee_work_location(current_user.id, session)
+
+    if not work_location or not work_location.latitude or not work_location.longitude:
+        return PunchValidationResponse(
+            is_valid=False,
+            validation_message="Work location not configured",
+            distance_from_office=None,
+            allowed_radius=100.0,
+            shift_timing_valid=False,
+            shift_message="Cannot validate without work location",
+        )
+
+    # Validate location
+    is_location_valid, distance = validate_punch_location(
+        punch_request.location.lat,
+        punch_request.location.long,
+        float(work_location.latitude),
+        float(work_location.longitude),
+        100.0,  # Default radius
+    )
+
+    # Get shift information for timing validation using enhanced validation service
+    current_punch_time = datetime.now(timezone.utc)
+    settings = get_settings()
+    
+    # Get shift-aware date and shift information
+    shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
+        current_user.id, current_punch_time, session
+    )
+
+    shift_timing_valid = True
+    shift_message = "Within shift timing"
+    
+    if shift:
+        # Use the new validation service for punch in validation
+        validation_result, message, allowed_start, allowed_end = ShiftValidationService.validate_punch_in(
+            shift, current_punch_time, shift_date
+        )
+        
+        # Handle validation based on enforcement mode
+        if settings.enforce_shift_timing:
+            # Strict mode - mark as invalid if outside timing
+            if validation_result in [ShiftValidationResult.TOO_EARLY, ShiftValidationResult.TOO_LATE]:
+                shift_timing_valid = False
+                shift_message = message
+            else:
+                shift_timing_valid = True
+                shift_message = message
+        else:
+            # Lenient mode - always valid but show warnings
+            if validation_result in [ShiftValidationResult.TOO_EARLY, ShiftValidationResult.TOO_LATE]:
+                shift_timing_valid = True  # Allow but with warning
+                shift_message = f"⚠️ TIMING WARNING: {message}. Punch allowed for new system setup."
+            elif validation_result == ShiftValidationResult.GENERAL_SHIFT_ALLOWED:
+                shift_timing_valid = True
+                shift_message = "General shift - punching allowed at any time"
+            elif validation_result == ShiftValidationResult.NON_WORKING_DAY_ALLOWED:
+                shift_timing_valid = True
+                shift_message = f"Non-working day - {message}"
+            else:
+                shift_timing_valid = True
+                shift_message = message
+
+    return PunchValidationResponse(
+        is_valid=is_location_valid and shift_timing_valid,
+        validation_message=(
+            "Valid punch location and timing"
+            if is_location_valid and shift_timing_valid
+            else "Invalid punch"
+        ),
+        distance_from_office=distance,
+        allowed_radius=100.0,
+        shift_timing_valid=shift_timing_valid,
+        shift_message=shift_message,
+    )
+
+
+@router.post("/in", response_model=PunchRecordResponse)
+@limiter.limit("10 per minute")  # Allow multiple punch attempts for troubleshooting
+async def punch_in(
+    request: Request,
+    punch_request: PunchInRequest,
+    current_user: Employee = Depends(get_current_user),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Punch in with geo-location validation and shift-aware date calculation"""
+    
+    # Add validation
+    if punch_request.location:
+        validate.validate_required_field(punch_request.location.lat, "Latitude")
+        validate.validate_required_field(punch_request.location.long, "Longitude")
+
+    # Use client-provided time if available, otherwise use server time
+    punch_time = punch_request.punch_time if punch_request.punch_time else datetime.now(timezone.utc)
+    # Ensure punch_time is timezone-aware
+    if punch_time.tzinfo is None:
+        punch_time = punch_time.replace(tzinfo=timezone.utc)
+
+    # Get shift-aware date and shift information
+    shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
+        current_user.id, punch_time, session
+    )
+    
+    # Debug information for troubleshooting
+    debug_info = ShiftDateService.explain_shift_date_calculation(punch_time, shift)
+    print(f"🐛 PUNCH IN DEBUG - Employee: {current_user.employee_id}")
+    print(f"🐛 Punch time: {punch_time}")
+    print(f"🐛 Calculated shift date: {shift_date}")
+    print(f"🐛 Shift info: {shift.name if shift else 'No shift'}")
+    print(f"🐛 Debug: {debug_info}")
+
+    # Check if already punched in for this shift date
+    existing_punch = await get_punch_record_for_shift_date(current_user.id, shift_date, session)
+    if existing_punch:
+        if existing_punch.punch_in and not existing_punch.punch_out:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Already punched in for shift date {shift_date}. Please punch out first.",
+            )
+        elif existing_punch.punch_in and existing_punch.punch_out:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"You have already completed your punch in/out for shift date {shift_date}. Only one punch cycle allowed per shift.",
+            )
+
+    # Get work location for geo-validation
+    work_location = await get_employee_work_location(current_user.id, session)
+
+    # Validate shift timing using enhanced validation service
+    location_warning = None
+    settings = get_settings()
+    
+    if shift:
+        # Use the new validation service with shift-aware date
+        validation_result, message, allowed_start, allowed_end = ShiftValidationService.validate_punch_in(
+            shift, punch_time, shift_date
+        )
+        
+        # Handle validation results based on enforcement flag
+        if settings.enforce_shift_timing:
+            # Strict enforcement - block invalid punches
+            if validation_result == ShiftValidationResult.TOO_EARLY:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=message
+                )
+            elif validation_result == ShiftValidationResult.TOO_LATE:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=message
+                )
+        else:
+            # Lenient mode - allow with warnings
+            if validation_result == ShiftValidationResult.TOO_EARLY:
+                location_warning = f"⚠️ TIMING WARNING: {message}. Punch allowed for new system setup."
+                print(f"⚠️ PUNCH TIMING WARNING - {message}")
+            elif validation_result == ShiftValidationResult.TOO_LATE:
+                location_warning = f"⚠️ TIMING WARNING: {message}. Punch allowed for new system setup."
+                print(f"⚠️ PUNCH TIMING WARNING - {message}")
+        
+        if validation_result == ShiftValidationResult.NON_WORKING_DAY_ALLOWED:
+            # Add warning for non-working day punch
+            additional_warning = f"Non-working day punch: {message}"
+            location_warning = f"{location_warning}. {additional_warning}" if location_warning else additional_warning
+
+    # Get client IP
+    client_ip = request.client.host if request.client else None
+
+    # Create new punch record with correct shift date
+    punch_record = PunchRecord(
+        employee_id=current_user.id,
+        date=shift_date,  # Use shift-aware date instead of today
+        punch_in=punch_time,
+        lat=Decimal(str(punch_request.location.lat)),
+        long=Decimal(str(punch_request.location.long)),
+        device_type=punch_request.device.device_type,
+        device_info=punch_request.device.device_info,
+        remote_ip=client_ip,
+        created_by_id=current_user.id,
+    )
+
+    # Set shift mapping ID (fix for null shift_mapping_id issue)
+    if shift_mapping_id:
+        punch_record.shift_mapping_id = shift_mapping_id
+        print(f"🐛 Set shift_mapping_id: {shift_mapping_id}")
+    else:
+        print(f"🐛 No shift mapping ID found - shift from roster or no shift")
+
+    # Set expected location and validate
+    if work_location and work_location.latitude and work_location.longitude:
+        punch_record.expected_lat = work_location.latitude
+        punch_record.expected_long = work_location.longitude
+        punch_record.work_location_id = work_location.id
+
+        # Validate geo-location
+        punch_record.validate_geo_location(100.0)  # 100m radius
+
+        # Check if location validation failed and create warning
+        if punch_record.location_validation_status == "INVALID":
+            location_warning = f"Location validation failed: {punch_record.validation_notes}. Punch allowed with warning."
+
+    else:
+        punch_record.location_validation_status = "NO_LOCATION"
+        punch_record.validation_notes = (
+            "Work location not configured - punch allowed with warning"
+        )
+        location_warning = "Work location not configured. Please contact HR to set up your work location."
+
+    # Add audit log entry with location warning if applicable
+    audit_details = {
+        "location": {
+            "lat": float(punch_request.location.lat),
+            "long": float(punch_request.location.long),
+        },
+        "device": punch_request.device.dict(),
+        "notes": punch_request.notes,
+        "validation_status": punch_record.location_validation_status,
+        "distance_from_office": (
+            float(punch_record.distance_from_office)
+            if punch_record.distance_from_office
+            else None
+        ),
+        "punch_time_source": "CLIENT" if punch_request.punch_time else "SERVER",
+        "client_provided_time": (
+            punch_request.punch_time.isoformat() if punch_request.punch_time else None
+        ),
+        "shift_date_calculation": debug_info,
+        "shift_date": shift_date.isoformat(),
+        "calculated_shift_name": shift.name if shift else None,
+    }
+
+    if location_warning:
+        audit_details["location_warning"] = location_warning
+        audit_details["warning_type"] = "LOCATION_VALIDATION_FAILED"
+
+    punch_record.update_audit_log("PUNCH_IN", audit_details, current_user.id)
+
+    # Save to database
+    session.add(punch_record)
+    await session.commit()
+
+    # Audit punch in operation
+    await AuditService.log_data_access(
+        db=session,
+        employee_id=str(current_user.id),
+        action=AuditActionEnum.CREATE,
+        resource_type="punch_record",
+        resource_id=str(punch_record.punch_id),
+        module=ModuleEnum.ATTENDANCE,
+        request=request,
+        details={
+            "action": "punch_in",
+            "shift_date": str(shift_date),
+            "punch_time": punch_time.isoformat(),
+            "location_status": punch_record.location_validation_status,
+            "shift_name": shift.name if shift else "No shift assigned"
+        }
+    )
+
+    # Query the record back to ensure it's properly attached to session using correct shift date
+    saved_punch = await get_punch_record_for_shift_date(current_user.id, shift_date, session)
+    if not saved_punch:
+        raise HTTPException(status_code=500, detail="Failed to save punch record")
+
+    # Commit the transaction
+    await session.commit()
+    
+    print(f"✅ PUNCH IN SUCCESS - Saved with shift date: {shift_date}")
+    return await create_punch_record_response(saved_punch, session, location_warning)
+
+
+@router.post("/out", response_model=PunchRecordResponse)
+@limiter.limit("10 per minute")  # Allow multiple punch attempts for troubleshooting
+async def punch_out(
+    request: Request,
+    punch_request: PunchOutRequest,
+    current_user: Employee = Depends(get_current_user),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Punch out with work hours calculation and shift-aware date handling"""
+    
+    # Add validation
+    if punch_request.location:
+        validate.validate_required_field(punch_request.location.lat, "Latitude")
+        validate.validate_required_field(punch_request.location.long, "Longitude")
+
+    # Use client-provided time if available, otherwise use server time
+    punch_time = punch_request.punch_time if punch_request.punch_time else datetime.now(timezone.utc)
+    # Ensure punch_time is timezone-aware
+    if punch_time.tzinfo is None:
+        punch_time = punch_time.replace(tzinfo=timezone.utc)
+    
+    # TIMEZONE FIX: Validate punch_time against punch_in to prevent negative duration
+    # This is a temporary fix for client timezone issues
+
+    # Get shift-aware date and shift information
+    shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
+        current_user.id, punch_time, session
+    )
+    
+    # Debug information for troubleshooting
+    debug_info = ShiftDateService.explain_shift_date_calculation(punch_time, shift)
+    print(f"🐛 PUNCH OUT DEBUG - Employee: {current_user.employee_id}")
+    print(f"🐛 Punch time: {punch_time}")
+    print(f"🐛 Calculated shift date: {shift_date}")
+    print(f"🐛 Debug: {debug_info}")
+
+    # Get punch record for the calculated shift date
+    punch_record = await get_punch_record_for_shift_date(current_user.id, shift_date, session)
+
+    if not punch_record or not punch_record.punch_in:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"No punch in record found for shift date {shift_date}. Please punch in first.",
+        )
+
+    # TIMEZONE FIX: Detect and correct negative duration issues
+    if punch_record.punch_in and punch_time <= punch_record.punch_in:
+        print(f"🚨 TIMEZONE_FIX: Detected potential timezone issue!")
+        print(f"   punch_in: {punch_record.punch_in}")
+        print(f"   punch_out (original): {punch_time}")
+        
+        # If punch_out is earlier than punch_in, assume client sent local time instead of UTC
+        # Get employee timezone and correct the conversion
+        from src.core.timezone_service import TimezoneService
+        employee_timezone = await TimezoneService.get_employee_timezone(current_user.id, session)
+        
+        if employee_timezone and employee_timezone != "UTC":
+            import pytz
+            try:
+                # Assume punch_time was sent as local time, convert to UTC
+                local_tz = pytz.timezone(employee_timezone)
+                if punch_time.tzinfo is None:
+                    # Treat as naive local time
+                    local_time = local_tz.localize(punch_time.replace(tzinfo=None))
+                else:
+                    # Treat as incorrectly labeled UTC time that's actually local time
+                    local_time = local_tz.localize(punch_time.replace(tzinfo=None))
+                
+                corrected_punch_time = local_time.astimezone(timezone.utc)
+                
+                print(f"   punch_out (corrected): {corrected_punch_time}")
+                print(f"   Employee timezone: {employee_timezone}")
+                
+                # Only use corrected time if it makes sense (after punch_in)
+                if corrected_punch_time > punch_record.punch_in:
+                    punch_time = corrected_punch_time
+                    print(f"   ✅ Using corrected punch_out time")
+                else:
+                    print(f"   ⚠️ Corrected time still invalid, using server time")
+                    punch_time = datetime.now(timezone.utc)
+                    
+            except Exception as e:
+                print(f"   ❌ Timezone correction failed: {e}")
+                print(f"   ⚠️ Using server time as fallback")
+                punch_time = datetime.now(timezone.utc)
+
+    if punch_record.punch_out:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Already punched out for today.",
+        )
+
+    # Validate shift timing for punch out using enhanced validation service
+    settings = get_settings()
+    
+    if shift:
+        # Use the new validation service with shift-aware date
+        validation_result, message, allowed_start, allowed_end = ShiftValidationService.validate_punch_out(
+            shift, punch_time, shift_date, punch_record.punch_in
+        )
+        
+        # Handle validation results based on enforcement flag
+        if settings.enforce_shift_timing:
+            # Strict enforcement for punch out (but more lenient than punch in)
+            if validation_result == ShiftValidationResult.TOO_EARLY:
+                # Even in strict mode, allow early punch out with warning
+                punch_record.validation_notes = f"Early punch out warning: {message}"
+                print(f"⚠️ EARLY PUNCH OUT WARNING - {message}")
+            elif validation_result == ShiftValidationResult.TOO_LATE:
+                # For very late punch out, could block in strict mode, but allow with warning for now
+                punch_record.validation_notes = f"Late punch out warning: {message}"
+                print(f"⚠️ LATE PUNCH OUT WARNING - {message}")
+        else:
+            # Lenient mode - allow with warnings for punch out
+            if validation_result == ShiftValidationResult.TOO_EARLY:
+                punch_record.validation_notes = f"⚠️ TIMING WARNING: Early punch out - {message}. Allowed for new system setup."
+                print(f"⚠️ PUNCH OUT TIMING WARNING - Early: {message}")
+            elif validation_result == ShiftValidationResult.TOO_LATE:
+                punch_record.validation_notes = f"⚠️ TIMING WARNING: Late punch out - {message}. Allowed for new system setup."
+                print(f"⚠️ PUNCH OUT TIMING WARNING - Late: {message}")
+
+    # Update punch out details
+    punch_record.punch_out = punch_time
+    punch_record.break_time_taken = (
+        Decimal(str(punch_request.break_time_taken)) if punch_request.break_time_taken else None
+    )
+
+    # Update location if provided
+    location_warning = None
+    if punch_request.location:
+        punch_record.lat = Decimal(str(punch_request.location.lat))
+        punch_record.long = Decimal(str(punch_request.location.long))
+
+        # Re-validate location for punch out
+        if punch_record.expected_lat and punch_record.expected_long:
+            punch_record.validate_geo_location(100.0)
+
+            # Check if location validation failed and create warning
+            if punch_record.location_validation_status == "INVALID":
+                location_warning = f"Location validation failed for punch out: {punch_record.validation_notes}. Punch allowed with warning."
+        else:
+            location_warning = "Work location not configured for punch out validation."
+
+    # Calculate total hours
+    punch_record.calculate_total_hours()
+
+    # Use shift for overtime calculation
+    if shift:
+        shift_hours = shift.total_work_hours
+
+        if punch_record.total_hours and punch_record.total_hours > shift_hours:
+            punch_record.overtime_hours = punch_record.total_hours - Decimal(
+                str(shift_hours)
+            )
+            punch_record.regular_hours = Decimal(str(shift_hours))
+        else:
+            punch_record.regular_hours = punch_record.total_hours
+            punch_record.overtime_hours = Decimal("0.00")
+
+    # Check for comp off eligibility if work was done on week off, holiday, or WO shift (use shift date)
+    print(f"🚫 COMP_OFF_DEBUG: Starting comp-off eligibility check...")
+    print(f"🚫 COMP_OFF_DEBUG: Total hours worked: {punch_record.total_hours}")
+    print(f"🚫 COMP_OFF_DEBUG: Minimum required: 4.0 hours")
+    print(f"🚫 COMP_OFF_DEBUG: Meets hour requirement: {punch_record.total_hours and punch_record.total_hours >= Decimal('4.0')}")
+    
+    if punch_record.total_hours and punch_record.total_hours >= Decimal("4.0"):
+        print(f"🚫 COMP_OFF_DEBUG: ✅ Hour requirement met, checking work type...")
+        try:
+            # Create comp off approval request using the new approval-based system
+            from src.services.compoff_service import auto_generate_compoff_credit_request, get_work_type
+            
+            # Check if this qualifies for comp-off (ONLY WO shifts from roster)
+            is_wo_shift = False
+            
+            print(f"🚫 COMP_OFF_DEBUG: Checking roster entry for WO shift...")
+            roster_result = await session.execute(
+                select(RosterEntry)
+                .where(
+                    and_(
+                        RosterEntry.employee_id == current_user.id,
+                        RosterEntry.roster_date == shift_date
+                    )
+                )
+                .order_by(desc(RosterEntry.created_at))
+                .limit(1)
+            )
+            roster_entry = roster_result.scalar_one_or_none()
+            
+            if roster_entry:
+                # Only check for WO shift code in roster
+                is_wo_shift = roster_entry.shift_code == 'WO'
+                print(f"🚫 COMP_OFF_DEBUG: Roster found - shift_code: '{roster_entry.shift_code}', is_wo_shift: {is_wo_shift}")
+            else:
+                print(f"🚫 COMP_OFF_DEBUG: ❌ No roster entry found for employee {current_user.employee_id} on {shift_date}")
+            
+            # Determine work type and create comp-off approval request if eligible
+            print(f"🚫 COMP_OFF_DEBUG: Final eligibility check:")
+            print(f"  🚫 is_wo_shift: {is_wo_shift}")
+            
+            work_type = get_work_type(False, False, is_wo_shift)  # Only WO shift matters
+            should_create_compoff = work_type != "REGULAR"
+            
+            print(f"🚫 COMP_OFF_DEBUG: Work type determined: {work_type}")
+            print(f"🚫 COMP_OFF_DEBUG: Should create comp-off: {should_create_compoff}")
+            
+            if should_create_compoff:
+                print(f"🚫 COMP_OFF_DEBUG: ✅ Creating comp-off approval request...")
+                # Convert punch times to datetime objects for the approval service
+                punch_in_dt = datetime.combine(shift_date, punch_record.punch_in.time())
+                punch_out_dt = datetime.combine(shift_date, punch_record.punch_out.time())
+                
+                # Create comp-off approval request
+                try:
+                    result = await auto_generate_compoff_credit_request(
+                        session=session,
+                        employee_id=current_user.id,
+                        punch_in=punch_in_dt,
+                        punch_out=punch_out_dt,
+                        work_type=work_type,
+                        source_punch_id=punch_record.punch_id
+                    )
+                except Exception as e:
+                    print(f"Error creating compoff request: {e}")
+                    import traceback
+                    traceback.print_exc()
+                    result = None
+                
+                if result:
+                    hours_worked = float(punch_record.total_hours)
+                    credits = float(result.credit_amount)
+                    
+                    # Add to audit log
+                    comp_off_type = "WO shift"
+                    punch_record.validation_notes = (
+                        f"Comp-off approval request submitted: {credits} credit(s) for working {hours_worked}hrs on {comp_off_type}"
+                    )
+                    print(f"🚫 COMP_OFF_DEBUG: ✅ SUCCESS! Comp-off approval request created:")
+                    print(f"  🚫 Employee: {current_user.employee_id}")
+                    print(f"  🚫 Date: {shift_date}")
+                    print(f"  🚫 Credits: {credits}")
+                    print(f"  🚫 Hours worked: {hours_worked}")
+                    print(f"  🚫 Work type: {comp_off_type}")
+                    print(f"  🚫 Result ID: {result.id}")
+                else:
+                    comp_off_type = "WO shift"
+                    punch_record.validation_notes = (
+                        f"{comp_off_type.title()} work detected but comp-off request creation failed"
+                    )
+                    print(f"🚫 COMP_OFF_DEBUG: ❌ FAILED! Comp-off request creation failed for {comp_off_type} work")
+            else:
+                print(f"🚫 COMP_OFF_DEBUG: ❌ NOT ELIGIBLE: Work type is REGULAR, no comp-off will be created")
+
+        except Exception as e:
+            print(f"🚫 COMP_OFF_DEBUG: ❌ EXCEPTION: Could not create comp off balance: {e}")
+            import traceback
+            traceback.print_exc()
+            punch_record.validation_notes = (
+                f"Work detected - Comp off creation failed: {str(e)}"
+            )
+    else:
+        print(f"🚫 COMP_OFF_DEBUG: ❌ NOT ELIGIBLE: Hours requirement not met")
+        if not punch_record.total_hours:
+            print(f"  🚫 Reason: No total_hours calculated")
+        else:
+            print(f"  🚫 Reason: {punch_record.total_hours} < 4.0 hours minimum")
+
+    # Add audit log entry with location warning if applicable
+    audit_details = {
+        "location": (
+            {"lat": float(punch_request.location.lat), "long": float(punch_request.location.long)}
+            if punch_request.location
+            else None
+        ),
+        "device": punch_request.device.dict(),
+        "break_time_taken": (
+            float(punch_request.break_time_taken) if punch_request.break_time_taken else None
+        ),
+        "total_hours": (
+            float(punch_record.total_hours) if punch_record.total_hours else None
+        ),
+        "notes": punch_request.notes,
+        "validation_status": punch_record.location_validation_status,
+        "distance_from_office": (
+            float(punch_record.distance_from_office)
+            if punch_record.distance_from_office
+            else None
+        ),
+        "punch_time_source": "CLIENT" if punch_request.punch_time else "SERVER",
+        "client_provided_time": (
+            punch_request.punch_time.isoformat() if punch_request.punch_time else None
+        ),
+        "shift_date_calculation": debug_info,
+        "shift_date": shift_date.isoformat(),
+        "calculated_shift_name": shift.name if shift else None,
+    }
+
+    if location_warning:
+        audit_details["location_warning"] = location_warning
+        audit_details["warning_type"] = "LOCATION_VALIDATION_FAILED"
+
+    punch_record.update_audit_log("PUNCH_OUT", audit_details, current_user.id)
+
+    await session.commit()
+    await session.refresh(punch_record)
+    
+    # Audit punch out operation
+    await AuditService.log_data_access(
+        db=session,
+        employee_id=str(current_user.id),
+        action=AuditActionEnum.UPDATE,
+        resource_type="punch_record",
+        resource_id=str(punch_record.punch_id),
+        module=ModuleEnum.ATTENDANCE,
+        request=request,
+        details={
+            "action": "punch_out",
+            "shift_date": str(shift_date),
+            "punch_time": punch_time.isoformat(),
+            "total_hours": str(punch_record.total_hours) if punch_record.total_hours else None,
+            "location_status": punch_record.location_validation_status,
+            "location_warning": location_warning
+        }
+    )
+
+    # Commit the transaction
+    await session.commit()
+    
+    print(f"✅ PUNCH OUT SUCCESS - Completed for shift date: {shift_date}")
+    return await create_punch_record_response(punch_record, session, location_warning)
+
+
+@router.get("/history", response_model=AttendanceHistoryResponse)
+async def get_attendance_history(
+    request: Request,
+    query: AttendanceHistoryQuery = Depends(),
+    current_user: Employee = Depends(get_current_user),
+    session: AsyncSession = Depends(get_async_read_session),  # Use read replica for history
+):
+    """Get attendance history for the authenticated employee"""
+
+    # Set default date range if not provided
+    end_date = query.end_date or date.today()
+    start_date = query.start_date or date(end_date.year, end_date.month, 1)
+
+    # Build query for punch records
+    base_query = (
+        select(PunchRecord)
+        .where(
+            and_(
+                PunchRecord.employee_id == current_user.id,
+                PunchRecord.date >= start_date,
+                PunchRecord.date <= end_date,
+            )
+        )
+        .order_by(desc(PunchRecord.date))
+    )
+
+    # Get total count
+    count_query = select(func.count(PunchRecord.punch_id)).where(
+        and_(
+            PunchRecord.employee_id == current_user.id,
+            PunchRecord.date >= start_date,
+            PunchRecord.date <= end_date,
+        )
+    )
+
+    total_count_result = await session.execute(count_query)
+    total_count = total_count_result.scalar()
+
+    # Apply pagination
+    offset = (query.page - 1) * query.page_size
+    paginated_query = base_query.offset(offset).limit(query.page_size)
+
+    result = await session.execute(paginated_query)
+    punch_records = result.scalars().all()
+
+    # Convert to attendance records format
+    attendance_records = []
+    for punch in punch_records:
+        attendance_record = AttendanceRecordResponse(
+            id=punch.punch_id,  # Using punch_id as attendance record id
+            employee_id=punch.employee_id,
+            attendance_date=punch.date,
+            first_punch_in=punch.punch_in,
+            last_punch_out=punch.punch_out,
+            total_hours_worked=punch.total_hours,
+            regular_hours=punch.regular_hours,
+            overtime_hours=punch.overtime_hours,
+            break_time_taken=punch.break_time_taken,
+            attendance_status="PRESENT" if punch.punch_in else "ABSENT",
+            punch_status=punch.punch_status,  # Include punch status for regularization detection
+            validation_notes=punch.validation_notes,  # Include validation notes
+            is_holiday=punch.is_holiday,
+            is_weekend=punch.is_weekend,
+            is_leave=False,  # This would come from leave records
+            created_at=punch.created_at,
+            updated_at=punch.updated_at,
+        )
+        attendance_records.append(attendance_record)
+
+    # Calculate summary statistics
+    total_pages = (total_count + query.page_size - 1) // query.page_size
+    total_work_days = len(
+        [r for r in attendance_records if r.attendance_status == "PRESENT"]
+    )
+    total_hours_worked = sum(
+        r.total_hours_worked or Decimal("0") for r in attendance_records
+    )
+    average_hours_per_day = total_hours_worked / max(total_work_days, 1)
+    late_days = len(
+        [
+            r
+            for r in attendance_records
+            if r.first_punch_in and r.first_punch_in.time() > time(9, 30)
+        ]
+    )  # Assuming 9:30 AM as late threshold
+    early_out_days = len(
+        [
+            r
+            for r in attendance_records
+            if r.last_punch_out and r.last_punch_out.time() < time(17, 30)
+        ]
+    )  # Assuming 5:30 PM as early out threshold
+
+    return AttendanceHistoryResponse(
+        records=attendance_records,
+        total_count=total_count,
+        page=query.page,
+        page_size=query.page_size,
+        total_pages=total_pages,
+        total_work_days=total_work_days,
+        total_hours_worked=total_hours_worked,
+        average_hours_per_day=average_hours_per_day,
+        late_days=late_days,
+        early_out_days=early_out_days,
+    )
+
+
+@router.get("/today", response_model=PunchRecordResponse | None)
+async def get_today_punch(
+    request: Request,
+    current_user: Employee = Depends(get_current_user),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Get current shift's punch record for the authenticated employee"""
+
+    current_time = datetime.now(timezone.utc)
+    
+    # Get shift-aware date for current time
+    shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
+        current_user.id, current_time, session
+    )
+    
+    print(f"🐛 TODAY DEBUG - Employee: {current_user.employee_id}")
+    print(f"🐛 Current time: {current_time}")
+    print(f"🐛 Calculated shift date: {shift_date}")
+    
+    punch_record = await get_punch_record_for_shift_date(current_user.id, shift_date, session)
+
+    if not punch_record:
+        return None
+
+    return await create_punch_record_response(punch_record, session)
+
+
+@router.get("/shift-info", response_model=dict)
+async def get_detailed_shift_info(
+    request: Request,
+    target_date: date = Query(None, description="Target date for shift info (YYYY-MM-DD). If not provided, uses current date."),
+    current_user: Employee = Depends(get_current_user),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Get detailed shift information with timezone-aware calculations for global deployment"""
+    
+    # Use current time or construct time for target date
+    if target_date:
+        # If specific date provided, use noon of that date in UTC for calculation
+        # This ensures we get the shift for that specific date
+        current_time = datetime.combine(target_date, time(12, 0, 0)).replace(tzinfo=timezone.utc)
+    else:
+        current_time = datetime.now(timezone.utc)
+    
+    # Get employee's timezone
+    employee_timezone = await TimezoneService.get_employee_timezone(current_user.id, session)
+    employee_local_time = TimezoneService.convert_utc_to_employee_timezone(current_time, employee_timezone)
+    
+    # Get shift-aware date and shift information using timezone-aware calculation
+    shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
+        current_user.id, current_time, session
+    )
+    
+    # Calculate timezone-aware shift date
+    timezone_aware_shift_date = TimezoneService.calculate_timezone_aware_shift_date(
+        current_time, employee_timezone, is_night_shift=shift.is_overnight if shift else False
+    )
+    
+    # Debug information with timezone context
+    debug_info = ShiftDateService.explain_shift_date_calculation(current_time, shift)
+    debug_info.update({
+        "employee_timezone": str(employee_timezone),
+        "employee_local_time": employee_local_time.isoformat(),
+        "timezone_aware_shift_date": timezone_aware_shift_date.isoformat(),
+        "utc_offset": TimezoneService.get_utc_offset_string(employee_timezone),
+    })
+    
+    print(f"🐛 SHIFT-INFO DEBUG - Employee: {current_user.employee_id}")
+    print(f"🐛 Target date parameter: {target_date}")
+    print(f"🐛 Current time UTC: {current_time}")
+    print(f"🐛 Employee local time: {employee_local_time}")
+    print(f"🐛 Employee timezone: {employee_timezone}")
+    print(f"🐛 Calculated shift date: {shift_date}")
+    print(f"🐛 Timezone-aware shift date: {timezone_aware_shift_date}")
+    
+    if not shift:
+        return {
+            "message": f"No schedule assigned for {shift_date}. Please check with HR for roster assignment.",
+            "has_shift": False,
+            "source": "none",
+            "target_date": target_date.isoformat() if target_date else None,
+            "timezone_info": {
+                "employee_timezone": str(employee_timezone),
+                "timezone_name": employee_timezone.zone,
+                "utc_offset": TimezoneService.get_utc_offset_string(employee_timezone),
+                "current_time_utc": current_time.isoformat(),
+                "current_time_local": employee_local_time.isoformat(),
+                "local_display": employee_local_time.strftime('%Y-%m-%d %H:%M:%S %Z')
+            },
+            "calculated_shift_date": shift_date.isoformat(),
+            "timezone_aware_shift_date": timezone_aware_shift_date.isoformat(),
+            "debug_info": debug_info
+        }
+    
+    # Get detailed validation info for mapped shift
+    validation_info = ShiftValidationService.get_shift_info_with_grace_periods(shift)
+    
+    # Add timezone-aware response structure
+    timezone_response = TimezoneService.create_timezone_aware_response({
+        "current_time": current_time,
+    }, employee_timezone)
+    
+    validation_info.update({
+        "source": "roster",  # Since ShiftDateService now only uses roster
+        "shift_mapping_id": str(shift_mapping_id) if shift_mapping_id else None,
+        "target_date": target_date.isoformat() if target_date else None,
+        "calculated_shift_date": shift_date.isoformat(),
+        "timezone_aware_shift_date": timezone_aware_shift_date.isoformat(),
+        "timezone_info": timezone_response["timezone_info"],
+        "current_time_data": timezone_response["current_time"],
+        "debug_info": debug_info
+    })
+    
+    return validation_info
+
+
+@router.get("/timing-config", response_model=dict)
+async def get_punch_timing_configuration(
+    request: Request,
+    current_user: Employee = Depends(get_current_user),
+):
+    """Get current punch timing enforcement configuration"""
+    
+    # Only HR/Admin can view timing configuration
+    if not (current_user.is_hr or current_user.is_admin):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only HR and Admin can view timing configuration"
+        )
+    
+    settings = get_settings()
+    
+    return {
+        "enforce_shift_timing": settings.enforce_shift_timing,
+        "enforcement_status": "STRICT" if settings.enforce_shift_timing else "LENIENT",
+        "description": {
+            "STRICT": "Punch timing violations will block punch attempts",
+            "LENIENT": "Punch timing violations will show warnings but allow punches (recommended for new system setup)"
+        },
+        "grace_period_minutes": settings.punch_timing_grace_period_minutes,
+        "rollover_times": {
+            "regular_shift": "00:00 (Midnight)",
+            "night_shift": "12:00 (Noon)"
+        },
+        "configuration_note": "Set ENFORCE_SHIFT_TIMING=true in .env file to enable strict enforcement"
+    }
+
+
+@router.get("/timezone-info", response_model=dict)
+async def get_employee_timezone_info(
+    request: Request,
+    current_user: Employee = Depends(get_current_user),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Get employee's timezone information and current time in their timezone"""
+    
+    # Get employee's timezone
+    employee_timezone = await TimezoneService.get_employee_timezone(current_user.id, session)
+    current_utc = datetime.now(timezone.utc)
+    current_local = TimezoneService.convert_utc_to_employee_timezone(current_utc, employee_timezone)
+    
+    return {
+        "employee_id": current_user.employee_id,
+        "timezone_info": {
+            "timezone": str(employee_timezone),
+            "timezone_name": employee_timezone.zone,
+            "utc_offset": TimezoneService.get_utc_offset_string(employee_timezone),
+            "is_dst": current_local.dst().total_seconds() != 0 if current_local.dst() else False,
+        },
+        "current_time": {
+            "utc": current_utc.isoformat(),
+            "local": current_local.isoformat(),
+            "display": current_local.strftime('%Y-%m-%d %H:%M:%S %Z'),
+            "date_local": current_local.date().isoformat(),
+            "time_local": current_local.time().strftime('%H:%M:%S'),
+        },
+        "available_timezones": TimezoneService.get_common_timezones(),
+        "timezone_source": "employee" if hasattr(current_user, 'timezone') and current_user.timezone else "location",
+    }
+
+
+@router.post("/set-timezone")
+async def set_employee_timezone(
+    request: Request,
+    timezone_name: str,
+    current_user: Employee = Depends(get_current_user),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Set employee's personal timezone preference"""
+    
+    # Validate timezone
+    if not TimezoneService.validate_timezone(timezone_name):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid timezone: {timezone_name}. Use /api/v1/punch/timezone-info to see available timezones."
+        )
+    
+    # Update employee's timezone
+    current_user.timezone = timezone_name
+    await session.commit()
+    await session.refresh(current_user)
+    
+    # Get updated timezone info
+    employee_timezone = TimezoneService.get_timezone_by_name(timezone_name)
+    current_utc = datetime.now(timezone.utc)
+    current_local = TimezoneService.convert_utc_to_employee_timezone(current_utc, employee_timezone)
+    
+    return {
+        "message": "Timezone updated successfully",
+        "employee_id": current_user.employee_id,
+        "new_timezone": {
+            "timezone": timezone_name,
+            "timezone_name": employee_timezone.zone,
+            "utc_offset": TimezoneService.get_utc_offset_string(employee_timezone),
+            "current_local_time": current_local.strftime('%Y-%m-%d %H:%M:%S %Z'),
+        }
+    }

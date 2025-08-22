@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+
+{% block title %}All Workflows{% endblock %}
+{% block page_title %}Workflow List{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="header-content">
+        <h2 class="page-title">All Workflows</h2>
+        <p class="page-subtitle">Comprehensive view of all approval requests</p>
+    </div>
+    <div class="header-actions">
+        <a href="/admin/workflows" class="action-btn secondary">
+            <i class="fas fa-chart-line"></i>
+            Analytics
+        </a>
+    </div>
+</div>
+
+<div class="list-card">
+    <div class="list-header">
+        <div class="header-info">
+            <h3 class="list-title">Workflow Requests</h3>
+            <p class="list-subtitle">{{ total_workflows }} workflows found (Page {{ page }} of {{ total_pages }})</p>
+        </div>
+        <div class="header-controls">
+            <form method="GET" class="d-flex gap-3" id="filter-form">
+                <input type="text" 
+                       name="search"
+                       class="search-input" 
+                       placeholder="Search workflows..." 
+                       value="{{ request.query_params.get('search', '') }}">
+                <select name="status" class="filter-select">
+                    <option value="">All Status</option>
+                    <option value="pending" {% if current_status == 'pending' %}selected{% endif %}>Pending</option>
+                    <option value="approved" {% if current_status == 'approved' %}selected{% endif %}>Approved</option>
+                    <option value="rejected" {% if current_status == 'rejected' %}selected{% endif %}>Rejected</option>
+                </select>
+                <select name="request_type" class="filter-select">
+                    <option value="">All Types</option>
+                    {% for type in request_types %}
+                        <option value="{{ type }}" {% if current_request_type == type %}selected{% endif %}>
+                            {{ type.replace('_', ' ').title() }}
+                        </option>
+                    {% endfor %}
+                </select>
+                <button type="submit" class="filter-btn">Filter</button>
+            </form>
+        </div>
+    </div>
+    
+    <div class="table-container">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Request</th>
+                    <th>Requester</th>
+                    <th>Approver</th>
+                    <th>Type</th>
+                    <th>Status</th>
+                    <th>Submitted</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for workflow in workflows %}
+                <tr>
+                    <td>
+                        <div class="workflow-request">
+                            <div class="request-icon">
+                                <i class="fas fa-file-alt"></i>
+                            </div>
+                            <div class="request-details">
+                                <div class="request-title">
+                                    {{ workflow.workflow_definition.workflow_type.value.replace('_', ' ').title() }} Request
+                                </div>
+                                <div class="request-description">{{ workflow.title }}</div>
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        <div class="user-info">
+                            <div class="user-avatar">
+                                {{ workflow.requester.first_name[0] }}{{ workflow.requester.last_name[0] }}
+                            </div>
+                            <div class="user-details">
+                                <div class="user-name">{{ workflow.requester.first_name }} {{ workflow.requester.last_name }}</div>
+                                <div class="user-email">{{ workflow.requester.email }}</div>
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        {% if workflow.approval_steps %}
+                            {% set current_step = workflow.approval_steps | selectattr('step_level', 'equalto', workflow.current_level) | first %}
+                            {% if current_step and current_step.assigned_to %}
+                                <div class="user-info">
+                                    <div class="user-avatar approver">
+                                        {{ current_step.assigned_to.first_name[0] }}{{ current_step.assigned_to.last_name[0] }}
+                                    </div>
+                                    <div class="user-details">
+                                        <div class="user-name">{{ current_step.assigned_to.first_name }} {{ current_step.assigned_to.last_name }}</div>
+                                        <div class="user-email">{{ current_step.approver_type }}</div>
+                                    </div>
+                                </div>
+                            {% else %}
+                                <span class="text-muted">{{ workflow.approval_steps[0].approver_type if workflow.approval_steps else 'System' }}</span>
+                            {% endif %}
+                        {% else %}
+                            <span class="text-muted">System</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <span class="type-badge">{{ workflow.workflow_definition.workflow_type.value.replace('_', ' ').title() }}</span>
+                    </td>
+                    <td>
+                        <span class="status-badge {{ workflow.status.value.lower() }}">
+                            <span class="status-indicator"></span>
+                            {{ workflow.status.value.title() }}
+                        </span>
+                    </td>
+                    <td>
+                        <div class="date-info">
+                            <span class="date-primary">{{ workflow.created_at.strftime('%b %d, %Y') }}</span>
+                            <span class="date-secondary">{{ workflow.created_at.strftime('%I:%M %p') }}</span>
+                        </div>
+                    </td>
+                    <td>
+                        <div class="action-buttons">
+                            <a href="/admin/workflows/{{ workflow.id }}" class="action-btn sm">
+                                <i class="fas fa-eye"></i>
+                            </a>
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="7" class="empty-state">
+                        <div class="empty-content">
+                            <i class="fas fa-stream"></i>
+                            <h4>No workflows found</h4>
+                            <p>No workflows match your current criteria.</p>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<style>
+.workflow-request {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.request-icon {
+    width: 32px;
+    height: 32px;
+    background: var(--color-primary);
+    border-radius: var(--radius-md);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-size: var(--text-sm);
+}
+
+.request-details .request-title {
+    font-weight: var(--font-medium);
+    color: var(--text-primary);
+}
+
+.request-description {
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+}
+
+.user-avatar.approver {
+    background: var(--color-success);
+}
+
+.type-badge {
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    font-size: var(--text-xs);
+    font-weight: var(--font-medium);
+}
+</style>
+{% endblock %}

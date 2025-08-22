@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JWT Token Generator - Inspira HRMS</title>
+    
+    <!-- Styles -->
+    <link rel="stylesheet" href="/admin/static/css/admin.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Favicon -->
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔑</text></svg>">
+</head>
+<body style="background: var(--bg-primary); padding: 2rem 0;">
+    <div style="max-width: 1200px; margin: 0 auto; padding: 0 1rem;">
+        <!-- Header -->
+        <div style="text-align: center; margin-bottom: 3rem;">
+            <h1 style="color: var(--text-primary); font-size: 2.5rem; margin-bottom: 0.5rem;">
+                🔑 JWT Token Generator
+            </h1>
+            <p style="color: var(--text-secondary); font-size: 1.1rem; margin-bottom: 1rem;">
+                Generate JWT tokens for API testing and development
+            </p>
+            <div style="display: flex; justify-content: center; gap: 1rem; flex-wrap: wrap;">
+                <a href="/docs" class="btn btn-primary" target="_blank">
+                    <i class="fas fa-book"></i>
+                    API Documentation
+                </a>
+                <a href="/admin" class="btn btn-secondary">
+                    <i class="fas fa-cog"></i>
+                    Admin Portal
+                </a>
+                <a href="/" class="btn btn-secondary">
+                    <i class="fas fa-home"></i>
+                    Home
+                </a>
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 2rem; align-items: start;">
+            <!-- JWT Generator Form -->
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title">🔐 Generate Token</h3>
+                    <p class="card-subtitle">Enter your credentials to generate a JWT token</p>
+                </div>
+                
+                <div class="jwt-generator">
+                    <div class="form-group">
+                        <label for="email" class="form-label">
+                            Email Address <span class="text-danger">*</span>
+                        </label>
+                        <input type="email" 
+                               id="email" 
+                               name="email" 
+                               class="form-control"
+                               placeholder="user@company.com"
+                               required>
+                        <small class="text-muted">Your email address</small>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="password" class="form-label">
+                            Password <span class="text-danger">*</span>
+                        </label>
+                        <input type="password" 
+                               id="password" 
+                               name="password" 
+                               class="form-control"
+                               placeholder="Enter your password"
+                               required>
+                        <small class="text-muted">Your current password</small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="expires-hours" class="form-label">Token Expires In (Hours)</label>
+                        <select id="expires-hours" class="form-select">
+                            <option value="1">1 Hour</option>
+                            <option value="6">6 Hours</option>
+                            <option value="24" selected>24 Hours (1 Day)</option>
+                            <option value="168">168 Hours (1 Week)</option>
+                            <option value="720">720 Hours (30 Days)</option>
+                        </select>
+                        <small class="text-muted">How long the token should remain valid</small>
+                    </div>
+                    
+                    <button id="generate-jwt-btn" class="btn btn-primary" style="width: 100%; font-size: 1.1rem; padding: 1rem;">
+                        <i class="fas fa-key"></i>
+                        Generate JWT Token
+                    </button>
+                    
+                    <!-- JWT Result -->
+                    <div id="jwt-result" class="jwt-result" style="display: none;">
+                        <div class="jwt-header">
+                            <h4>🎉 Token Generated Successfully!</h4>
+                            <button id="copy-jwt-btn" class="btn btn-sm btn-success">
+                                <i class="fas fa-copy"></i>
+                                Copy Token
+                            </button>
+                        </div>
+                        
+                        <div class="jwt-user-info">
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem;">
+                                <div>
+                                    <strong>User:</strong> <span id="jwt-user-info"></span>
+                                </div>
+                                <div>
+                                    <strong>Expires:</strong> <span id="jwt-expires-info"></span>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="jwt-token-container">
+                            <textarea id="jwt-token" 
+                                      class="jwt-token" 
+                                      readonly 
+                                      placeholder="JWT token will appear here..."
+                                      rows="8"></textarea>
+                        </div>
+                        
+                        <div class="usage-example">
+                            <h5>✨ Ready to Use!</h5>
+                            <p>Copy the token above and use it in the <strong>Swagger UI</strong> authorization:</p>
+                            <div class="code-block">
+Bearer [paste-your-token-here]
+                            </div>
+                            <div style="margin-top: 1rem;">
+                                <a href="/docs" class="btn btn-primary" target="_blank">
+                                    <i class="fas fa-external-link-alt"></i>
+                                    Open API Docs
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Help Panel -->
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title">📚 How to Use</h3>
+                </div>
+                
+                <div class="help-content">
+                    <div class="help-item">
+                        <h4>1. Generate Token</h4>
+                        <p>Enter your login credentials and click "Generate JWT Token"</p>
+                    </div>
+                    
+                    <div class="help-item">
+                        <h4>2. Copy Token</h4>
+                        <p>Click the "Copy Token" button to copy it to your clipboard</p>
+                    </div>
+                    
+                    <div class="help-item">
+                        <h4>3. Use in Swagger</h4>
+                        <ol>
+                            <li>Go to <a href="/docs" target="_blank">/docs</a></li>
+                            <li>Click the "Authorize" button</li>
+                            <li>Enter: <code>Bearer YOUR_TOKEN</code></li>
+                            <li>Click "Authorize"</li>
+                            <li>Test any API endpoint!</li>
+                        </ol>
+                    </div>
+                    
+                    <div class="help-item">
+                        <h4>📝 Default Credentials</h4>
+                        <div class="credentials-box">
+                            <strong>Email:</strong> admin@inspira.com<br>
+                            <strong>Password:</strong> admin123
+                        </div>
+                        <button class="btn btn-sm btn-secondary mt-2" onclick="fillTestCredentials()" style="width: 100%;">
+                            <i class="fas fa-user"></i>
+                            Use Default Credentials
+                        </button>
+                    </div>
+                    
+                    <div class="help-item">
+                        <h4>🔒 Security Notes</h4>
+                        <ul>
+                            <li>Tokens expire automatically</li>
+                            <li>Keep tokens private</li>
+                            <li>Use HTTPS in production</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<style>
+/* Standalone JWT Generator Styles */
+.jwt-generator {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+}
+
+.jwt-result {
+    margin-top: 2rem;
+    padding: 2rem;
+    background: var(--bg-primary);
+    border: 2px solid var(--success);
+    border-radius: 12px;
+    box-shadow: 0 4px 12px rgba(35, 134, 54, 0.2);
+}
+
+.jwt-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1.5rem;
+}
+
+.jwt-header h4 {
+    margin: 0;
+    color: var(--success);
+    font-size: 1.2rem;
+}
+
+.jwt-user-info {
+    background: var(--bg-tertiary);
+    padding: 1rem;
+    border-radius: 8px;
+    margin-bottom: 1rem;
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+}
+
+.jwt-token-container {
+    margin-bottom: 1.5rem;
+}
+
+.jwt-token {
+    width: 100%;
+    min-height: 150px;
+    padding: 1rem;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.4;
+    resize: vertical;
+    word-break: break-all;
+}
+
+.jwt-token:focus {
+    outline: none;
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 2px rgba(88, 166, 255, 0.2);
+}
+
+.usage-example h5 {
+    color: var(--accent-primary);
+    margin-bottom: 0.5rem;
+}
+
+.usage-example p {
+    color: var(--text-secondary);
+    margin-bottom: 1rem;
+}
+
+.help-content {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+}
+
+.help-item h4 {
+    font-size: 1rem;
+    color: var(--text-primary);
+    margin-bottom: 0.5rem;
+}
+
+.help-item p, .help-item li {
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+    margin-bottom: 0.25rem;
+}
+
+.help-item ol, .help-item ul {
+    margin: 0;
+    padding-left: 1.2rem;
+}
+
+.help-item code {
+    background: var(--bg-tertiary);
+    padding: 0.2rem 0.4rem;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+}
+
+.credentials-box {
+    background: var(--bg-tertiary);
+    padding: 1rem;
+    border-radius: 6px;
+    font-family: var(--font-mono);
+    font-size: 0.9rem;
+    margin-top: 0.5rem;
+}
+
+.code-block {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 1rem;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    margin-top: 0.5rem;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+    body {
+        padding: 1rem 0;
+    }
+    
+    div[style*="grid-template-columns: 2fr 1fr"] {
+        grid-template-columns: 1fr !important;
+        gap: 1.5rem !important;
+    }
+    
+    h1 {
+        font-size: 2rem !important;
+    }
+}
+</style>
+
+<script>
+// Standalone JWT Token Generator Functionality
+document.addEventListener('DOMContentLoaded', () => {
+    const emailInput = document.getElementById('email');
+    const passwordInput = document.getElementById('password');
+    const expiresHours = document.getElementById('expires-hours');
+    const generateBtn = document.getElementById('generate-jwt-btn');
+    const jwtResult = document.getElementById('jwt-result');
+    const jwtToken = document.getElementById('jwt-token');
+    const copyJwtBtn = document.getElementById('copy-jwt-btn');
+    const jwtUserInfo = document.getElementById('jwt-user-info');
+    const jwtExpiresInfo = document.getElementById('jwt-expires-info');
+
+    // Generate JWT Token
+    generateBtn.addEventListener('click', async () => {
+        const email = emailInput.value.trim();
+        const password = passwordInput.value;
+        const hours = parseInt(expiresHours.value);
+        
+        if (!email || !password) {
+            alert('Please enter both email and password');
+            return;
+        }
+        
+        generateBtn.disabled = true;
+        generateBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Generating Token...';
+        
+        try {
+            const formData = new FormData();
+            formData.append('email', email);
+            formData.append('password', password);
+            formData.append('expires_in_hours', hours);
+            
+            const response = await fetch('/generate-jwt', {
+                method: 'POST',
+                body: formData
+            });
+            
+            const data = await response.json();
+            
+            if (data.success) {
+                // Show the generated token
+                jwtToken.value = data.token;
+                jwtUserInfo.textContent = `${data.user.full_name} (${data.user.email})`;
+                jwtExpiresInfo.textContent = `${data.expires_in_hours} hours`;
+                
+                jwtResult.style.display = 'block';
+                
+                // Auto-scroll to result
+                jwtResult.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                
+                console.log('🔑 JWT Token Generated:', {
+                    user: data.user.email,
+                    expires: data.expires_in_hours + ' hours',
+                    token_length: data.token.length
+                });
+                
+            } else {
+                alert('Error: ' + data.error);
+            }
+            
+        } catch (error) {
+            console.error('JWT generation failed:', error);
+            alert('Failed to generate JWT token. Please check your credentials and try again.');
+        } finally {
+            generateBtn.disabled = false;
+            generateBtn.innerHTML = '<i class="fas fa-key"></i> Generate JWT Token';
+        }
+    });
+
+    // Copy JWT Token
+    copyJwtBtn.addEventListener('click', async () => {
+        try {
+            await navigator.clipboard.writeText(jwtToken.value);
+            
+            // Visual feedback
+            const originalContent = copyJwtBtn.innerHTML;
+            copyJwtBtn.innerHTML = '<i class="fas fa-check"></i> Copied!';
+            copyJwtBtn.style.background = 'var(--success)';
+            
+            setTimeout(() => {
+                copyJwtBtn.innerHTML = originalContent;
+                copyJwtBtn.style.background = '';
+            }, 2000);
+            
+            console.log('📋 JWT token copied to clipboard');
+            
+        } catch (error) {
+            console.error('Failed to copy token:', error);
+            
+            // Fallback: select text
+            jwtToken.select();
+            document.execCommand('copy');
+            
+            copyJwtBtn.innerHTML = '<i class="fas fa-check"></i> Copied!';
+            setTimeout(() => {
+                copyJwtBtn.innerHTML = '<i class="fas fa-copy"></i> Copy Token';
+            }, 2000);
+        }
+    });
+
+    // Enter key submission
+    [emailInput, passwordInput].forEach(input => {
+        input.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                generateBtn.click();
+            }
+        });
+    });
+
+    // Auto-focus email field
+    emailInput.focus();
+});
+
+// Fill test credentials function
+function fillTestCredentials() {
+    document.getElementById('email').value = 'admin@inspira.com';
+    document.getElementById('password').value = 'admin123';
+    document.getElementById('expires-hours').value = '24';
+    console.log('🧪 Default credentials filled');
+}
+</script>
+
+</body>
+</html>

@@ -1,0 +1,480 @@
+{% extends "base.html" %}
+
+{% block title %}Audit Logs{% endblock %}
+{% block page_title %}Audit Log Management{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="/admin/static/css/components/pagination.css">
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="header-content">
+        <h2 class="page-title">Audit Logs</h2>
+        <p class="page-subtitle">System activity audit trail and security monitoring</p>
+    </div>
+    <div class="header-actions">
+        <!-- No action buttons needed for audit logs -->
+    </div>
+</div>
+
+<div class="list-card">
+    <div class="list-header">
+        <div class="header-info">
+            <h3 class="list-title">All Audit Logs</h3>
+            <p class="list-subtitle">{{ total_logs }} log entries found</p>
+        </div>
+        <div class="header-controls">
+            <form method="get" class="search-form">
+                <input type="text" 
+                       class="search-input" 
+                       name="employee_id"
+                       value="{{ employee_id or '' }}"
+                       placeholder="Search by employee ID or email...">
+                <select class="filter-select" name="action_filter" onchange="this.form.submit()">
+                    <option value="">All Actions</option>
+                    <option value="CREATE" {% if action_filter == "CREATE" %}selected{% endif %}>Create</option>
+                    <option value="READ" {% if action_filter == "read" %}selected{% endif %}>Read</option>
+                    <option value="UPDATE" {% if action_filter == "UPDATE" %}selected{% endif %}>Update</option>
+                    <option value="DELETE" {% if action_filter == "DELETE" %}selected{% endif %}>Delete</option>
+                    <option value="LOGIN" {% if action_filter == "LOGIN" %}selected{% endif %}>Login</option>
+                    <option value="LOGOUT" {% if action_filter == "LOGOUT" %}selected{% endif %}>Logout</option>
+                </select>
+                <input type="date" 
+                       class="search-input date-input" 
+                       name="date_from"
+                       value="{{ date_from or '' }}"
+                       placeholder="From date">
+                <input type="date" 
+                       class="search-input date-input" 
+                       name="date_to"
+                       value="{{ date_to or '' }}"
+                       placeholder="To date">
+                <input type="hidden" name="page" value="1">
+            </form>
+        </div>
+    </div>
+    
+    <div class="table-container">
+        <table class="data-table" id="audit-logs-table">
+            <thead>
+                <tr>
+                    <th>Employee</th>
+                    <th>Action</th>
+                    <th>Resource</th>
+                    <th>Details</th>
+                    <th>IP Address</th>
+                    <th>Timestamp</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in audit_logs %}
+                <tr data-searchable>
+                    <td>
+                        <div class="audit-user-info">
+                            <div class="user-icon">
+                                {% if log.employee %}
+                                    {{ log.employee.first_name[0] if log.employee.first_name else 'U' }}{{ log.employee.last_name[0] if log.employee.last_name else 'N' }}
+                                {% else %}
+                                    SY
+                                {% endif %}
+                            </div>
+                            <div class="user-details">
+                                {% if log.employee %}
+                                    <div class="user-name">{{ log.employee.full_name or 'Unknown' }}</div>
+                                    <div class="user-email">{{ log.employee.email or log.employee_id }}</div>
+                                {% else %}
+                                    <div class="user-name">System</div>
+                                    <div class="user-email">Automated Process</div>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        <span class="action-badge action-{{ log.action.value.lower() if log.action else 'unknown' }}">
+                            {{ log.action.value if log.action else 'UNKNOWN' }}
+                        </span>
+                    </td>
+                    <td>
+                        <div class="resource-info">
+                            <div class="resource-type">{{ log.resource_type or 'System' }}</div>
+                            {% if log.resource_id %}
+                            <div class="resource-id">ID: {{ log.resource_id }}</div>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td>
+                        <div class="details-content">
+                            <div class="details-text">{{ log.details or 'No details available' }}</div>
+                            {% if log.result %}
+                            <div class="result-text">Result: {{ log.result }}</div>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td>
+                        <code class="ip-badge">{{ log.ip_address or 'Unknown' }}</code>
+                    </td>
+                    <td>
+                        <div class="timestamp-info">
+                            <div class="date-text">{{ log.timestamp.strftime('%Y-%m-%d') }}</div>
+                            <div class="time-text">{{ log.timestamp.strftime('%H:%M:%S') }}</div>
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" class="empty-state">
+                        <div class="empty-content">
+                            <i class="fas fa-clipboard-list empty-icon"></i>
+                            <h4 class="empty-title">No Audit Logs Found</h4>
+                            <p class="empty-text">No audit logs match your current filter criteria.</p>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    
+    <!-- Pagination -->
+    {% set item_type = "audit logs" %}
+    {% include "components/pagination.html" %}
+</div>
+
+<style>
+/* Page Header */
+.page-header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2rem;
+    align-items: start;
+    margin-bottom: 2rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border-default);
+}
+
+.header-content {
+    min-width: 0;
+}
+
+.page-title {
+    font-size: 1.875rem;
+    font-weight: 700;
+    margin: 0 0 0.5rem 0;
+    color: var(--text-primary);
+}
+
+.page-subtitle {
+    color: var(--text-secondary);
+    margin: 0;
+    font-size: 0.875rem;
+}
+
+.header-actions {
+    display: flex;
+    gap: 0.75rem;
+    flex-shrink: 0;
+}
+
+/* List Card */
+.list-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.list-header {
+    background: var(--bg-subtle);
+    border-bottom: 1px solid var(--border-default);
+    padding: 1.5rem;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2rem;
+    align-items: start;
+}
+
+.header-info {
+    min-width: 0;
+}
+
+.list-title {
+    font-size: 1.25rem;
+    font-weight: 600;
+    margin: 0 0 0.25rem 0;
+    color: var(--text-primary);
+}
+
+.list-subtitle {
+    margin: 0;
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+}
+
+.header-controls {
+    display: flex;
+    gap: 0.75rem;
+    flex-shrink: 0;
+}
+
+.search-form {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.search-input, .filter-select {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: 0.875rem;
+}
+
+.search-input {
+    width: 200px;
+}
+
+.date-input {
+    width: 140px;
+}
+
+.filter-select {
+    width: 120px;
+}
+
+.search-input:focus, .filter-select:focus {
+    outline: none;
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px var(--color-primary-alpha);
+}
+
+/* Data Table */
+.table-container {
+    overflow-x: auto;
+}
+
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+}
+
+.data-table th {
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+    font-weight: 600;
+    padding: 0.75rem 1rem;
+    text-align: left;
+    border-bottom: 1px solid var(--border-default);
+    font-size: 0.8125rem;
+    text-transform: uppercase;
+    letter-spacing: 0.025em;
+}
+
+.data-table td {
+    padding: 1rem;
+    border-bottom: 1px solid var(--border-default);
+    color: var(--text-primary);
+}
+
+.data-table tr:hover {
+    background: var(--bg-subtle);
+}
+
+/* User Info */
+.audit-user-info {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.user-icon {
+    width: 32px;
+    height: 32px;
+    background: var(--color-primary);
+    color: white;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.8rem;
+    font-weight: bold;
+    flex-shrink: 0;
+}
+
+.user-details {
+    min-width: 0;
+}
+
+.user-name {
+    font-weight: 500;
+    color: var(--text-primary);
+    margin-bottom: 0.125rem;
+}
+
+.user-email {
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+}
+
+/* Action Badges */
+.action-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.75rem;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    text-transform: uppercase;
+}
+
+.action-badge.action-create {
+    background: var(--success-bg);
+    color: var(--success-text);
+}
+
+.action-badge.action-read {
+    background: var(--info-bg);
+    color: var(--info-text);
+}
+
+.action-badge.action-update {
+    background: var(--warning-bg);
+    color: var(--warning-text);
+}
+
+.action-badge.action-delete {
+    background: var(--error-bg);
+    color: var(--error-text);
+}
+
+.action-badge.action-login {
+    background: var(--color-primary-light);
+    color: var(--color-primary);
+}
+
+.action-badge.action-logout {
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+}
+
+.action-badge.action-unknown {
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+}
+
+/* Resource Info */
+.resource-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+}
+
+.resource-type {
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+.resource-id {
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+}
+
+/* Details */
+.details-content {
+    max-width: 200px;
+}
+
+.details-text {
+    color: var(--text-primary);
+    font-size: 0.8125rem;
+    word-break: break-word;
+}
+
+.result-text {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    margin-top: 0.25rem;
+}
+
+/* IP Badge */
+.ip-badge {
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+    padding: 0.25rem 0.5rem;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    border: 1px solid var(--border-default);
+}
+
+/* Timestamp */
+.timestamp-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+}
+
+.date-text {
+    color: var(--text-primary);
+    font-size: 0.8125rem;
+    font-weight: 500;
+}
+
+.time-text {
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+}
+
+/* Empty State */
+.empty-state {
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+.empty-content {
+    padding: 3rem 2rem;
+}
+
+.empty-icon {
+    font-size: 3rem;
+    margin-bottom: 1rem;
+    opacity: 0.5;
+}
+
+.empty-title {
+    font-size: 1.25rem;
+    font-weight: 600;
+    margin: 0 0 0.5rem 0;
+    color: var(--text-primary);
+}
+
+.empty-text {
+    margin: 0;
+    font-size: 0.875rem;
+}
+
+</style>
+
+<script>
+// Search functionality with form submission
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.querySelector('input[name="employee_id"]');
+    const searchForm = document.querySelector('.search-form');
+    
+    if (searchInput && searchForm) {
+        let searchTimeout;
+        
+        searchInput.addEventListener('input', function() {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => {
+                searchForm.submit();
+            }, 500); // Debounce search for 500ms
+        });
+    }
+});
+</script>
+{% endblock %}

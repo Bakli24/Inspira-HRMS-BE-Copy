@@ -1,0 +1,652 @@
+{% extends "base.html" %}
+
+{% block title %}Workflow #{{ workflow.id.hex[:8] }}{% endblock %}
+{% block page_title %}Workflow Details{% endblock %}
+
+{% block extra_head %}
+<style>
+    .workflow-header {
+        background: var(--card-bg);
+        padding: 2rem;
+        border-radius: 12px;
+        margin-bottom: 2rem;
+        border: 1px solid var(--border-color);
+    }
+    
+    .workflow-timeline {
+        position: relative;
+        padding-left: 2rem;
+    }
+    
+    .workflow-timeline::before {
+        content: '';
+        position: absolute;
+        left: 1rem;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background: var(--border-color);
+    }
+    
+    .timeline-item {
+        position: relative;
+        padding-bottom: 2rem;
+        background: var(--card-bg);
+        border-radius: 8px;
+        padding: 1.5rem;
+        margin-bottom: 1rem;
+        border: 1px solid var(--border-color);
+    }
+    
+    .timeline-item::before {
+        content: '';
+        position: absolute;
+        left: -2.5rem;
+        top: 1.5rem;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: var(--primary-color);
+        border: 3px solid var(--card-bg);
+        z-index: 1;
+    }
+    
+    .timeline-item.completed::before {
+        background: var(--success);
+    }
+    
+    .timeline-item.rejected::before {
+        background: var(--danger);
+    }
+    
+    .timeline-item.pending::before {
+        background: var(--warning);
+        animation: pulse 2s infinite;
+    }
+    
+    .workflow-data {
+        background: var(--bg-secondary);
+        padding: 1rem;
+        border-radius: 8px;
+        border-left: 4px solid var(--primary-color);
+        font-family: 'Courier New', monospace;
+        font-size: 0.875rem;
+    }
+    
+    .approval-actions {
+        display: flex;
+        gap: 1rem;
+        margin-top: 1rem;
+    }
+    
+    .status-badge {
+        padding: 0.25rem 0.75rem;
+        border-radius: 20px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.025em;
+    }
+    
+    .status-draft { background: #e3f2fd; color: #1565c0; }
+    .status-submitted { background: #fff3e0; color: #ef6c00; }
+    .status-in-progress { background: #f3e5f5; color: #7b1fa2; }
+    .status-approved { background: #e8f5e8; color: #2e7d32; }
+    .status-rejected { background: #ffebee; color: #c62828; }
+    .status-cancelled { background: #f5f5f5; color: #616161; }
+    .status-expired { background: #fce4ec; color: #ad1457; }
+    
+    .workflow-actions {
+        background: var(--card-bg);
+        padding: 1.5rem;
+        border-radius: 12px;
+        border: 1px solid var(--border-color);
+        position: sticky;
+        top: 1rem;
+    }
+    
+    .approval-comment {
+        background: var(--bg-light);
+        padding: 1rem;
+        border-radius: 6px;
+        margin-top: 0.5rem;
+        border-left: 3px solid var(--border-color);
+    }
+    
+    .approval-comment.approved {
+        border-left-color: var(--success);
+        background: rgba(40, 167, 69, 0.1);
+    }
+    
+    .approval-comment.rejected {
+        border-left-color: var(--danger);
+        background: rgba(220, 53, 69, 0.1);
+    }
+    
+    .data-table {
+        width: 100%;
+        margin-top: 1rem;
+    }
+    
+    .data-table th {
+        background: var(--bg-secondary);
+        padding: 0.75rem;
+        font-weight: 600;
+        border-bottom: 1px solid var(--border-color);
+    }
+    
+    .data-table td {
+        padding: 0.75rem;
+        border-bottom: 1px solid var(--border-color);
+        vertical-align: top;
+    }
+    
+    .progress-indicator {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        margin: 1rem 0;
+    }
+    
+    .progress-step {
+        flex: 1;
+        text-align: center;
+        position: relative;
+    }
+    
+    .progress-step::after {
+        content: '';
+        position: absolute;
+        top: 1rem;
+        right: -50%;
+        width: 100%;
+        height: 2px;
+        background: var(--border-color);
+        z-index: 0;
+    }
+    
+    .progress-step:last-child::after {
+        display: none;
+    }
+    
+    .progress-step.completed::after {
+        background: var(--success);
+    }
+    
+    .progress-circle {
+        width: 2rem;
+        height: 2rem;
+        border-radius: 50%;
+        background: var(--border-color);
+        color: white;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0 auto 0.5rem;
+        position: relative;
+        z-index: 1;
+    }
+    
+    .progress-step.completed .progress-circle {
+        background: var(--success);
+    }
+    
+    .progress-step.current .progress-circle {
+        background: var(--primary-color);
+        animation: pulse 2s infinite;
+    }
+    
+    .progress-step.rejected .progress-circle {
+        background: var(--danger);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="d-flex justify-content-between align-items-center">
+        <div>
+            <h1 class="page-title">
+                <a href="/admin/workflows" class="text-decoration-none text-muted me-2">
+                    <i class="fas fa-arrow-left"></i>
+                </a>
+                Workflow #{{ workflow.id.hex[:8] }}
+            </h1>
+            <p class="page-subtitle">{{ workflow.title }}</p>
+        </div>
+        <div class="d-flex gap-2">
+            <span class="status-badge status-{{ workflow.status.value.lower().replace('_', '-') }}">
+                {{ workflow.status.value.replace('_', ' ') }}
+            </span>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-lg-8">
+        <!-- Workflow Overview -->
+        <div class="workflow-header">
+            <div class="row">
+                <div class="col-md-6">
+                    <h5 class="mb-3">Workflow Information</h5>
+                    <table class="table table-borderless">
+                        <tr>
+                            <td><strong>Type:</strong></td>
+                            <td>{{ workflow.workflow_definition.workflow_type.value.replace('_', ' ').title() }}</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Requester:</strong></td>
+                            <td>
+                                <a href="/admin/employees/{{ workflow.requester.id }}" class="text-decoration-none">
+                                    {{ workflow.requester.first_name }} {{ workflow.requester.last_name }}
+                                </a>
+                                <small class="text-muted d-block">{{ workflow.requester.employee_id }}</small>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td><strong>Priority:</strong></td>
+                            <td class="priority-{{ workflow.priority.lower() }}">
+                                {% if workflow.is_urgent %}
+                                    <i class="fas fa-exclamation-triangle"></i>
+                                {% endif %}
+                                {{ workflow.priority.title() }}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td><strong>Current Level:</strong></td>
+                            <td>{{ workflow.current_level }} / {{ workflow.approval_steps|length }}</td>
+                        </tr>
+                    </table>
+                </div>
+                <div class="col-md-6">
+                    <h5 class="mb-3">Timeline</h5>
+                    <table class="table table-borderless">
+                        <tr>
+                            <td><strong>Created:</strong></td>
+                            <td>{{ workflow.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                        </tr>
+                        {% if workflow.submitted_at %}
+                        <tr>
+                            <td><strong>Submitted:</strong></td>
+                            <td>{{ workflow.submitted_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                        </tr>
+                        {% endif %}
+                        {% if workflow.completed_at %}
+                        <tr>
+                            <td><strong>Completed:</strong></td>
+                            <td>{{ workflow.completed_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                        </tr>
+                        {% endif %}
+                        {% if workflow.expires_at %}
+                        <tr>
+                            <td><strong>Expires:</strong></td>
+                            <td class="{% if workflow.expires_at < now() %}text-danger{% endif %}">
+                                {{ workflow.expires_at.strftime('%Y-%m-%d %H:%M:%S') }}
+                            </td>
+                        </tr>
+                        {% endif %}
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Progress Indicator -->
+        {% if workflow.approval_steps %}
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0">Approval Progress</h5>
+            </div>
+            <div class="card-body">
+                <div class="progress-indicator">
+                    {% for step in workflow.approval_steps %}
+                    <div class="progress-step 
+                        {% if step.status.value == 'APPROVED' %}completed
+                        {% elif step.status.value == 'REJECTED' %}rejected
+                        {% elif step.status.value == 'PENDING' and step.step_level == workflow.current_level %}current
+                        {% endif %}">
+                        <div class="progress-circle">
+                            {% if step.status.value == 'APPROVED' %}
+                                <i class="fas fa-check"></i>
+                            {% elif step.status.value == 'REJECTED' %}
+                                <i class="fas fa-times"></i>
+                            {% else %}
+                                {{ step.step_level }}
+                            {% endif %}
+                        </div>
+                        <div class="progress-label">
+                            <small class="fw-medium">{{ step.step_name }}</small>
+                            <small class="text-muted d-block">{{ step.approver_type }}</small>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Workflow Data -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0">Workflow Data</h5>
+            </div>
+            <div class="card-body">
+                {% if workflow.data %}
+                <table class="data-table">
+                    {% for key, value in workflow.data.items() %}
+                    <tr>
+                        <th style="width: 30%;">{{ key.replace('_', ' ').title() }}</th>
+                        <td>
+                            {% if value is string and (value.endswith('.jpg') or value.endswith('.png') or value.endswith('.pdf')) %}
+                                <a href="{{ value }}" target="_blank" class="text-decoration-none">
+                                    <i class="fas fa-external-link-alt"></i> {{ value.split('/')[-1] }}
+                                </a>
+                            {% elif value is list %}
+                                <ul class="mb-0">
+                                    {% for item in value %}
+                                    <li>{{ item }}</li>
+                                    {% endfor %}
+                                </ul>
+                            {% else %}
+                                {{ value }}
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </table>
+                {% else %}
+                <p class="text-muted">No additional data available</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Approval Timeline -->
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0">Approval History</h5>
+            </div>
+            <div class="card-body">
+                <div class="workflow-timeline">
+                    {% for step in workflow.approval_steps %}
+                    <div class="timeline-item {{ step.status.value.lower() }}">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div>
+                                <h6 class="mb-1">{{ step.step_name }}</h6>
+                                <div class="text-muted mb-2">
+                                    <strong>Assigned to:</strong> 
+                                    <a href="/admin/employees/{{ step.assigned_to.id }}" class="text-decoration-none">
+                                        {{ step.assigned_to.first_name }} {{ step.assigned_to.last_name }}
+                                    </a>
+                                    <small>({{ step.assigned_to.employee_id }})</small>
+                                </div>
+                                <div class="text-muted mb-2">
+                                    <strong>Assigned:</strong> {{ step.assigned_at.strftime('%Y-%m-%d %H:%M:%S') }}
+                                    {% if step.due_date %}
+                                    | <strong>Due:</strong> 
+                                    <span class="{% if step.due_date < now() and step.status.value == 'PENDING' %}text-danger{% endif %}">
+                                        {{ step.due_date.strftime('%Y-%m-%d %H:%M:%S') }}
+                                    </span>
+                                    {% endif %}
+                                </div>
+                                {% if step.responded_at %}
+                                <div class="text-muted mb-2">
+                                    <strong>Responded:</strong> {{ step.responded_at.strftime('%Y-%m-%d %H:%M:%S') }}
+                                </div>
+                                {% endif %}
+                            </div>
+                            <div>
+                                <span class="status-badge status-{{ step.status.value.lower().replace('_', '-') }}">
+                                    {{ step.status.value.replace('_', ' ') }}
+                                </span>
+                            </div>
+                        </div>
+                        
+                        {% if step.comments %}
+                        <div class="approval-comment {{ step.status.value.lower() }}">
+                            <strong>Comments:</strong>
+                            <div class="mt-1">{{ step.comments }}</div>
+                        </div>
+                        {% endif %}
+                        
+                        {% if step.status.value == 'PENDING' and step.step_level == workflow.current_level %}
+                        <div class="approval-actions">
+                            <button class="btn btn-success btn-sm" onclick="approveStep('{{ step.id }}')">
+                                <i class="fas fa-check"></i> Approve
+                            </button>
+                            <button class="btn btn-danger btn-sm" onclick="rejectStep('{{ step.id }}')">
+                                <i class="fas fa-times"></i> Reject
+                            </button>
+                            <button class="btn btn-warning btn-sm" onclick="requestInfo('{{ step.id }}')">
+                                <i class="fas fa-question-circle"></i> Request Info
+                            </button>
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                    
+                    {% if not workflow.approval_steps %}
+                    <div class="text-center text-muted py-4">
+                        <i class="fas fa-clock fa-2x mb-2"></i>
+                        <div>No approval steps yet</div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-lg-4">
+        <!-- Quick Actions -->
+        <div class="workflow-actions mb-4">
+            <h5 class="mb-3">Quick Actions</h5>
+            <div class="d-grid gap-2">
+                {% if workflow.status.value in ['DRAFT', 'SUBMITTED', 'IN_PROGRESS'] %}
+                <button class="btn btn-warning" onclick="escalateWorkflow()">
+                    <i class="fas fa-level-up-alt"></i> Escalate Workflow
+                </button>
+                <button class="btn btn-secondary" onclick="cancelWorkflow()">
+                    <i class="fas fa-ban"></i> Cancel Workflow
+                </button>
+                {% endif %}
+                
+                {% if workflow.status.value == 'APPROVED' and workflow.workflow_definition.workflow_type.value == 'COMP_OFF_REDEMPTION' %}
+                <button class="btn btn-primary" onclick="processCompOff()">
+                    <i class="fas fa-calendar-check"></i> Process Comp-Off
+                </button>
+                {% endif %}
+                
+                <button class="btn btn-outline-primary" onclick="exportWorkflow()">
+                    <i class="fas fa-download"></i> Export Details
+                </button>
+                <a href="/admin/workflows" class="btn btn-outline-secondary">
+                    <i class="fas fa-list"></i> Back to List
+                </a>
+            </div>
+        </div>
+        
+        <!-- Related Information -->
+        {% if workflow.reference_type and workflow.reference_id %}
+        <div class="card mb-4">
+            <div class="card-header">
+                <h6 class="mb-0">Related Record</h6>
+            </div>
+            <div class="card-body">
+                <div class="text-muted mb-1">{{ workflow.reference_type.replace('_', ' ').title() }}</div>
+                <div class="fw-medium">{{ workflow.reference_id.hex[:8] }}</div>
+                <a href="/admin/{{ workflow.reference_type.replace('_', '-') }}/{{ workflow.reference_id }}" class="btn btn-outline-primary btn-sm mt-2">
+                    <i class="fas fa-external-link-alt"></i> View Record
+                </a>
+            </div>
+        </div>
+        {% endif %}
+        
+        <!-- Workflow Definition Info -->
+        <div class="card">
+            <div class="card-header">
+                <h6 class="mb-0">Workflow Template</h6>
+            </div>
+            <div class="card-body">
+                <div class="mb-2">
+                    <strong>Name:</strong> {{ workflow.workflow_definition.name }}
+                </div>
+                <div class="mb-2">
+                    <strong>Version:</strong> {{ workflow.workflow_definition.version }}
+                </div>
+                <div class="mb-2">
+                    <strong>Max Days:</strong> {{ workflow.workflow_definition.max_approval_days }}
+                </div>
+                <div class="mb-2">
+                    <strong>HR Approval Required:</strong> 
+                    {% if workflow.workflow_definition.requires_hr_approval %}
+                        <i class="fas fa-check text-success"></i>
+                    {% else %}
+                        <i class="fas fa-times text-muted"></i>
+                    {% endif %}
+                </div>
+                <a href="/admin/workflow-definitions/{{ workflow.workflow_definition.id }}" class="btn btn-outline-primary btn-sm">
+                    <i class="fas fa-cog"></i> View Template
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Approval Modal -->
+<div class="modal fade" id="approvalModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Process Approval</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="approvalForm">
+                    <input type="hidden" id="stepId">
+                    <input type="hidden" id="action">
+                    <div class="mb-3">
+                        <label class="form-label">Comments</label>
+                        <textarea class="form-control" id="comments" rows="3" placeholder="Add your comments..."></textarea>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="submitApproval()">Submit</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function approveStep(stepId) {
+    showApprovalModal(stepId, 'APPROVE');
+}
+
+function rejectStep(stepId) {
+    showApprovalModal(stepId, 'REJECT');
+}
+
+function requestInfo(stepId) {
+    showApprovalModal(stepId, 'REQUEST_INFO');
+}
+
+function showApprovalModal(stepId, action) {
+    document.getElementById('stepId').value = stepId;
+    document.getElementById('action').value = action;
+    document.getElementById('comments').value = '';
+    
+    const modal = new bootstrap.Modal(document.getElementById('approvalModal'));
+    modal.show();
+}
+
+function submitApproval() {
+    const stepId = document.getElementById('stepId').value;
+    const action = document.getElementById('action').value;
+    const comments = document.getElementById('comments').value;
+    
+    fetch(`/admin/workflows/steps/${stepId}/approve`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+            action: action,
+            comments: comments
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            showAlert('Approval processed successfully', 'success');
+            setTimeout(() => location.reload(), 1000);
+        } else {
+            showAlert('Failed to process approval: ' + data.message, 'error');
+        }
+    })
+    .catch(error => {
+        showAlert('Error processing approval', 'error');
+    });
+    
+    const modal = bootstrap.Modal.getInstance(document.getElementById('approvalModal'));
+    modal.hide();
+}
+
+function escalateWorkflow() {
+    if (confirm('Are you sure you want to escalate this workflow?')) {
+        fetch(`/admin/workflows/{{ workflow.id }}/escalate`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            }
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                showAlert('Workflow escalated successfully', 'success');
+                setTimeout(() => location.reload(), 1000);
+            } else {
+                showAlert('Failed to escalate workflow: ' + data.message, 'error');
+            }
+        });
+    }
+}
+
+function cancelWorkflow() {
+    if (confirm('Are you sure you want to cancel this workflow? This action cannot be undone.')) {
+        fetch(`/admin/workflows/{{ workflow.id }}/cancel`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            }
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                showAlert('Workflow cancelled successfully', 'success');
+                setTimeout(() => location.reload(), 1000);
+            } else {
+                showAlert('Failed to cancel workflow: ' + data.message, 'error');
+            }
+        });
+    }
+}
+
+function exportWorkflow() {
+    window.open(`/admin/workflows/{{ workflow.id }}/export`);
+}
+
+function showAlert(message, type) {
+    const alertsContainer = document.getElementById('alerts');
+    const alert = document.createElement('div');
+    alert.className = `alert alert-${type === 'error' ? 'danger' : type} alert-dismissible fade show`;
+    alert.innerHTML = `
+        ${message}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    `;
+    alertsContainer.appendChild(alert);
+    
+    setTimeout(() => {
+        alert.remove();
+    }, 5000);
+}
+</script>
+{% endblock %}

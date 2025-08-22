@@ -1,0 +1,480 @@
+{% extends "base.html" %}
+
+{% block title %}Server Management - Admin Portal{% endblock %}
+
+{% block extra_head %}
+<style>
+    .server-control-card {
+        background: var(--bg-secondary);
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        padding: 2rem;
+        margin-bottom: 1.5rem;
+        box-shadow: var(--shadow-sm);
+        text-align: center;
+    }
+    
+    .control-icon {
+        font-size: 3rem;
+        margin-bottom: 1rem;
+        display: block;
+    }
+    
+    .control-title {
+        font-size: 1.5rem;
+        font-weight: 600;
+        color: var(--text-primary);
+        margin-bottom: 0.5rem;
+    }
+    
+    .control-description {
+        color: var(--text-secondary);
+        margin-bottom: 1.5rem;
+        line-height: 1.5;
+    }
+    
+    .btn-kill {
+        background: var(--error);
+        color: white;
+        border: none;
+        padding: 0.75rem 1.5rem;
+        border-radius: 8px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        transition: all 0.2s;
+    }
+    
+    .btn-kill:hover {
+        background: var(--error-light);
+        transform: translateY(-1px);
+    }
+    
+    .btn-restart {
+        background: var(--warning);
+        color: white;
+        border: none;
+        padding: 0.75rem 1.5rem;
+        border-radius: 8px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        transition: all 0.2s;
+    }
+    
+    .btn-restart:hover {
+        background: #b45309;
+        transform: translateY(-1px);
+    }
+    
+    .warning-box {
+        background: rgba(210, 153, 34, 0.1);
+        border: 1px solid var(--warning);
+        border-radius: 8px;
+        padding: 1rem;
+        margin-bottom: 2rem;
+    }
+    
+    .warning-box .warning-title {
+        color: var(--warning);
+        font-weight: 600;
+        margin-bottom: 0.5rem;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+    
+    .warning-box .warning-text {
+        color: var(--text-secondary);
+        font-size: 0.9rem;
+    }
+    
+    .server-info {
+        background: var(--bg-tertiary);
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        padding: 1rem;
+        margin-bottom: 2rem;
+    }
+    
+    .server-info-title {
+        color: var(--text-primary);
+        font-weight: 600;
+        margin-bottom: 0.5rem;
+    }
+    
+    .server-info-item {
+        display: flex;
+        justify-content: space-between;
+        color: var(--text-secondary);
+        font-size: 0.9rem;
+        margin-bottom: 0.25rem;
+    }
+    
+    .server-info-value {
+        color: var(--text-primary);
+        font-weight: 500;
+    }
+    
+    .controls-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 2rem;
+        margin-top: 2rem;
+    }
+    
+    @media (max-width: 768px) {
+        .controls-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+    
+    .btn:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+        transform: none !important;
+    }
+    
+    .loading-spinner {
+        display: none;
+        margin: 1rem auto;
+        text-align: center;
+        color: var(--text-secondary);
+    }
+    
+    .loading-spinner.show {
+        display: block;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="content">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-server"></i> Development Server Management
+        </div>
+        <div class="card-subtitle">Control development server lifecycle - Environment: {{ environment }}</div>
+    </div>
+
+    <!-- Warning Box -->
+    <div class="warning-box">
+        <div class="warning-title">
+            <i class="fas fa-exclamation-triangle"></i>
+            Development Environment Only
+        </div>
+        <div class="warning-text">
+            These server controls are only available in development environment for safety. 
+            Production servers should be managed through proper deployment pipelines and infrastructure tools.
+        </div>
+    </div>
+
+    <!-- Server Information -->
+    <div class="server-info">
+        <div class="server-info-title">
+            <i class="fas fa-info-circle"></i> Current Server Information
+        </div>
+        <div class="server-info-item">
+            <span>Environment:</span>
+            <span class="server-info-value">{{ environment }}</span>
+        </div>
+        <div class="server-info-item">
+            <span>Process ID:</span>
+            <span class="server-info-value" id="process-id">Loading...</span>
+        </div>
+        <div class="server-info-item">
+            <span>Server Status:</span>
+            <span class="server-info-value" style="color: var(--success);">
+                <i class="fas fa-circle"></i> Running
+            </span>
+        </div>
+        <div class="server-info-item">
+            <span>Auto-reload:</span>
+            <span class="server-info-value" style="color: var(--success);">
+                <i class="fas fa-check"></i> Enabled
+            </span>
+        </div>
+    </div>
+
+    <!-- Server Controls -->
+    <div class="controls-grid">
+        <!-- Kill Server -->
+        <div class="server-control-card">
+            <i class="fas fa-power-off control-icon" style="color: var(--error);"></i>
+            <div class="control-title">Kill Server</div>
+            <div class="control-description">
+                Immediately terminate the development server process. 
+                This will stop the server completely and you'll need to restart it manually.
+            </div>
+            <button onclick="killServer()" class="btn-kill" id="kill-btn">
+                <i class="fas fa-skull-crossbones"></i>
+                Kill Server
+            </button>
+        </div>
+
+        <!-- Restart Server -->
+        <div class="server-control-card">
+            <i class="fas fa-redo-alt control-icon" style="color: var(--warning);"></i>
+            <div class="control-title">Restart Server</div>
+            <div class="control-description">
+                Gracefully restart the development server. 
+                The server will reload with any code changes and be available again shortly.
+            </div>
+            <button onclick="restartServer()" class="btn-restart" id="restart-btn">
+                <i class="fas fa-sync-alt"></i>
+                Restart Server
+            </button>
+        </div>
+    </div>
+
+    <!-- Loading Indicator -->
+    <div class="loading-spinner" id="loading">
+        <i class="fas fa-spinner fa-spin fa-2x"></i>
+        <div>Processing server command...</div>
+    </div>
+</div>
+
+<!-- Confirmation Modal -->
+<div id="confirmModal" class="modal" style="display: none;">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3 id="modal-title"><i class="fas fa-exclamation-triangle text-danger"></i> Confirm Action</h3>
+            <button type="button" class="close" onclick="closeModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p id="modal-message">Are you sure you want to perform this action?</p>
+            <p class="text-muted">This action will affect the development server immediately.</p>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+            <button type="button" class="btn btn-danger" id="confirmBtn" onclick="confirmAction()">
+                <i id="confirm-icon" class="fas fa-power-off"></i>
+                <span id="confirm-text">Confirm</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<style>
+.modal {
+    position: fixed;
+    z-index: 1000;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0,0,0,0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.modal-content {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    padding: 0;
+    border-radius: 12px;
+    max-width: 500px;
+    width: 90%;
+    box-shadow: var(--shadow-lg);
+}
+
+.modal-header {
+    padding: 1rem 1.5rem;
+    border-bottom: 1px solid var(--border-color);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.modal-header h3 {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--text-primary);
+}
+
+.modal-body {
+    padding: 1.5rem;
+    color: var(--text-primary);
+}
+
+.modal-footer {
+    padding: 1rem 1.5rem;
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+.close {
+    background: none;
+    border: none;
+    font-size: 1.5rem;
+    cursor: pointer;
+    color: var(--text-secondary);
+}
+
+.close:hover {
+    color: var(--text-primary);
+}
+
+.text-danger {
+    color: var(--error);
+}
+
+.text-muted {
+    color: var(--text-muted);
+}
+
+.btn-secondary {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    padding: 0.5rem 1rem;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.btn-secondary:hover {
+    background: var(--bg-hover);
+}
+
+.btn-danger:hover {
+    background: var(--error-light);
+}
+</style>
+
+<script>
+let pendingAction = null;
+
+// Load process ID on page load
+document.addEventListener('DOMContentLoaded', function() {
+    document.getElementById('process-id').textContent = {{ request.app.state.process_id if request.app.state.process_id else 'os.getpid()' }};
+});
+
+function killServer() {
+    pendingAction = 'kill';
+    document.getElementById('modal-title').innerHTML = '<i class="fas fa-skull-crossbones text-danger"></i> Kill Development Server';
+    document.getElementById('modal-message').textContent = 'Are you sure you want to kill the development server? This will stop the server immediately.';
+    document.getElementById('confirm-icon').className = 'fas fa-skull-crossbones';
+    document.getElementById('confirm-text').textContent = 'Kill Server';
+    document.getElementById('confirmBtn').className = 'btn btn-danger';
+    document.getElementById('confirmModal').style.display = 'flex';
+}
+
+function restartServer() {
+    pendingAction = 'restart';
+    document.getElementById('modal-title').innerHTML = '<i class="fas fa-sync-alt" style="color: var(--warning);"></i> Restart Development Server';
+    document.getElementById('modal-message').textContent = 'Are you sure you want to restart the development server? The server will be unavailable briefly.';
+    document.getElementById('confirm-icon').className = 'fas fa-sync-alt';
+    document.getElementById('confirm-text').textContent = 'Restart Server';
+    document.getElementById('confirmBtn').className = 'btn btn-restart';
+    document.getElementById('confirmModal').style.display = 'flex';
+}
+
+function closeModal() {
+    document.getElementById('confirmModal').style.display = 'none';
+    pendingAction = null;
+}
+
+async function confirmAction() {
+    if (!pendingAction) return;
+    
+    closeModal();
+    
+    // Show loading
+    document.getElementById('loading').classList.add('show');
+    document.getElementById('kill-btn').disabled = true;
+    document.getElementById('restart-btn').disabled = true;
+    
+    const endpoint = pendingAction === 'kill' ? '/admin/dev/kill-server' : '/admin/dev/restart-server';
+    
+    try {
+        const response = await fetch(endpoint, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            }
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            showAlert('success', data.message);
+            
+            if (pendingAction === 'kill') {
+                // Server will be killed, show message
+                setTimeout(() => {
+                    showAlert('info', 'Server has been killed. Please restart it manually.');
+                }, 2000);
+            } else {
+                // Server will restart, reload page after delay
+                setTimeout(() => {
+                    window.location.reload();
+                }, 3000);
+            }
+        } else {
+            showAlert('error', data.message || 'Server action failed');
+        }
+        
+    } catch (error) {
+        console.error('Error:', error);
+        if (pendingAction === 'kill') {
+            showAlert('success', 'Server kill command sent successfully');
+        } else {
+            showAlert('info', 'Server restart command sent - page will reload shortly');
+            setTimeout(() => {
+                window.location.reload();
+            }, 3000);
+        }
+    } finally {
+        document.getElementById('loading').classList.remove('show');
+        document.getElementById('kill-btn').disabled = false;
+        document.getElementById('restart-btn').disabled = false;
+        pendingAction = null;
+    }
+}
+
+function showAlert(type, message) {
+    const alertDiv = document.createElement('div');
+    alertDiv.className = `alert alert-${type}`;
+    alertDiv.innerHTML = `
+        <i class="fas fa-${type === 'success' ? 'check-circle' : type === 'error' ? 'exclamation-circle' : 'info-circle'}"></i>
+        ${message}
+    `;
+    
+    const alertsContainer = document.getElementById('alerts');
+    if (alertsContainer) {
+        alertsContainer.appendChild(alertDiv);
+        
+        // Auto-remove after 5 seconds
+        setTimeout(() => {
+            if (alertDiv.parentNode) {
+                alertDiv.parentNode.removeChild(alertDiv);
+            }
+        }, 5000);
+    }
+}
+
+// Close modal when clicking outside
+document.addEventListener('click', function(event) {
+    const modal = document.getElementById('confirmModal');
+    if (event.target === modal) {
+        closeModal();
+    }
+});
+
+// Close modal with Escape key
+document.addEventListener('keydown', function(event) {
+    if (event.key === 'Escape') {
+        closeModal();
+    }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,435 @@
+{% extends "base.html" %}
+
+{% block title %}Task Schedule{% endblock %}
+{% block page_title %}Task Schedule Management{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="/admin/static/css/components/pagination.css">
+<style>
+.status-badge {
+    padding: 0.25rem 0.5rem;
+    border-radius: 0.375rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+
+.status-running {
+    background-color: rgba(34, 197, 94, 0.1);
+    color: rgb(34, 197, 94);
+}
+
+.status-paused {
+    background-color: rgba(249, 115, 22, 0.1);
+    color: rgb(249, 115, 22);
+}
+
+.status-stopped {
+    background-color: rgba(239, 68, 68, 0.1);
+    color: rgb(239, 68, 68);
+}
+
+.next-run {
+    font-family: 'Courier New', monospace;
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+}
+
+.job-actions {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.job-actions .action-btn {
+    padding: 0.25rem 0.5rem;
+    font-size: 0.75rem;
+    border-radius: 0.25rem;
+    text-decoration: none;
+    transition: all 0.2s;
+    border: none;
+    cursor: pointer;
+    min-width: auto;
+}
+
+.job-actions .action-btn.trigger {
+    background-color: var(--color-primary);
+    color: var(--text-inverse);
+}
+
+.job-actions .action-btn.pause {
+    background-color: var(--color-warning);
+    color: var(--text-inverse);
+}
+
+.job-actions .action-btn.resume {
+    background-color: var(--color-success);
+    color: var(--text-inverse);
+}
+
+.job-actions .action-btn:hover {
+    opacity: 0.8;
+    transform: translateY(-1px);
+}
+
+.scheduler-overview {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1rem;
+    margin-bottom: 2rem;
+}
+
+.overview-card {
+    background: var(--bg-surface);
+    padding: 1.5rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--border-default);
+    text-align: center;
+    color: var(--text-primary);
+}
+
+.overview-card .metric {
+    font-size: 2rem;
+    font-weight: 700;
+    color: var(--primary-color);
+    margin-bottom: 0.5rem;
+}
+
+.overview-card .label {
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.refresh-btn {
+    margin-left: 1rem;
+    padding: 0.5rem 1rem;
+    background-color: var(--color-primary);
+    color: var(--text-inverse);
+    border: none;
+    border-radius: 0.375rem;
+    cursor: pointer;
+    font-size: 0.875rem;
+    transition: all 0.2s;
+}
+
+.refresh-btn:hover {
+    background-color: var(--color-primary-dark);
+    transform: translateY(-1px);
+}
+
+.loading {
+    opacity: 0.6;
+    pointer-events: none;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="header-content">
+        <h2 class="page-title">Task Schedule</h2>
+        <p class="page-subtitle">Monitor and manage automated system tasks</p>
+    </div>
+    <div class="header-actions">
+        <button onclick="refreshScheduler()" class="refresh-btn" id="refresh-btn">
+            <i class="fas fa-sync-alt"></i>
+            Refresh
+        </button>
+    </div>
+</div>
+
+<!-- Scheduler Overview -->
+<div class="scheduler-overview">
+    <div class="overview-card">
+        <div class="metric" id="scheduler-status">
+            {{ 'Running' if scheduler_status.running else 'Stopped' }}
+        </div>
+        <div class="label">Scheduler Status</div>
+    </div>
+    <div class="overview-card">
+        <div class="metric" id="total-jobs">{{ scheduler_status.total_jobs }}</div>
+        <div class="label">Total Jobs</div>
+    </div>
+    <div class="overview-card">
+        <div class="metric" id="active-jobs">{{ scheduler_status.active_jobs }}</div>
+        <div class="label">Active Jobs</div>
+    </div>
+    <div class="overview-card">
+        <div class="metric" id="recent-executions">{{ scheduler_status.recent_executions }}</div>
+        <div class="label">Recent Executions</div>
+    </div>
+</div>
+
+<div class="list-card">
+    <div class="list-header">
+        <div class="header-info">
+            <h3 class="list-title">Scheduled Tasks</h3>
+            <p class="list-subtitle">{{ jobs|length }} tasks configured</p>
+        </div>
+        <div class="header-controls">
+            <div class="filter-controls">
+                <select class="filter-select" id="status-filter" onchange="filterJobs()">
+                    <option value="">All Tasks</option>
+                    <option value="active">Active Only</option>
+                    <option value="inactive">Inactive Only</option>
+                </select>
+            </div>
+        </div>
+    </div>
+    
+    <div class="table-container">
+        <table class="data-table" id="tasks-table">
+            <thead>
+                <tr>
+                    <th>Task Name</th>
+                    <th>Schedule</th>
+                    <th>Next Run</th>
+                    <th>Status</th>
+                    <th>Function</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="tasks-tbody">
+                {% for job in jobs %}
+                <tr class="task-row" data-job-id="{{ job.id }}">
+                    <td>
+                        <div class="job-info">
+                            <div class="job-name">{{ job.name }}</div>
+                            <div class="job-id">{{ job.id }}</div>
+                        </div>
+                    </td>
+                    <td class="schedule-cell">
+                        <code>{{ job.trigger }}</code>
+                    </td>
+                    <td class="next-run">
+                        {% if job.next_run_time %}
+                            <span class="next-run-time" data-timestamp="{{ job.next_run_time }}">
+                                {{ job.next_run_time }}
+                            </span>
+                        {% else %}
+                            <span class="text-muted">Not scheduled</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <span class="status-badge status-running" id="status-{{ job.id }}">
+                            Running
+                        </span>
+                    </td>
+                    <td class="function-cell">
+                        <code>{{ job.function.split('.')[-1] }}</code>
+                        <div class="function-module">{{ job.function.rsplit('.', 1)[0] }}</div>
+                    </td>
+                    <td>
+                        <div class="job-actions">
+                            <button onclick="triggerJob('{{ job.id }}')" 
+                                    class="action-btn trigger" 
+                                    title="Trigger Now"
+                                    id="trigger-{{ job.id }}">
+                                <i class="fas fa-play"></i>
+                            </button>
+                            <button onclick="pauseJob('{{ job.id }}')" 
+                                    class="action-btn pause" 
+                                    title="Pause"
+                                    id="pause-{{ job.id }}">
+                                <i class="fas fa-pause"></i>
+                            </button>
+                            <button onclick="resumeJob('{{ job.id }}')" 
+                                    class="action-btn resume" 
+                                    title="Resume"
+                                    id="resume-{{ job.id }}"
+                                    style="display: none;">
+                                <i class="fas fa-play-circle"></i>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Loading Overlay -->
+<div id="loading-overlay" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: var(--bg-overlay); z-index: 9999; align-items: center; justify-content: center;">
+    <div style="background: var(--bg-surface); color: var(--text-primary); padding: 2rem; border-radius: 0.5rem; text-align: center; border: 1px solid var(--border-default);">
+        <i class="fas fa-spinner fa-spin fa-2x" style="margin-bottom: 1rem; color: var(--color-primary);"></i>
+        <div>Processing...</div>
+    </div>
+</div>
+
+<script>
+// Format timestamps to be more readable
+document.addEventListener('DOMContentLoaded', function() {
+    const timestamps = document.querySelectorAll('.next-run-time');
+    timestamps.forEach(function(el) {
+        const timestamp = el.getAttribute('data-timestamp');
+        if (timestamp) {
+            const date = new Date(timestamp);
+            el.textContent = date.toLocaleString();
+        }
+    });
+});
+
+// Filter jobs by status
+function filterJobs() {
+    const filter = document.getElementById('status-filter').value;
+    const rows = document.querySelectorAll('.task-row');
+    
+    rows.forEach(function(row) {
+        const status = row.querySelector('.status-badge').textContent.toLowerCase();
+        if (!filter || status.includes(filter)) {
+            row.style.display = '';
+        } else {
+            row.style.display = 'none';
+        }
+    });
+}
+
+// Show loading overlay
+function showLoading() {
+    document.getElementById('loading-overlay').style.display = 'flex';
+}
+
+// Hide loading overlay
+function hideLoading() {
+    document.getElementById('loading-overlay').style.display = 'none';
+}
+
+// Show success message
+function showSuccess(message) {
+    const alert = document.createElement('div');
+    alert.className = 'alert alert-success';
+    alert.textContent = message;
+    document.getElementById('alerts').appendChild(alert);
+    setTimeout(() => alert.remove(), 5000);
+}
+
+// Show error message
+function showError(message) {
+    const alert = document.createElement('div');
+    alert.className = 'alert alert-danger';
+    alert.textContent = message;
+    document.getElementById('alerts').appendChild(alert);
+    setTimeout(() => alert.remove(), 5000);
+}
+
+// Refresh scheduler data
+async function refreshScheduler() {
+    const btn = document.getElementById('refresh-btn');
+    const originalHTML = btn.innerHTML;
+    
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Refreshing...';
+    btn.disabled = true;
+    
+    try {
+        location.reload();
+    } catch (error) {
+        showError('Failed to refresh scheduler data');
+        btn.innerHTML = originalHTML;
+        btn.disabled = false;
+    }
+}
+
+// Trigger job manually
+async function triggerJob(jobId) {
+    if (!confirm(`Are you sure you want to trigger the job "${jobId}" now?`)) {
+        return;
+    }
+    
+    showLoading();
+    
+    try {
+        const response = await fetchWithCSRF(`/admin/tasks/trigger/${jobId}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok && data.success) {
+            showSuccess(`Job "${jobId}" triggered successfully`);
+        } else {
+            showError(data.message || 'Failed to trigger job');
+        }
+    } catch (error) {
+        showError('Failed to trigger job: ' + error.message);
+    } finally {
+        hideLoading();
+    }
+}
+
+// Pause job
+async function pauseJob(jobId) {
+    if (!confirm(`Are you sure you want to pause the job "${jobId}"?`)) {
+        return;
+    }
+    
+    showLoading();
+    
+    try {
+        const response = await fetchWithCSRF(`/admin/tasks/pause/${jobId}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok && data.success) {
+            showSuccess(`Job "${jobId}" paused successfully`);
+            // Update UI
+            document.getElementById(`status-${jobId}`).textContent = 'Paused';
+            document.getElementById(`status-${jobId}`).className = 'status-badge status-paused';
+            document.getElementById(`pause-${jobId}`).style.display = 'none';
+            document.getElementById(`resume-${jobId}`).style.display = 'inline-block';
+        } else {
+            showError(data.message || 'Failed to pause job');
+        }
+    } catch (error) {
+        showError('Failed to pause job: ' + error.message);
+    } finally {
+        hideLoading();
+    }
+}
+
+// Resume job
+async function resumeJob(jobId) {
+    if (!confirm(`Are you sure you want to resume the job "${jobId}"?`)) {
+        return;
+    }
+    
+    showLoading();
+    
+    try {
+        const response = await fetchWithCSRF(`/admin/tasks/resume/${jobId}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok && data.success) {
+            showSuccess(`Job "${jobId}" resumed successfully`);
+            // Update UI
+            document.getElementById(`status-${jobId}`).textContent = 'Running';
+            document.getElementById(`status-${jobId}`).className = 'status-badge status-running';
+            document.getElementById(`pause-${jobId}`).style.display = 'inline-block';
+            document.getElementById(`resume-${jobId}`).style.display = 'none';
+        } else {
+            showError(data.message || 'Failed to resume job');
+        }
+    } catch (error) {
+        showError('Failed to resume job: ' + error.message);
+    } finally {
+        hideLoading();
+    }
+}
+</script>
+{% endblock %}

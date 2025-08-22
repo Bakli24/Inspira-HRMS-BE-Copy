@@ -1,0 +1,763 @@
+{% extends "base.html" %}
+
+{% block title %}Employees{% endblock %}
+{% block page_title %}Employee Management{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="/admin/static/css/components/pagination.css">
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="header-content">
+        <h2 class="page-title">Employees</h2>
+        <p class="page-subtitle">Manage employee records and information</p>
+    </div>
+    <div class="header-actions">
+        <a href="/admin/employees/create" class="action-btn primary">
+            <i class="fas fa-plus"></i>
+            Add Employee
+        </a>
+    </div>
+</div>
+
+<div class="list-card">
+    <div class="list-header">
+        <div class="header-info">
+            <h3 class="list-title">All Employees</h3>
+            <p class="list-subtitle">{{ total }} employees found (Page {{ page }} of {{ total_pages }})</p>
+        </div>
+        <div class="header-controls">
+            <form method="get" class="search-form" id="filter-form">
+                <input type="text" 
+                       class="search-input" 
+                       name="search"
+                       value="{{ current_search }}"
+                       placeholder="Search employees..."
+                       id="search-input">
+                <select class="filter-select" name="status" onchange="this.form.submit()">
+                    <option value="">All Status</option>
+                    <option value="active" {% if current_status == "active" %}selected{% endif %}>Active</option>
+                    <option value="inactive" {% if current_status == "inactive" %}selected{% endif %}>Inactive</option>
+                    <option value="terminated" {% if current_status == "terminated" %}selected{% endif %}>Terminated</option>
+                </select>
+                <select class="filter-select" name="department_id" onchange="this.form.submit()">
+                    <option value="">All Departments</option>
+                    {% for dept in departments %}
+                        <option value="{{ dept.id }}" {% if current_department_id == dept.id|string %}selected{% endif %}>
+                            {{ dept.name }}
+                        </option>
+                    {% endfor %}
+                </select>
+                <input type="hidden" name="page" value="1">
+            </form>
+        </div>
+    </div>
+    
+    <div class="table-container">
+        <table class="data-table" id="employees-table">
+            <thead>
+                <tr>
+                    <th>Employee</th>
+                    <th>Employee ID</th>
+                    <th>Department</th>
+                    <th>Job Title</th>
+                    <th>Roles</th>
+                    <th>Status</th>
+                    <th>Join Date</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for emp_data in employees_with_roles %}
+                {% set employee = emp_data.employee %}
+                {% set roles = emp_data.roles %}
+                <tr data-searchable>
+                    <td>
+                        <div class="user-info">
+                            <div class="user-avatar">
+                                {{ employee.first_name[0] }}{{ employee.last_name[0] }}
+                            </div>
+                            <div class="user-details">
+                                <div class="user-name">{{ employee.full_name }}</div>
+                                <div class="user-email">{{ employee.email }}</div>
+                                <div class="user-badges">
+                                    {% if employee.is_admin %}
+                                        <span class="status-badge admin">Admin</span>
+                                    {% endif %}
+                                    {% if employee.is_hr %}
+                                        <span class="status-badge hr">HR</span>
+                                    {% endif %}
+                                    {% if employee.is_manager %}
+                                        <span class="status-badge manager">Manager</span>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        <span class="code-badge">{{ employee.employee_id }}</span>
+                    </td>
+                    <td>
+                        {% if employee.department %}
+                            <div class="department-info">
+                                <span class="department-name">{{ employee.department.name }}</span>
+                                {% if employee.department.code %}
+                                <span class="department-code">{{ employee.department.code }}</span>
+                                {% endif %}
+                            </div>
+                        {% else %}
+                            <span class="text-muted">Not Assigned</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if employee.job_title %}
+                            <span class="job-title">{{ employee.job_title }}</span>
+                        {% else %}
+                            <span class="text-muted">Not Specified</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if roles %}
+                            <div class="roles-list">
+                                {% for role in roles[:2] %}
+                                    <span class="role-badge">{{ role.name }}</span>
+                                {% endfor %}
+                                {% if roles|length > 2 %}
+                                    <span class="role-badge more" data-tooltip="{{ roles[2:] | map(attribute='name') | join(', ') }}">
+                                        +{{ roles|length - 2 }} more
+                                    </span>
+                                {% endif %}
+                            </div>
+                        {% else %}
+                            <span class="text-muted">No roles</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if employee.is_active %}
+                            <span class="status-badge active">
+                                <span class="status-indicator status-online"></span>
+                                Active
+                            </span>
+                        {% else %}
+                            <span class="status-badge inactive">
+                                <span class="status-indicator status-offline"></span>
+                                Inactive
+                            </span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if employee.date_joined %}
+                            <div class="date-info">
+                                <span class="date-primary">{{ employee.date_joined.strftime('%b %d, %Y') }}</span>
+                                <span class="date-secondary">{{ employee.date_joined.strftime('%A') }}</span>
+                            </div>
+                        {% else %}
+                            <span class="text-muted">Not set</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div class="action-buttons">
+                            <a href="/admin/employees/{{ employee.id }}" 
+                               class="table-action view"
+                               title="View Details">
+                                <i class="fas fa-eye"></i>
+                            </a>
+                            <a href="/admin/employees/{{ employee.id }}/edit" 
+                               class="table-action edit"
+                               title="Edit">
+                                <i class="fas fa-edit"></i>
+                            </a>
+                            <a href="/admin/employees/{{ employee.id }}/assignments" 
+                               class="table-action info"
+                               title="Manage Assignments">
+                                <i class="fas fa-tasks"></i>
+                            </a>
+                            <button class="table-action delete" 
+                                    onclick="deactivateEmployee('{{ employee.id }}')"
+                                    title="Deactivate">
+                                <i class="fas fa-user-slash"></i>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="8" class="empty-state">
+                        <div class="empty-content">
+                            <i class="fas fa-users empty-icon"></i>
+                            <h4 class="empty-title">No Employees Found</h4>
+                            <p class="empty-text">No employees have been created yet.</p>
+                            <a href="/admin/employees/create" class="action-btn primary">
+                                <i class="fas fa-plus"></i>
+                                Create First Employee
+                            </a>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    
+    
+    <!-- Pagination -->
+    {% set item_type = "employees" %}
+    {% include "components/pagination.html" %}
+</div>
+
+<style>
+/* Page Header */
+.page-header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2rem;
+    align-items: start;
+    margin-bottom: 2rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border-default);
+}
+
+.header-content {
+    min-width: 0;
+}
+
+.page-title {
+    font-size: 1.875rem;
+    font-weight: 700;
+    margin: 0 0 0.5rem 0;
+    color: var(--text-primary);
+}
+
+.page-subtitle {
+    color: var(--text-secondary);
+    margin: 0;
+    font-size: 0.875rem;
+}
+
+.header-actions {
+    display: flex;
+    gap: 0.75rem;
+    flex-shrink: 0;
+}
+
+.action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    border-radius: 6px;
+    text-decoration: none;
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: all 0.2s ease;
+    border: none;
+    cursor: pointer;
+}
+
+.action-btn.primary {
+    background: var(--color-primary);
+    color: white;
+    border: 1px solid var(--color-primary);
+}
+
+.action-btn.primary:hover {
+    background: var(--color-primary-dark);
+    border-color: var(--color-primary-dark);
+}
+
+/* List Card */
+.list-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.list-header {
+    background: var(--bg-subtle);
+    border-bottom: 1px solid var(--border-default);
+    padding: 1.5rem;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2rem;
+    align-items: start;
+}
+
+.header-info {
+    min-width: 0;
+}
+
+.list-title {
+    font-size: 1.25rem;
+    font-weight: 600;
+    margin: 0 0 0.25rem 0;
+    color: var(--text-primary);
+}
+
+.list-subtitle {
+    margin: 0;
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+}
+
+.header-controls {
+    display: flex;
+    gap: 0.75rem;
+    flex-shrink: 0;
+}
+
+.search-form {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+}
+
+.search-input, .filter-select {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: 0.875rem;
+}
+
+.search-input {
+    width: 250px;
+}
+
+.filter-select {
+    width: 150px;
+}
+
+.search-input:focus, .filter-select:focus {
+    outline: none;
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px var(--color-primary-alpha);
+}
+
+/* Data Table */
+.table-container {
+    overflow-x: auto;
+}
+
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+}
+
+.data-table th {
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+    font-weight: 600;
+    padding: 0.75rem 1rem;
+    text-align: left;
+    border-bottom: 1px solid var(--border-default);
+    font-size: 0.8125rem;
+    text-transform: uppercase;
+    letter-spacing: 0.025em;
+}
+
+.data-table td {
+    padding: 1rem;
+    border-bottom: 1px solid var(--border-default);
+    color: var(--text-primary);
+}
+
+.data-table tr:hover {
+    background: var(--bg-subtle);
+}
+
+/* User Info */
+.user-info {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.user-avatar {
+    width: 32px;
+    height: 32px;
+    background: var(--color-primary);
+    color: white;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.8rem;
+    font-weight: bold;
+    flex-shrink: 0;
+}
+
+.user-details {
+    min-width: 0;
+}
+
+.user-name {
+    font-weight: 500;
+    color: var(--text-primary);
+    margin-bottom: 0.125rem;
+}
+
+.user-email {
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+    margin-bottom: 0.25rem;
+}
+
+.user-badges {
+    display: flex;
+    gap: 0.25rem;
+    flex-wrap: wrap;
+}
+
+/* Badges and Text */
+.code-badge {
+    background: var(--bg-subtle);
+    color: var(--color-primary);
+    padding: 0.25rem 0.5rem;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    border: 1px solid var(--border-default);
+}
+
+.department-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+}
+
+.department-name {
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+.department-code {
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+}
+
+.job-title {
+    color: var(--text-primary);
+}
+
+.text-muted {
+    color: var(--text-secondary);
+    font-style: italic;
+}
+
+.roles-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.role-badge {
+    background: var(--info-bg);
+    color: var(--info-text);
+    padding: 0.125rem 0.5rem;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    width: fit-content;
+}
+
+.status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.25rem 0.75rem;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.status-badge.active {
+    background: var(--success-bg);
+    color: var(--success-text);
+}
+
+.status-badge.inactive {
+    background: var(--warning-bg);
+    color: var(--warning-text);
+}
+
+.status-badge.admin {
+    background: var(--color-danger-light);
+    color: var(--color-danger);
+}
+
+.status-badge.hr {
+    background: var(--color-warning-light);
+    color: var(--color-warning);
+}
+
+.status-badge.manager {
+    background: var(--color-info-light);
+    color: var(--color-info);
+}
+
+.status-indicator {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+}
+
+.status-online {
+    background: var(--success-text);
+}
+
+.status-offline {
+    background: var(--warning-text);
+}
+
+.date-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+}
+
+.date-primary {
+    color: var(--text-primary);
+    font-size: 0.8125rem;
+}
+
+.date-secondary {
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+}
+
+/* Action Buttons */
+.action-buttons {
+    display: flex;
+    gap: 0.25rem;
+}
+
+.table-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    color: var(--text-secondary);
+    text-decoration: none;
+    border: none;
+    background: transparent;
+    transition: all 0.2s ease;
+    cursor: pointer;
+}
+
+.table-action:hover {
+    background: var(--bg-subtle);
+}
+
+.table-action.view:hover {
+    color: var(--color-primary);
+}
+
+.table-action.edit:hover {
+    color: var(--color-success);
+}
+
+.table-action.info:hover {
+    color: var(--color-info);
+}
+
+.table-action.delete:hover {
+    color: var(--color-danger);
+}
+
+/* Empty State */
+.empty-state {
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+.empty-content {
+    padding: 3rem 2rem;
+}
+
+.empty-icon {
+    font-size: 3rem;
+    margin-bottom: 1rem;
+    opacity: 0.5;
+}
+
+.empty-title {
+    font-size: 1.25rem;
+    font-weight: 600;
+    margin: 0 0 0.5rem 0;
+    color: var(--text-primary);
+}
+
+.empty-text {
+    margin: 0 0 1.5rem 0;
+    font-size: 0.875rem;
+}
+
+/* Responsive Design */
+@media (max-width: 768px) {
+    .page-header {
+        grid-template-columns: 1fr;
+        gap: 1rem;
+    }
+    
+    .header-actions {
+        width: 100%;
+        justify-content: stretch;
+    }
+    
+    .action-btn {
+        flex: 1;
+        justify-content: center;
+    }
+    
+    .list-header {
+        grid-template-columns: 1fr;
+        gap: 1rem;
+    }
+    
+    .header-controls {
+        width: 100%;
+        justify-content: stretch;
+    }
+    
+    .search-form {
+        flex-direction: column;
+        gap: 0.5rem;
+        width: 100%;
+    }
+    
+    .search-input, .filter-select {
+        width: 100%;
+        max-width: none;
+    }
+    
+    .data-table {
+        font-size: 0.8125rem;
+    }
+    
+    .data-table th,
+    .data-table td {
+        padding: 0.5rem 0.75rem;
+    }
+    
+    .user-info {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.5rem;
+    }
+    
+    .user-avatar {
+        align-self: flex-start;
+    }
+    
+    .action-buttons {
+        flex-wrap: wrap;
+        gap: 0.25rem;
+    }
+    
+    .table-action {
+        width: 28px;
+        height: 28px;
+        font-size: 0.75rem;
+    }
+}
+
+@media (max-width: 480px) {
+    .page-header {
+        margin-bottom: 1rem;
+        padding-bottom: 1rem;
+    }
+    
+    .page-title {
+        font-size: 1.5rem;
+    }
+    
+    .list-header {
+        padding: 1rem;
+    }
+    
+    .list-title {
+        font-size: 1.125rem;
+    }
+    
+    .search-input, .filter-select {
+        padding: 0.75rem;
+        font-size: 0.875rem;
+        min-height: 44px; /* Touch-friendly */
+    }
+    
+    .data-table th,
+    .data-table td {
+        padding: 0.5rem;
+    }
+    
+    .user-details {
+        width: 100%;
+    }
+    
+    .user-name {
+        font-size: 0.875rem;
+    }
+    
+    .user-email {
+        font-size: 0.8125rem;
+    }
+    
+    /* Hide less important columns on very small screens */
+    .data-table th:nth-child(3),
+    .data-table td:nth-child(3),
+    .data-table th:nth-child(4),
+    .data-table td:nth-child(4),
+    .data-table th:nth-child(7),
+    .data-table td:nth-child(7) {
+        display: none;
+    }
+}
+
+</style>
+
+<script>
+function deactivateEmployee(employeeId) {
+    if (confirm('Are you sure you want to deactivate this employee? This action cannot be undone.')) {
+        fetch(`/admin/employees/${employeeId}/deactivate`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            }
+        })
+        .then(response => {
+            if (response.ok) {
+                location.reload();
+            } else {
+                alert('Failed to deactivate employee.');
+            }
+        })
+        .catch(error => {
+            alert('Error deactivating employee: ' + error.message);
+        });
+    }
+}
+
+// Search functionality with form submission
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.querySelector('input[name="search"]');
+    const searchForm = document.querySelector('.search-form');
+    
+    if (searchInput && searchForm) {
+        let searchTimeout;
+        
+        searchInput.addEventListener('input', function() {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => {
+                searchForm.submit();
+            }, 500); // Debounce search for 500ms
+        });
+    }
+});
+</script>
+{% endblock %}

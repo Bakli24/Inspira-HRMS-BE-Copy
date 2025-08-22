@@ -1,0 +1,329 @@
+{% extends "base.html" %}
+
+{% block title %}{{ permission.display_name }} - Permission Details{% endblock %}
+{% block page_title %}Permission Details{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2>{{ permission.display_name }}</h2>
+        <p class="text-muted">{{ permission.description }}</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="/admin/roles" class="btn btn-secondary">
+            <i class="fas fa-arrow-left"></i>
+            Back to Roles
+        </a>
+        {% if not permission.is_system_permission %}
+        <button class="btn btn-primary" onclick="editPermission('{{ permission.id }}')">
+            <i class="fas fa-edit"></i>
+            Edit Permission
+        </button>
+        {% endif %}
+    </div>
+</div>
+
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
+    
+    <!-- Permission Information -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">🛡️ Permission Information</h3>
+        </div>
+        <div style="padding: 1.5rem;">
+            <div class="info-grid">
+                <div class="info-item">
+                    <label>Permission Name:</label>
+                    <span class="value">{{ permission.name }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Display Name:</label>
+                    <span class="value">{{ permission.display_name }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Module:</label>
+                    <span class="badge badge-info">{{ permission.module }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Action:</label>
+                    <span class="badge badge-warning">{{ permission.action }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Scope:</label>
+                    <span class="badge badge-secondary">{{ permission.scope }}</span>
+                </div>
+                <div class="info-item">
+                    <label>System Permission:</label>
+                    <span class="badge {% if permission.is_system_permission %}badge-warning{% else %}badge-success{% endif %}">
+                        {% if permission.is_system_permission %}System{% else %}Custom{% endif %}
+                    </span>
+                </div>
+                <div class="info-item">
+                    <label>Status:</label>
+                    <span class="badge {% if permission.is_active %}badge-success{% else %}badge-error{% endif %}">
+                        {% if permission.is_active %}Active{% else %}Inactive{% endif %}
+                    </span>
+                </div>
+                <div class="info-item">
+                    <label>Created:</label>
+                    <span class="value">{{ permission.created_at.strftime('%Y-%m-%d %H:%M') if permission.created_at else 'Unknown' }}</span>
+                </div>
+            </div>
+            
+            {% if permission.description %}
+            <div class="info-item" style="margin-top: 1rem;">
+                <label>Description:</label>
+                <p class="description">{{ permission.description }}</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    
+    <!-- Permission Statistics -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">📊 Permission Usage</h3>
+        </div>
+        <div style="padding: 1.5rem;">
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <div class="stat-number">{{ roles|length }}</div>
+                    <div class="stat-label">Total Roles</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-number">{{ roles|selectattr("is_granted")|list|length }}</div>
+                    <div class="stat-label">Granted To</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-number">{{ roles|selectattr("is_active")|list|length }}</div>
+                    <div class="stat-label">Active Roles</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-number">{{ permission.module }}</div>
+                    <div class="stat-label">Module</div>
+                </div>
+            </div>
+            
+            <!-- Permission Scope Explanation -->
+            <div style="margin-top: 1.5rem; padding: 1rem; background: var(--bg-secondary); border-radius: 8px;">
+                <h5 style="margin-bottom: 0.5rem;">🔍 Scope Explanation</h5>
+                <p style="margin: 0; font-size: 0.9rem; color: var(--text-secondary);">
+                    {% if permission.scope == 'SELF' %}
+                        This permission applies only to the user's own data and records.
+                    {% elif permission.scope == 'TEAM' %}
+                        This permission applies to the user's direct team members and reports.
+                    {% elif permission.scope == 'DEPARTMENT' %}
+                        This permission applies to all users within the same department.
+                    {% elif permission.scope == 'ORGANIZATION' %}
+                        This permission applies to all users across the entire organization.
+                    {% elif permission.scope == 'ALL' %}
+                        This permission provides global access across all organizational boundaries.
+                    {% else %}
+                        Custom scope with specific access restrictions.
+                    {% endif %}
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Roles with this Permission -->
+<div class="card" style="margin-top: 1.5rem;">
+    <div class="card-header">
+        <h3 class="card-title">🔑 Roles with this Permission ({{ roles|length }})</h3>
+    </div>
+    
+    <div class="table-container">
+        <table class="table" id="roles-table">
+            <thead>
+                <tr>
+                    <th>Role</th>
+                    <th>Type</th>
+                    <th>Status</th>
+                    <th>Access</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if roles %}
+                    {% for role in roles %}
+                    <tr>
+                        <td>
+                            <div>
+                                <strong>{{ role.display_name }}</strong>
+                                <br>
+                                <small class="text-muted">{{ role.name }}</small>
+                            </div>
+                        </td>
+                        <td>
+                            <span class="badge badge-info">{{ role.role_type }}</span>
+                        </td>
+                        <td>
+                            <span class="badge {% if role.is_active %}badge-success{% else %}badge-error{% endif %}">
+                                {% if role.is_active %}Active{% else %}Inactive{% endif %}
+                            </span>
+                        </td>
+                        <td>
+                            <span class="badge {% if role.is_granted %}badge-success{% else %}badge-error{% endif %}">
+                                {% if role.is_granted %}Granted{% else %}Denied{% endif %}
+                            </span>
+                        </td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary" 
+                                    onclick="viewRole('{{ role.id }}')"
+                                    title="View Role Details">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="5" class="text-center text-muted">
+                            <div style="padding: 2rem;">
+                                <i class="fas fa-users fa-3x mb-3"></i>
+                                <h4>No Roles Assigned</h4>
+                                <p>This permission has not been assigned to any roles yet.</p>
+                                <button class="btn btn-primary" onclick="assignToRoles('{{ permission.id }}')">
+                                    <i class="fas fa-plus"></i>
+                                    Assign to Roles
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Action Guidelines -->
+<div class="card" style="margin-top: 1.5rem;">
+    <div class="card-header">
+        <h3 class="card-title">📋 Action Guidelines</h3>
+    </div>
+    <div style="padding: 1.5rem;">
+        <div class="action-guide">
+            <h5>{{ permission.action }} Action Explanation:</h5>
+            <p>
+                {% if permission.action == 'READ' %}
+                    This permission allows users to view and read data but not modify it. Users can access information for viewing and reporting purposes.
+                {% elif permission.action == 'READ_WRITE' %}
+                    This permission allows users to both view and modify data. Users can create, update, and manage records within their scope.
+                {% elif permission.action == 'DELETE' %}
+                    This permission allows users to delete or remove data. This is typically a high-privilege action requiring careful assignment.
+                {% elif permission.action == 'APPROVE' %}
+                    This permission allows users to approve or reject requests and workflows. This enables supervisory and management functions.
+                {% elif permission.action == 'ADMIN' %}
+                    This permission provides administrative access with full control over the module. This should be assigned only to trusted administrators.
+                {% else %}
+                    Custom action with specific operational permissions defined by the system.
+                {% endif %}
+            </p>
+        </div>
+    </div>
+</div>
+
+<style>
+.info-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+}
+
+.info-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.info-item label {
+    font-weight: 600;
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.info-item .value {
+    font-weight: 500;
+}
+
+.info-item .description {
+    margin: 0;
+    color: var(--text-primary);
+    line-height: 1.5;
+}
+
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1rem;
+}
+
+.stat-item {
+    text-align: center;
+    padding: 1rem;
+    background: var(--bg-secondary);
+    border-radius: 8px;
+}
+
+.stat-number {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--accent-primary);
+    margin-bottom: 0.25rem;
+}
+
+.stat-label {
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+    font-weight: 500;
+}
+
+.action-guide {
+    background: var(--bg-secondary);
+    padding: 1.5rem;
+    border-radius: 8px;
+    border-left: 4px solid var(--accent-primary);
+}
+
+.action-guide h5 {
+    margin-top: 0;
+    color: var(--accent-primary);
+}
+
+.action-guide p {
+    margin-bottom: 0;
+    line-height: 1.6;
+}
+
+.badge {
+    font-size: 0.7rem;
+    padding: 0.25rem 0.5rem;
+}
+
+.table td {
+    vertical-align: middle;
+}
+</style>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function viewRole(roleId) {
+    window.location.href = `/admin/roles/${roleId}`;
+}
+
+function editPermission(permissionId) {
+    alert('Permission editing functionality will be implemented in the next version.');
+}
+
+function assignToRoles(permissionId) {
+    alert('Role assignment functionality will be implemented in the next version.');
+}
+
+console.log('🛡️ Permission detail page loaded');
+console.log(`🔑 Permission is assigned to ${document.querySelectorAll('#roles-table tbody tr').length} roles`);
+</script>
+{% endblock %}
