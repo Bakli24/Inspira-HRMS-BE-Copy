@@ -111,7 +111,7 @@
                 <div class="info-group">
                     <label>Type</label>
                     <p>
-                        <span class="badge 
+                        <span class="badge
                             {% if location.location_type == 'OFFICE' %}badge-primary
                             {% elif location.location_type == 'REMOTE' %}badge-success
                             {% elif location.location_type == 'HYBRID' %}badge-info
@@ -189,14 +189,14 @@
             <div class="card-header">
                 <div class="d-flex justify-content-between align-items-center">
                     <h3 class="card-title">Base Employees ({{ stats.total_base_employees }})</h3>
-                    <input type="text" 
-                           class="form-control" 
-                           placeholder="Search employees..." 
+                    <input type="text"
+                           class="form-control"
+                           placeholder="Search employees..."
                            data-search="#base-employees-table"
                            style="width: 200px;">
                 </div>
             </div>
-            
+
             <div class="table-container">
                 <table class="table" id="base-employees-table">
                     <thead>
@@ -230,7 +230,7 @@
                                 {% endif %}
                             </td>
                             <td>
-                                <a href="/admin/employees/{{ employee.id }}" 
+                                <a href="/admin/employees/{{ employee.id }}"
                                    class="btn btn-sm btn-secondary"
                                    title="View Employee">
                                     <i class="fas fa-eye"></i>
@@ -256,14 +256,14 @@
             <div class="card-header">
                 <div class="d-flex justify-content-between align-items-center">
                     <h3 class="card-title">Projects at This Location ({{ stats.total_projects }})</h3>
-                    <input type="text" 
-                           class="form-control" 
-                           placeholder="Search projects..." 
+                    <input type="text"
+                           class="form-control"
+                           placeholder="Search projects..."
                            data-search="#projects-table"
                            style="width: 200px;">
                 </div>
             </div>
-            
+
             <div class="table-container">
                 <table class="table" id="projects-table">
                     <thead>
@@ -291,7 +291,7 @@
                                 <span class="badge badge-info">{{ project.current_team_size }} members</span>
                             </td>
                             <td>
-                                <span class="badge 
+                                <span class="badge
                                     {% if project.status == 'PLANNING' %}badge-secondary
                                     {% elif project.status == 'ACTIVE' %}badge-success
                                     {% elif project.status == 'ON_HOLD' %}badge-warning
@@ -302,7 +302,7 @@
                                 </span>
                             </td>
                             <td>
-                                <a href="/admin/projects/{{ project.id }}" 
+                                <a href="/admin/projects/{{ project.id }}"
                                    class="btn btn-sm btn-secondary"
                                    title="View Project">
                                     <i class="fas fa-eye"></i>
@@ -397,7 +397,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const searchTerm = this.value.toLowerCase();
             const table = document.querySelector(this.dataset.search);
             const rows = table.querySelectorAll('tbody tr[data-searchable]');
-            
+
             rows.forEach(row => {
                 const text = row.textContent.toLowerCase();
                 row.style.display = text.includes(searchTerm) ? '' : 'none';

@@ -14,14 +14,12 @@ class Location(Base):
 
     __tablename__ = "locations"
 
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
-    location_code: Mapped[str] = mapped_column(String(100), unique=True, nullable=False) # Increased from String(20)
-    location_type: Mapped[LocationTypeEnum] = mapped_column(
-        Enum(LocationTypeEnum), nullable=False
-    )
+    location_code: Mapped[str] = mapped_column(
+        String(100), unique=True, nullable=False
+    )  # Increased from String(20)
+    location_type: Mapped[LocationTypeEnum] = mapped_column(Enum(LocationTypeEnum), nullable=False)
 
     # Address details
     address_line1: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -38,7 +36,7 @@ class Location(Base):
     longitude: Mapped[float | None] = mapped_column(Numeric(11, 8), nullable=True)
 
     # Contact information
-    phone: Mapped[str | None] = mapped_column(String(50)) # Increased from String(20)
+    phone: Mapped[str | None] = mapped_column(String(50))  # Increased from String(20)
     email: Mapped[str | None] = mapped_column(String(255))
 
     # Operational details
@@ -51,9 +49,7 @@ class Location(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
-    created_by: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("employees.id")
-    )
+    created_by: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"))
 
     # Relationships
     country = relationship("Country", back_populates="locations")

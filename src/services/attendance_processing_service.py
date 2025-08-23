@@ -10,97 +10,90 @@ from decimal import Decimal
 from typing import List, Optional
 from uuid import UUID
 
-from sqlalchemy import and_, desc, select
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models.punch import PunchRecord, AttendanceRecord
-from src.services.shift_date_service import ShiftDateService
+from src.models.punch import AttendanceRecord, PunchRecord
 from src.services.base_service import BaseService
 from src.utils.validators import CommonValidators as validate
 
 
 class AttendanceProcessingService(BaseService[AttendanceRecord]):
     """Service to process punch records into attendance summaries"""
-    
+
     def __init__(self, db: AsyncSession):
         super().__init__(db, AttendanceRecord)
-    
+
     async def process_daily_attendance(
-        self,
-        employee_id: UUID,
-        attendance_date: date
+        self, employee_id: UUID, attendance_date: date
     ) -> Optional[AttendanceRecord]:
         """
         Process all punch records for an employee on a specific date into attendance record
-        
+
         Args:
             employee_id: Employee UUID
             attendance_date: Date to process attendance for
             session: Database session
-            
+
         Returns:
             Created or updated AttendanceRecord, or None if no punches found
         """
         # Add validation
         employee_id = validate.validate_uuid(employee_id, "Employee ID")
         validate.validate_required_field(attendance_date, "Attendance date")
-        
+
         # Get all punch records for this employee and date
         query = (
             select(PunchRecord)
             .where(
-                and_(
-                    PunchRecord.employee_id == employee_id,
-                    PunchRecord.date == attendance_date
-                )
+                and_(PunchRecord.employee_id == employee_id, PunchRecord.date == attendance_date)
             )
             .order_by(PunchRecord.created_at)
         )
-        
+
         # Add validation
         employee_id = validate.validate_uuid(employee_id, "Employee ID")
-        
+
         result = await self.db.execute(query)
         punch_records = result.scalars().all()
-        
+
         if not punch_records:
             print(f"No punch records found for employee {employee_id} on {attendance_date}")
             return None
-        
-        print(f"Processing {len(punch_records)} punch records for {employee_id} on {attendance_date}")
-        
+
+        print(
+            f"Processing {len(punch_records)} punch records for {employee_id} on {attendance_date}"
+        )
+
         # Calculate attendance data from punch records
         first_punch_in = None
         last_punch_out = None
-        total_hours = Decimal('0.00')
-        
+        total_hours = Decimal("0.00")
+
         for punch in punch_records:
             if punch.punch_in and (not first_punch_in or punch.punch_in < first_punch_in):
                 first_punch_in = punch.punch_in
-            
+
             if punch.punch_out and (not last_punch_out or punch.punch_out > last_punch_out):
                 last_punch_out = punch.punch_out
-            
+
             if punch.total_hours:
                 total_hours += punch.total_hours
-        
+
         # Determine attendance status
         attendance_status = self._determine_attendance_status(punch_records, total_hours)
-        
+
         # Check if attendance record already exists
-        existing_query = (
-            select(AttendanceRecord)
-            .where(
-                and_(
-                    AttendanceRecord.employee_id == employee_id,
-                    AttendanceRecord.attendance_date == attendance_date
-                )
+        existing_query = select(AttendanceRecord).where(
+            and_(
+                AttendanceRecord.employee_id == employee_id,
+                AttendanceRecord.attendance_date == attendance_date,
             )
         )
-        
+
         existing_result = await self.db.execute(existing_query)
         existing_record = existing_result.scalar_one_or_none()
-        
+
         if existing_record:
             # Update existing record
             existing_record.first_punch_in = first_punch_in
@@ -108,8 +101,10 @@ class AttendanceProcessingService(BaseService[AttendanceRecord]):
             existing_record.total_hours_worked = total_hours
             existing_record.attendance_status = attendance_status
             existing_record.updated_at = datetime.now(timezone.utc)
-            
-            print(f"Updated attendance record for {employee_id} on {attendance_date}: {attendance_status}")
+
+            print(
+                f"Updated attendance record for {employee_id} on {attendance_date}: {attendance_status}"
+            )
             return existing_record
         else:
             # Create new attendance record
@@ -119,45 +114,47 @@ class AttendanceProcessingService(BaseService[AttendanceRecord]):
                 first_punch_in=first_punch_in,
                 last_punch_out=last_punch_out,
                 total_hours_worked=total_hours,
-                attendance_status=attendance_status
+                attendance_status=attendance_status,
             )
-            
+
             self.db.add(attendance_record)
-            print(f"Created new attendance record for {employee_id} on {attendance_date}: {attendance_status}")
+            print(
+                f"Created new attendance record for {employee_id} on {attendance_date}: {attendance_status}"
+            )
             return attendance_record
-    
+
     def _determine_attendance_status(
-        self, 
-        punch_records: List[PunchRecord], 
-        total_hours: Decimal
+        self, punch_records: List[PunchRecord], total_hours: Decimal
     ) -> str:
         """
         Determine attendance status based on punch records and hours worked
-        
+
         Args:
             punch_records: List of punch records for the day
             total_hours: Total hours worked
-            
+
         Returns:
             Attendance status: PRESENT, ABSENT, LATE, EARLY_OUT, HALF_DAY
         """
-        
+
         if not punch_records:
             return "ABSENT"
-        
+
         # Check if employee punched in at all
         has_punch_in = any(record.punch_in for record in punch_records)
         if not has_punch_in:
             return "ABSENT"
-        
+
         # Check for incomplete punch (punch in without punch out)
-        incomplete_punches = [record for record in punch_records if record.punch_in and not record.punch_out]
+        incomplete_punches = [
+            record for record in punch_records if record.punch_in and not record.punch_out
+        ]
         if incomplete_punches:
             # Employee is still working or forgot to punch out
             return "PRESENT"
-        
+
         # Determine based on hours worked
-        if total_hours >= Decimal('8.0'):
+        if total_hours >= Decimal("8.0"):
             # Check if late or early out
             for record in punch_records:
                 if record.is_late:
@@ -165,109 +162,99 @@ class AttendanceProcessingService(BaseService[AttendanceRecord]):
                 if record.is_early_out:
                     return "EARLY_OUT"
             return "PRESENT"
-        elif total_hours >= Decimal('4.0'):
+        elif total_hours >= Decimal("4.0"):
             return "HALF_DAY"
-        elif total_hours > Decimal('0.0'):
+        elif total_hours > Decimal("0.0"):
             return "PRESENT"  # Some work done, even if short
         else:
             return "ABSENT"
-    
+
     async def process_employee_date_range(
-        self,
-        employee_id: UUID,
-        start_date: date,
-        end_date: date
+        self, employee_id: UUID, start_date: date, end_date: date
     ) -> List[AttendanceRecord]:
         """
         Process attendance for an employee across a date range
-        
+
         Args:
             employee_id: Employee UUID
             start_date: Start date (inclusive)
             end_date: End date (inclusive)
             session: Database session
-            
+
         Returns:
             List of processed attendance records
         """
-        
+
         print(f"Processing attendance for employee {employee_id} from {start_date} to {end_date}")
-        
+
         processed_records = []
         current_date = start_date
-        
+
         while current_date <= end_date:
             # Add validation
             employee_id = validate.validate_uuid(employee_id, "Employee ID")
             start_date, end_date = validate.validate_date_range(start_date, end_date)
-            
-            attendance_record = await self.process_daily_attendance(
-                employee_id, current_date
-            )
-            
+
+            attendance_record = await self.process_daily_attendance(employee_id, current_date)
+
             if attendance_record:
                 processed_records.append(attendance_record)
-            
+
             # Move to next date
             from datetime import timedelta
+
             current_date = current_date + timedelta(days=1)
-        
+
         print(f"Processed {len(processed_records)} attendance records for employee {employee_id}")
         return processed_records
-    
+
     async def _process_all_employees_for_date_internal(
-        self,
-        target_date: date
+        self, target_date: date
     ) -> List[AttendanceRecord]:
         """
         Process attendance for all employees who have punch records on a specific date
-        
+
         Args:
             target_date: Date to process
             session: Database session
-            
+
         Returns:
             List of processed attendance records
         """
-        
+
         # Get all employees who have punch records on this date
-        query = (
-            select(PunchRecord.employee_id)
-            .where(PunchRecord.date == target_date)
-            .distinct()
-        )
-        
+        query = select(PunchRecord.employee_id).where(PunchRecord.date == target_date).distinct()
+
         result = await self.db.execute(query)
         employee_ids = result.scalars().all()
-        
+
         print(f"Processing attendance for {len(employee_ids)} employees on {target_date}")
-        
+
         processed_records = []
         for employee_id in employee_ids:
-            attendance_record = await self.process_daily_attendance(
-                employee_id, target_date
-            )
-            
+            attendance_record = await self.process_daily_attendance(employee_id, target_date)
+
             if attendance_record:
                 processed_records.append(attendance_record)
-        
+
         await self.db.commit()
-        
-        print(f"Successfully processed {len(processed_records)} attendance records for {target_date}")
+
+        print(
+            f"Successfully processed {len(processed_records)} attendance records for {target_date}"
+        )
         return processed_records
-    
+
     @staticmethod
     async def process_all_employees_for_date(
-        target_date: date,
-        session: AsyncSession
+        target_date: date, session: AsyncSession
     ) -> List[AttendanceRecord]:
         """
         Static method to process attendance for all employees on a specific date
-        
+
         Args:
             target_date: Date to process
             session: Database session
-            
+
         Returns:
             List of processed attendance records
         """

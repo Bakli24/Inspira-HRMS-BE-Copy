@@ -26,10 +26,7 @@ from src.schemas.notification_schemas import (
     NotificationResponse,
     NotificationSearchFilters,
 )
-from src.services.notification_service import (
-    AttendanceRegularizationService,
-    NotificationService,
-)
+from src.services.notification_service import AttendanceRegularizationService, NotificationService
 
 router = APIRouter(prefix="/notifications", tags=["Notifications"])
 
@@ -53,7 +50,9 @@ def _get_category_description(category: NotificationCategory) -> str:
 
 @router.get("/", response_model=list[NotificationResponse])
 async def get_notifications(
-    notification_type: NotificationType | None = Query(None, description="Filter by notification type"),
+    notification_type: NotificationType | None = Query(
+        None, description="Filter by notification type"
+    ),
     category: NotificationCategory | None = Query(None, description="Filter by category"),
     unread_only: bool = Query(False, description="Show only unread notifications"),
     limit: int = Query(50, le=100, description="Maximum number of notifications to return"),
@@ -64,7 +63,7 @@ async def get_notifications(
     """Get notifications for the authenticated user"""
 
     notification_service = NotificationService(session)
-    
+
     notifications = await notification_service.get_user_notifications(
         user_id=current_user.id,
         notification_type=notification_type,
@@ -103,7 +102,9 @@ async def get_notifications(
 
 @router.get("/actions", response_model=list[NotificationResponse])
 async def get_action_notifications(
-    include_suggestions: bool = Query(True, description="Include auto-generated regularization suggestions"),
+    include_suggestions: bool = Query(
+        True, description="Include auto-generated regularization suggestions"
+    ),
     current_user: Employee = Depends(get_current_user),
     session: AsyncSession = Depends(get_async_session),
 ):
@@ -111,7 +112,7 @@ async def get_action_notifications(
 
     notification_service = NotificationService(session)
     regularization_service = AttendanceRegularizationService(session)
-    
+
     # Get existing action notifications
     notifications = await notification_service.get_action_notifications(current_user.id)
 
@@ -119,18 +120,21 @@ async def get_action_notifications(
     if include_suggestions:
         try:
             # Generate fresh regularization suggestions (don't persist them)
-            suggestion_notifications = await regularization_service.create_regularization_action_notifications(current_user.id)
-            
+            suggestion_notifications = (
+                await regularization_service.create_regularization_action_notifications(
+                    current_user.id
+                )
+            )
+
             # Filter out suggestions that might already exist as persisted notifications
             existing_titles = {notif.title for notif in notifications}
             new_suggestions = [
-                notif for notif in suggestion_notifications 
-                if notif.title not in existing_titles
+                notif for notif in suggestion_notifications if notif.title not in existing_titles
             ]
-            
+
             # Add the new suggestions to the list
             notifications.extend(new_suggestions)
-            
+
         except Exception as e:
             # Don't fail the entire request if suggestions fail
             print(f"Failed to generate regularization suggestions: {e}")
@@ -170,7 +174,7 @@ async def get_notification_counts(
     """Get notification counts for the authenticated user"""
 
     notification_service = NotificationService(session)
-    
+
     counts = await notification_service.get_notification_counts(current_user.id)
 
     return NotificationCountResponse(**counts)
@@ -181,29 +185,31 @@ async def get_notification_categories(
     current_user: Employee = Depends(get_current_user),
 ):
     """Get all available notification categories for filtering"""
-    
+
     categories = []
     for category in NotificationCategory:
         # Convert enum value to human-readable format
-        display_name = category.value.replace('_', ' ').title()
-        categories.append({
-            "value": category.value,
-            "display_name": display_name,
-            "description": _get_category_description(category)
-        })
-    
+        display_name = category.value.replace("_", " ").title()
+        categories.append(
+            {
+                "value": category.value,
+                "display_name": display_name,
+                "description": _get_category_description(category),
+            }
+        )
+
     return {
         "categories": categories,
         "notification_types": [
             {"value": "ACTION", "display_name": "Action Required"},
-            {"value": "READ", "display_name": "Information"}
+            {"value": "READ", "display_name": "Information"},
         ],
         "priorities": [
             {"value": "LOW", "display_name": "Low"},
             {"value": "NORMAL", "display_name": "Normal"},
             {"value": "HIGH", "display_name": "High"},
-            {"value": "URGENT", "display_name": "Urgent"}
-        ]
+            {"value": "URGENT", "display_name": "Urgent"},
+        ],
     }
 
 
@@ -215,8 +221,10 @@ async def get_notification_counts_by_category(
     """Get notification counts grouped by category for the authenticated user"""
 
     notification_service = NotificationService(session)
-    
-    counts_by_category = await notification_service.get_notification_counts_by_category(current_user.id)
+
+    counts_by_category = await notification_service.get_notification_counts_by_category(
+        current_user.id
+    )
 
     return {
         "counts_by_category": counts_by_category,
@@ -224,11 +232,11 @@ async def get_notification_counts_by_category(
         "categories": [
             {
                 "category": category.value,
-                "display_name": category.value.replace('_', ' ').title(),
-                "unread_count": counts_by_category.get(category.value, 0)
+                "display_name": category.value.replace("_", " ").title(),
+                "unread_count": counts_by_category.get(category.value, 0),
             }
             for category in NotificationCategory
-        ]
+        ],
     }
 
 
@@ -241,14 +249,11 @@ async def mark_notification_read(
     """Mark a notification as read"""
 
     notification_service = NotificationService(session)
-    
+
     success = await notification_service.mark_notification_read(notification_id, current_user.id)
 
     if not success:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Notification not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found")
 
     return {"message": "Notification marked as read"}
 
@@ -262,13 +267,14 @@ async def mark_notification_actioned(
     """Mark an action notification as completed"""
 
     notification_service = NotificationService(session)
-    
-    success = await notification_service.mark_notification_actioned(notification_id, current_user.id)
+
+    success = await notification_service.mark_notification_actioned(
+        notification_id, current_user.id
+    )
 
     if not success:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Action notification not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Action notification not found"
         )
 
     return {"message": "Notification marked as actioned"}
@@ -283,32 +289,36 @@ async def bulk_mark_notifications(
     """Bulk mark notifications as read and/or actioned"""
 
     notification_service = NotificationService(session)
-    
+
     success_count = 0
     failed_ids = []
-    
+
     for notification_id in bulk_request.notification_ids:
         try:
             if bulk_request.mark_as_read:
-                success = await notification_service.mark_notification_read(notification_id, current_user.id)
+                success = await notification_service.mark_notification_read(
+                    notification_id, current_user.id
+                )
                 if not success:
                     failed_ids.append(notification_id)
                     continue
-                    
+
             if bulk_request.mark_as_actioned:
-                success = await notification_service.mark_notification_actioned(notification_id, current_user.id)
+                success = await notification_service.mark_notification_actioned(
+                    notification_id, current_user.id
+                )
                 if not success:
                     failed_ids.append(notification_id)
                     continue
-                    
+
             success_count += 1
-            
+
         except Exception:
             failed_ids.append(notification_id)
 
     failed_count = len(failed_ids)
     total_count = len(bulk_request.notification_ids)
-    
+
     message = f"Successfully processed {success_count} of {total_count} notifications"
     if failed_count > 0:
         message += f", {failed_count} failed"
@@ -317,7 +327,7 @@ async def bulk_mark_notifications(
         success_count=success_count,
         failed_count=failed_count,
         failed_ids=failed_ids,
-        message=message
+        message=message,
     )
 
 
@@ -330,10 +340,9 @@ async def search_notifications(
     """Advanced search notifications with filters"""
 
     notification_service = NotificationService(session)
-    
+
     notifications = await notification_service.search_notifications(
-        user_id=current_user.id,
-        filters=filters
+        user_id=current_user.id, filters=filters
     )
 
     return [
@@ -365,6 +374,7 @@ async def search_notifications(
 
 # Attendance Regularization Endpoints
 
+
 @router.get("/attendance/missing-punches", response_model=list[MissingPunchResponse])
 async def get_missing_punches(
     start_date: date | None = Query(None, description="Start date for checking missing punches"),
@@ -375,7 +385,7 @@ async def get_missing_punches(
     """Get missing punch records that need regularization"""
 
     regularization_service = AttendanceRegularizationService(session)
-    
+
     missing_punches = await regularization_service.detect_missing_punches(
         employee_id=current_user.id,
         start_date=start_date,
@@ -402,12 +412,14 @@ async def create_regularization_alerts(
     """Create action notifications for missing punch regularization"""
 
     regularization_service = AttendanceRegularizationService(session)
-    
-    notifications = await regularization_service.create_regularization_action_notifications(current_user.id)
+
+    notifications = await regularization_service.create_regularization_action_notifications(
+        current_user.id
+    )
 
     return {
         "message": f"Created {len(notifications)} regularization alert(s)",
-        "notification_count": len(notifications)
+        "notification_count": len(notifications),
     }
 
 
@@ -457,10 +469,7 @@ async def create_regularization_request(
         )
 
     except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.get("/attendance/regularization", response_model=list[AttendanceRegularizationResponse])
@@ -472,7 +481,7 @@ async def get_regularization_history(
     """Get attendance regularization request history for the authenticated user"""
 
     regularization_service = AttendanceRegularizationService(session)
-    
+
     requests = await regularization_service.get_employee_regularization_history(
         employee_id=current_user.id,
         limit=limit,
@@ -507,7 +516,10 @@ async def get_regularization_history(
 
 # Manager Approval Endpoints
 
-@router.get("/manager/pending-regularizations", response_model=list[AttendanceRegularizationResponse])
+
+@router.get(
+    "/manager/pending-regularizations", response_model=list[AttendanceRegularizationResponse]
+)
 async def get_pending_regularizations(
     current_user: Employee = Depends(get_current_user),
     session: AsyncSession = Depends(get_async_session),
@@ -515,7 +527,7 @@ async def get_pending_regularizations(
     """Get pending attendance regularization requests for manager approval"""
 
     regularization_service = AttendanceRegularizationService(session)
-    
+
     requests = await regularization_service.get_pending_regularization_requests(current_user.id)
 
     return [
@@ -568,10 +580,7 @@ async def approve_regularization(
         return {"message": "Regularization request approved successfully"}
 
     except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.post("/manager/regularization/{request_id}/reject")
@@ -586,7 +595,7 @@ async def reject_regularization(
     if not approval_request.comments:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Comments are required when rejecting a request"
+            detail="Comments are required when rejecting a request",
         )
 
     regularization_service = AttendanceRegularizationService(session)
@@ -601,10 +610,7 @@ async def reject_regularization(
         return {"message": "Regularization request rejected"}
 
     except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.post("/manager/regularization/{request_id}/request-changes")
@@ -619,7 +625,7 @@ async def request_changes_regularization(
     if not approval_request.comments:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Comments are required when requesting changes"
+            detail="Comments are required when requesting changes",
         )
 
     regularization_service = AttendanceRegularizationService(session)
@@ -634,7 +640,4 @@ async def request_changes_regularization(
         return {"message": "Changes requested for regularization request"}
 
     except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))

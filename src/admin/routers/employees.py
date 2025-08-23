@@ -1,26 +1,26 @@
 """Employee management routes for admin portal"""
 
+from datetime import datetime
 from uuid import UUID
-from typing import Optional
-from fastapi import APIRouter, Depends, Query, Request, HTTPException
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select, func, or_, and_
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.admin.dependencies.auth import require_admin
 from src.admin.services.pagination import PaginationParams, PaginationResult
-from src.db.database import get_async_session, get_async_read_session
-from src.models.employee import Employee, EmployeeRole
-from src.models.departments import Department
-from src.models.rbac import Role, AuditLog
-from src.models.location import Location
-from src.models.project import Project
 from src.core.enums import AuditActionEnum, EmployeeStatusEnum, ModuleEnum
 from src.core.logging_config import get_logger
+from src.db.database import get_async_read_session, get_async_session
+from src.models.departments import Department
+from src.models.employee import Employee, EmployeeRole
+from src.models.location import Location
+from src.models.project import Project
+from src.models.rbac import Role
 from src.services.audit_service import AuditService
-from datetime import datetime
 
 router = APIRouter()
 templates = Jinja2Templates(directory="src/admin/templates")
@@ -30,14 +30,14 @@ logger = get_logger(__name__)
 async def sync_employee_role_flags(employee: Employee, db: AsyncSession):
     """Sync employee boolean flags based on assigned roles"""
     from src.core.enums import RoleTypeEnum
-    
+
     # Get all active roles for the employee
     result = await db.execute(
         select(Role)
         .join(EmployeeRole)
         .where(EmployeeRole.employee_id == employee.id)
-        .where(EmployeeRole.is_active == True)
-        .where(Role.is_active == True)
+        .where(EmployeeRole.is_active is True)
+        .where(Role.is_active is True)
     )
     active_roles = result.scalars().all()
 
@@ -75,10 +75,10 @@ async def employees_list(
     department_id: str = Query("", description="Filter by department"),
 ):
     """List all employees with pagination and search"""
-    
+
     # Create pagination params
     pagination = PaginationParams(page=page, per_page=per_page)
-    
+
     # Build base query with eager loading
     query = select(Employee).options(
         selectinload(Employee.department),
@@ -124,7 +124,11 @@ async def employees_list(
     total_employees = await db.scalar(count_query)
 
     # Apply pagination and ordering
-    query = query.order_by(Employee.date_joined.desc()).offset(pagination.offset).limit(pagination.limit)
+    query = (
+        query.order_by(Employee.date_joined.desc())
+        .offset(pagination.offset)
+        .limit(pagination.limit)
+    )
 
     # Execute query
     result = await db.execute(query)
@@ -136,12 +140,12 @@ async def employees_list(
         select(EmployeeRole.employee_id, Role)
         .join(Role, Role.id == EmployeeRole.role_id)
         .where(EmployeeRole.employee_id.in_(employee_ids))
-        .where(EmployeeRole.is_active == True)
-        .where(Role.is_active == True)
+        .where(EmployeeRole.is_active is True)
+        .where(Role.is_active is True)
         .order_by(Role.display_name)
     )
     roles_result = await db.execute(roles_query)
-    
+
     # Group roles by employee
     employee_roles_map = {}
     for emp_id, role in roles_result:
@@ -152,23 +156,19 @@ async def employees_list(
     # Combine employees with their roles
     employees_with_roles = []
     for employee in employees:
-        employees_with_roles.append({
-            "employee": employee,
-            "roles": employee_roles_map.get(employee.id, [])
-        })
+        employees_with_roles.append(
+            {"employee": employee, "roles": employee_roles_map.get(employee.id, [])}
+        )
 
     # Get departments for filter dropdown
     departments_result = await db.execute(
-        select(Department).where(Department.is_active == True).order_by(Department.name)
+        select(Department).where(Department.is_active is True).order_by(Department.name)
     )
     departments = departments_result.scalars().all()
 
     # Create pagination result
     pagination_result = PaginationResult(
-        items=employees,
-        total=total_employees or 0,
-        page=page,
-        per_page=per_page
+        items=employees, total=total_employees or 0, page=page, per_page=per_page
     )
 
     return templates.TemplateResponse(
@@ -196,7 +196,7 @@ async def employee_detail(
     db: AsyncSession = Depends(get_async_read_session),  # Use read replica for detail view
 ):
     """View detailed information about a specific employee"""
-    
+
     # Get employee with all related data in one query
     employee_result = await db.execute(
         select(Employee)
@@ -244,7 +244,9 @@ async def employee_detail(
         "title": employee.title,
         "job_title": employee.job_title,
         "date_joined": employee.date_joined,
-        "employment_type": employee.employment_type.value if employee.employment_type else "UNKNOWN",
+        "employment_type": (
+            employee.employment_type.value if employee.employment_type else "UNKNOWN"
+        ),
         "status": employee.status.value if employee.status else "UNKNOWN",
         "gender": employee.gender.value if employee.gender else None,
         "nationality": employee.nationality,
@@ -295,7 +297,9 @@ async def employee_detail(
             "name": employee.base_location.name,
             "location_code": employee.base_location.location_code,
             "city": employee.base_location.city,
-            "country": employee.base_location.country.name if employee.base_location.country else "Unknown",
+            "country": (
+                employee.base_location.country.name if employee.base_location.country else "Unknown"
+            ),
         }
 
     work_location_data = None
@@ -305,7 +309,9 @@ async def employee_detail(
             "name": employee.work_location.name,
             "location_code": employee.work_location.location_code,
             "city": employee.work_location.city,
-            "country": employee.work_location.country.name if employee.work_location.country else "Unknown",
+            "country": (
+                employee.work_location.country.name if employee.work_location.country else "Unknown"
+            ),
         }
 
     projects_data = [
@@ -339,8 +345,14 @@ async def employee_detail(
             "department": department_data,
             "base_location": base_location_data,
             "work_location": work_location_data,
-            "grade": {"name": employee.grade.name, "code": employee.grade.code} if employee.grade else None,
-            "legal_employer": {"name": employee.legal_employer.name} if employee.legal_employer else None,
+            "grade": (
+                {"name": employee.grade.name, "code": employee.grade.code}
+                if employee.grade
+                else None
+            ),
+            "legal_employer": (
+                {"name": employee.legal_employer.name} if employee.legal_employer else None
+            ),
             "project": projects_data[0] if projects_data else None,
             "projects": projects_data,
             "manager": manager_data,
@@ -364,9 +376,7 @@ async def get_available_roles(
 
         # Get all active roles
         all_roles_result = await db.execute(
-            select(Role)
-            .where(Role.is_active == True)
-            .order_by(Role.display_name)
+            select(Role).where(Role.is_active is True).order_by(Role.display_name)
         )
         all_roles = all_roles_result.scalars().all()
 
@@ -375,7 +385,7 @@ async def get_available_roles(
             select(Role.id)
             .join(EmployeeRole, Role.id == EmployeeRole.role_id)
             .where(EmployeeRole.employee_id == employee_id)
-            .where(EmployeeRole.is_active == True)
+            .where(EmployeeRole.is_active is True)
         )
         assigned_role_ids = {str(row[0]) for row in assigned_roles_result.all()}
 
@@ -383,13 +393,15 @@ async def get_available_roles(
         available_roles = []
         for role in all_roles:
             if str(role.id) not in assigned_role_ids:
-                available_roles.append({
-                    "id": str(role.id),
-                    "name": role.name,
-                    "display_name": role.display_name,
-                    "description": role.description,
-                    "role_type": role.role_type.value if role.role_type else "UNKNOWN",
-                })
+                available_roles.append(
+                    {
+                        "id": str(role.id),
+                        "name": role.name,
+                        "display_name": role.display_name,
+                        "description": role.description,
+                        "role_type": role.role_type.value if role.role_type else "UNKNOWN",
+                    }
+                )
 
         return JSONResponse(
             content={
@@ -476,8 +488,8 @@ async def assign_role_to_employee(
                 "target_employee_id": employee_id,
                 "role_name": role.display_name,
                 "role_id": role_id,
-                "assigned_by": current_user.full_name
-            }
+                "assigned_by": current_user.full_name,
+            },
         )
 
         await db.commit()
@@ -521,7 +533,7 @@ async def revoke_role_from_employee(
             select(EmployeeRole)
             .where(EmployeeRole.employee_id == employee_id)
             .where(EmployeeRole.role_id == role_id)
-            .where(EmployeeRole.is_active == True)
+            .where(EmployeeRole.is_active is True)
         )
         assignment = assignment_result.scalar_one_or_none()
 
@@ -557,8 +569,8 @@ async def revoke_role_from_employee(
                 "target_employee_id": employee_id,
                 "role_name": role.display_name,
                 "role_id": role_id,
-                "revoked_by": current_user.full_name
-            }
+                "revoked_by": current_user.full_name,
+            },
         )
 
         await db.commit()

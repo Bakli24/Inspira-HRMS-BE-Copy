@@ -11,7 +11,7 @@
         gap: 1.5rem;
         margin-bottom: 2rem;
     }
-    
+
     .stat-card {
         background: var(--card-bg);
         padding: 1.5rem;
@@ -20,7 +20,7 @@
         position: relative;
         overflow: hidden;
     }
-    
+
     .stat-card::before {
         content: '';
         position: absolute;
@@ -30,12 +30,12 @@
         height: 4px;
         background: var(--primary-color);
     }
-    
+
     .stat-card.warning::before { background: var(--warning); }
     .stat-card.danger::before { background: var(--danger); }
     .stat-card.success::before { background: var(--success); }
     .stat-card.info::before { background: var(--info); }
-    
+
     .stat-number {
         font-size: 2rem;
         font-weight: 700;
@@ -43,18 +43,18 @@
         margin: 0;
         line-height: 1;
     }
-    
+
     .stat-label {
         color: var(--text-secondary);
         font-size: 0.875rem;
         margin: 0.5rem 0 0 0;
     }
-    
+
     .stat-change {
         margin-top: 0.5rem;
         font-size: 0.75rem;
     }
-    
+
     .stat-icon {
         position: absolute;
         top: 1rem;
@@ -62,7 +62,7 @@
         opacity: 0.1;
         font-size: 3rem;
     }
-    
+
     .expiry-alert {
         background: linear-gradient(135deg, #fff3cd, #ffeaa7);
         border: 1px solid #ffc107;
@@ -70,67 +70,67 @@
         padding: 1rem;
         margin-bottom: 1.5rem;
     }
-    
+
     .balance-table {
         background: var(--card-bg);
         border-radius: 12px;
         overflow: hidden;
         border: 1px solid var(--border-color);
     }
-    
+
     .balance-row {
         border-bottom: 1px solid var(--border-color);
         transition: background-color 0.2s ease;
     }
-    
+
     .balance-row:hover {
         background: var(--bg-light);
     }
-    
+
     .balance-row.expiring-soon {
         background: rgba(255, 193, 7, 0.1);
         border-left: 4px solid var(--warning);
     }
-    
+
     .balance-row.expired {
         background: rgba(220, 53, 69, 0.1);
         border-left: 4px solid var(--danger);
         opacity: 0.7;
     }
-    
+
     .credits-badge {
         padding: 0.25rem 0.75rem;
         border-radius: 20px;
         font-weight: 600;
         font-size: 0.75rem;
     }
-    
+
     .credits-full { background: #e8f5e8; color: #2e7d32; }
     .credits-partial { background: #fff3e0; color: #ef6c00; }
     .credits-zero { background: #ffebee; color: #c62828; }
-    
+
     .work-type-badge {
         padding: 0.125rem 0.5rem;
         border-radius: 12px;
         font-size: 0.75rem;
         font-weight: 500;
     }
-    
+
     .work-weekend { background: #e3f2fd; color: #1565c0; }
     .work-holiday { background: #f3e5f5; color: #7b1fa2; }
-    
+
     .action-buttons {
         display: flex;
         gap: 0.5rem;
         justify-content: flex-end;
     }
-    
+
     .btn-sm {
         padding: 0.25rem 0.75rem;
         font-size: 0.75rem;
         border-radius: 6px;
     }
-    
+
     .filter-card {
         background: var(--card-bg);
         padding: 1.5rem;
@@ -138,7 +138,7 @@
         margin-bottom: 1.5rem;
         border: 1px solid var(--border-color);
     }
-    
+
     .bulk-actions {
         background: var(--bg-secondary);
         padding: 1rem;
@@ -146,11 +146,11 @@
         margin-bottom: 1rem;
         display: none;
     }
-    
+
     .bulk-actions.show {
         display: block;
     }
-    
+
     .chart-container {
         background: var(--card-bg);
         padding: 1.5rem;
@@ -160,7 +160,7 @@
         position: relative;
         height: 400px;
     }
-    
+
     .chart-container canvas {
         max-height: 350px !important;
     }
@@ -218,7 +218,7 @@
             </span>
         </div>
     </div>
-    
+
     <div class="stat-card warning">
         <div class="stat-icon">
             <i class="fas fa-clock"></i>
@@ -231,7 +231,7 @@
             </span>
         </div>
     </div>
-    
+
     <div class="stat-card danger">
         <div class="stat-icon">
             <i class="fas fa-times-circle"></i>
@@ -244,7 +244,7 @@
             </span>
         </div>
     </div>
-    
+
     <div class="stat-card success">
         <div class="stat-icon">
             <i class="fas fa-check-circle"></i>
@@ -257,7 +257,7 @@
             </span>
         </div>
     </div>
-    
+
     <div class="stat-card info">
         <div class="stat-icon">
             <i class="fas fa-users"></i>
@@ -283,7 +283,7 @@
     <form method="GET" class="row g-3">
         <div class="col-md-3">
             <label class="form-label">Employee</label>
-            <input type="text" name="employee_search" class="form-control" 
+            <input type="text" name="employee_search" class="form-control"
                    placeholder="Search by name or ID..." value="{{ request.query_params.get('employee_search', '') }}">
         </div>
         <div class="col-md-2">
@@ -501,13 +501,13 @@
                     </a>
                 </li>
                 {% endif %}
-                
+
                 {% for p in range(max(1, page - 2), min(total_pages + 1, page + 3)) %}
                 <li class="page-item {% if p == page %}active{% endif %}">
                     <a class="page-link" href="?{% for key, value in request.query_params.items() %}{% if key != 'page' %}{{ key }}={{ value }}&{% endif %}{% endfor %}page={{ p }}">{{ p }}</a>
                 </li>
                 {% endfor %}
-                
+
                 {% if page < total_pages %}
                 <li class="page-item">
                     <a class="page-link" href="?{% for key, value in request.query_params.items() %}{% if key != 'page' %}{{ key }}={{ value }}&{% endif %}{% endfor %}page={{ page + 1 }}">
@@ -619,7 +619,7 @@ let selectedBalances = new Set();
 function toggleSelectAll() {
     const selectAll = document.getElementById('selectAll');
     const checkboxes = document.querySelectorAll('.balance-select');
-    
+
     checkboxes.forEach(checkbox => {
         checkbox.checked = selectAll.checked;
         if (selectAll.checked) {
@@ -628,16 +628,16 @@ function toggleSelectAll() {
             selectedBalances.delete(checkbox.value);
         }
     });
-    
+
     updateBulkActions();
 }
 
 function updateBulkActions() {
     const bulkActions = document.getElementById('bulkActions');
     const selectedCount = document.getElementById('selectedCount');
-    
+
     selectedCount.textContent = selectedBalances.size;
-    
+
     if (selectedBalances.size > 0) {
         bulkActions.classList.add('show');
     } else {
@@ -675,7 +675,7 @@ function extendExpiry(balanceId) {
 
 function bulkExtend() {
     if (selectedBalances.size === 0) return;
-    
+
     document.getElementById('balanceIds').value = Array.from(selectedBalances).join(',');
     const modal = new bootstrap.Modal(document.getElementById('extendExpiryModal'));
     modal.show();
@@ -685,7 +685,7 @@ function submitExtendExpiry() {
     const balanceIds = document.getElementById('balanceIds').value;
     const extendDays = document.getElementById('extendDays').value;
     const reason = document.getElementById('extendReason').value;
-    
+
     fetch('/admin/comp-off/extend-expiry', {
         method: 'POST',
         headers: {
@@ -706,14 +706,14 @@ function submitExtendExpiry() {
             showAlert('Failed to extend expiry: ' + data.message, 'error');
         }
     });
-    
+
     const modal = bootstrap.Modal.getInstance(document.getElementById('extendExpiryModal'));
     modal.hide();
 }
 
 function bulkExpire() {
     if (selectedBalances.size === 0) return;
-    
+
     if (confirm(`Are you sure you want to mark ${selectedBalances.size} balance(s) as expired?`)) {
         fetch('/admin/comp-off/bulk-expire', {
             method: 'POST',
@@ -791,7 +791,7 @@ function showAlert(message, type) {
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     `;
     alertsContainer.appendChild(alert);
-    
+
     setTimeout(() => {
         alert.remove();
     }, 5000);

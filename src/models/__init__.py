@@ -1,28 +1,29 @@
 # Import all models for Alembic to detect them
-from .approval import ApprovalWorkflow, ApprovalRequest, ApprovalStepAction
-from .compoff import CompOff, CompOffBalance, CompoffCreditRequest, CompoffAvailRequest
-from .regularization import RegularizationRequest, RegularizationQuota
-from .workflow_system import WorkflowDefinition, WorkflowInstance, ApprovalStep
+from .approval import ApprovalRequest, ApprovalStepAction, ApprovalWorkflow
+from .attendance_report import AttendanceRemarks
+from .compoff import CompOff, CompoffAvailRequest, CompOffBalance, CompoffCreditRequest
 from .country import Country
 from .departments import Department  # Import from dedicated departments.py
 from .employee import Employee, EmployeeRole
 from .grade import Grade
-from .leave import Holiday, LeaveApplication, LeaveBalance, LeaveType, LeaveStatus # Added LeaveType, LeaveStatus
-from .legal_employers import LegalEmployer # Added LegalEmployer import
+from .leave import (  # Added LeaveType, LeaveStatus
+    Holiday,
+    LeaveApplication,
+    LeaveBalance,
+    LeaveStatus,
+    LeaveType,
+)
+from .legal_employers import LegalEmployer  # Added LegalEmployer import
 from .location import Location
 from .notification import Notification
 from .project import Project
 from .punch import AttendanceRecord, PunchRecord
-from .rbac import (
-    AuditLog,
-    Permission,
-    ResourcePermission,
-    Role,
-    RolePermission,
-)
+from .rbac import AuditLog, Permission, ResourcePermission, Role, RolePermission
+from .regularization import RegularizationQuota, RegularizationRequest
 from .roster import RosterSubmission
-from .attendance_report import AttendanceRemarks
 from .shift import EmployeeShiftMapping, Shift
+from .workflow_system import ApprovalStep, WorkflowDefinition, WorkflowInstance
+
 # Workflow models removed - using lightweight approval.py system instead
 
 __all__ = [
@@ -40,7 +41,7 @@ __all__ = [
     "Project",
     "Employee",
     "EmployeeRole",
-    "LegalEmployer", # Added LegalEmployer to __all__
+    "LegalEmployer",  # Added LegalEmployer to __all__
     # Notification models
     "Notification",
     # Shift management models
@@ -50,8 +51,8 @@ __all__ = [
     "Holiday",
     "LeaveBalance",
     "LeaveApplication",
-    "LeaveType", # Added LeaveType
-    "LeaveStatus", # Added LeaveStatus
+    "LeaveType",  # Added LeaveType
+    "LeaveStatus",  # Added LeaveStatus
     # Roster management models
     "RosterSubmission",
     # Punch and Attendance models
@@ -72,6 +73,6 @@ __all__ = [
     "RegularizationQuota",
     # New workflow system models
     "WorkflowDefinition",
-    "WorkflowInstance", 
+    "WorkflowInstance",
     "ApprovalStep",
 ]

@@ -43,7 +43,7 @@ fi
 # Check if vault CLI is available
 if ! command -v vault &> /dev/null; then
     log_warning "Vault CLI not found. Installing vault CLI..."
-    
+
     # Install vault CLI (for Debian/Ubuntu)
     if command -v apt-get &> /dev/null; then
         curl -fsSL https://apt.releases.hashicorp.com/gpg | sudo apt-key add -

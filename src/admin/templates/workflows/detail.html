@@ -12,12 +12,12 @@
         margin-bottom: 2rem;
         border: 1px solid var(--border-color);
     }
-    
+
     .workflow-timeline {
         position: relative;
         padding-left: 2rem;
     }
-    
+
     .workflow-timeline::before {
         content: '';
         position: absolute;
@@ -27,7 +27,7 @@
         width: 2px;
         background: var(--border-color);
     }
-    
+
     .timeline-item {
         position: relative;
         padding-bottom: 2rem;
@@ -37,7 +37,7 @@
         margin-bottom: 1rem;
         border: 1px solid var(--border-color);
     }
-    
+
     .timeline-item::before {
         content: '';
         position: absolute;
@@ -50,20 +50,20 @@
         border: 3px solid var(--card-bg);
         z-index: 1;
     }
-    
+
     .timeline-item.completed::before {
         background: var(--success);
     }
-    
+
     .timeline-item.rejected::before {
         background: var(--danger);
     }
-    
+
     .timeline-item.pending::before {
         background: var(--warning);
         animation: pulse 2s infinite;
     }
-    
+
     .workflow-data {
         background: var(--bg-secondary);
         padding: 1rem;
@@ -72,13 +72,13 @@
         font-family: 'Courier New', monospace;
         font-size: 0.875rem;
     }
-    
+
     .approval-actions {
         display: flex;
         gap: 1rem;
         margin-top: 1rem;
     }
-    
+
     .status-badge {
         padding: 0.25rem 0.75rem;
         border-radius: 20px;
@@ -87,7 +87,7 @@
         text-transform: uppercase;
         letter-spacing: 0.025em;
     }
-    
+
     .status-draft { background: #e3f2fd; color: #1565c0; }
     .status-submitted { background: #fff3e0; color: #ef6c00; }
     .status-in-progress { background: #f3e5f5; color: #7b1fa2; }
@@ -95,7 +95,7 @@
     .status-rejected { background: #ffebee; color: #c62828; }
     .status-cancelled { background: #f5f5f5; color: #616161; }
     .status-expired { background: #fce4ec; color: #ad1457; }
-    
+
     .workflow-actions {
         background: var(--card-bg);
         padding: 1.5rem;
@@ -104,7 +104,7 @@
         position: sticky;
         top: 1rem;
     }
-    
+
     .approval-comment {
         background: var(--bg-light);
         padding: 1rem;
@@ -112,48 +112,48 @@
         margin-top: 0.5rem;
         border-left: 3px solid var(--border-color);
     }
-    
+
     .approval-comment.approved {
         border-left-color: var(--success);
         background: rgba(40, 167, 69, 0.1);
     }
-    
+
     .approval-comment.rejected {
         border-left-color: var(--danger);
         background: rgba(220, 53, 69, 0.1);
     }
-    
+
     .data-table {
         width: 100%;
         margin-top: 1rem;
     }
-    
+
     .data-table th {
         background: var(--bg-secondary);
         padding: 0.75rem;
         font-weight: 600;
         border-bottom: 1px solid var(--border-color);
     }
-    
+
     .data-table td {
         padding: 0.75rem;
         border-bottom: 1px solid var(--border-color);
         vertical-align: top;
     }
-    
+
     .progress-indicator {
         display: flex;
         align-items: center;
         gap: 1rem;
         margin: 1rem 0;
     }
-    
+
     .progress-step {
         flex: 1;
         text-align: center;
         position: relative;
     }
-    
+
     .progress-step::after {
         content: '';
         position: absolute;
@@ -164,15 +164,15 @@
         background: var(--border-color);
         z-index: 0;
     }
-    
+
     .progress-step:last-child::after {
         display: none;
     }
-    
+
     .progress-step.completed::after {
         background: var(--success);
     }
-    
+
     .progress-circle {
         width: 2rem;
         height: 2rem;
@@ -186,16 +186,16 @@
         position: relative;
         z-index: 1;
     }
-    
+
     .progress-step.completed .progress-circle {
         background: var(--success);
     }
-    
+
     .progress-step.current .progress-circle {
         background: var(--primary-color);
         animation: pulse 2s infinite;
     }
-    
+
     .progress-step.rejected .progress-circle {
         background: var(--danger);
     }
@@ -299,7 +299,7 @@
             <div class="card-body">
                 <div class="progress-indicator">
                     {% for step in workflow.approval_steps %}
-                    <div class="progress-step 
+                    <div class="progress-step
                         {% if step.status.value == 'APPROVED' %}completed
                         {% elif step.status.value == 'REJECTED' %}rejected
                         {% elif step.status.value == 'PENDING' and step.step_level == workflow.current_level %}current
@@ -372,7 +372,7 @@
                             <div>
                                 <h6 class="mb-1">{{ step.step_name }}</h6>
                                 <div class="text-muted mb-2">
-                                    <strong>Assigned to:</strong> 
+                                    <strong>Assigned to:</strong>
                                     <a href="/admin/employees/{{ step.assigned_to.id }}" class="text-decoration-none">
                                         {{ step.assigned_to.first_name }} {{ step.assigned_to.last_name }}
                                     </a>
@@ -381,7 +381,7 @@
                                 <div class="text-muted mb-2">
                                     <strong>Assigned:</strong> {{ step.assigned_at.strftime('%Y-%m-%d %H:%M:%S') }}
                                     {% if step.due_date %}
-                                    | <strong>Due:</strong> 
+                                    | <strong>Due:</strong>
                                     <span class="{% if step.due_date < now() and step.status.value == 'PENDING' %}text-danger{% endif %}">
                                         {{ step.due_date.strftime('%Y-%m-%d %H:%M:%S') }}
                                     </span>
@@ -399,14 +399,14 @@
                                 </span>
                             </div>
                         </div>
-                        
+
                         {% if step.comments %}
                         <div class="approval-comment {{ step.status.value.lower() }}">
                             <strong>Comments:</strong>
                             <div class="mt-1">{{ step.comments }}</div>
                         </div>
                         {% endif %}
-                        
+
                         {% if step.status.value == 'PENDING' and step.step_level == workflow.current_level %}
                         <div class="approval-actions">
                             <button class="btn btn-success btn-sm" onclick="approveStep('{{ step.id }}')">
@@ -422,7 +422,7 @@
                         {% endif %}
                     </div>
                     {% endfor %}
-                    
+
                     {% if not workflow.approval_steps %}
                     <div class="text-center text-muted py-4">
                         <i class="fas fa-clock fa-2x mb-2"></i>
@@ -433,7 +433,7 @@
             </div>
         </div>
     </div>
-    
+
     <div class="col-lg-4">
         <!-- Quick Actions -->
         <div class="workflow-actions mb-4">
@@ -447,13 +447,13 @@
                     <i class="fas fa-ban"></i> Cancel Workflow
                 </button>
                 {% endif %}
-                
+
                 {% if workflow.status.value == 'APPROVED' and workflow.workflow_definition.workflow_type.value == 'COMP_OFF_REDEMPTION' %}
                 <button class="btn btn-primary" onclick="processCompOff()">
                     <i class="fas fa-calendar-check"></i> Process Comp-Off
                 </button>
                 {% endif %}
-                
+
                 <button class="btn btn-outline-primary" onclick="exportWorkflow()">
                     <i class="fas fa-download"></i> Export Details
                 </button>
@@ -462,7 +462,7 @@
                 </a>
             </div>
         </div>
-        
+
         <!-- Related Information -->
         {% if workflow.reference_type and workflow.reference_id %}
         <div class="card mb-4">
@@ -478,7 +478,7 @@
             </div>
         </div>
         {% endif %}
-        
+
         <!-- Workflow Definition Info -->
         <div class="card">
             <div class="card-header">
@@ -495,7 +495,7 @@
                     <strong>Max Days:</strong> {{ workflow.workflow_definition.max_approval_days }}
                 </div>
                 <div class="mb-2">
-                    <strong>HR Approval Required:</strong> 
+                    <strong>HR Approval Required:</strong>
                     {% if workflow.workflow_definition.requires_hr_approval %}
                         <i class="fas fa-check text-success"></i>
                     {% else %}
@@ -553,7 +553,7 @@ function showApprovalModal(stepId, action) {
     document.getElementById('stepId').value = stepId;
     document.getElementById('action').value = action;
     document.getElementById('comments').value = '';
-    
+
     const modal = new bootstrap.Modal(document.getElementById('approvalModal'));
     modal.show();
 }
@@ -562,7 +562,7 @@ function submitApproval() {
     const stepId = document.getElementById('stepId').value;
     const action = document.getElementById('action').value;
     const comments = document.getElementById('comments').value;
-    
+
     fetch(`/admin/workflows/steps/${stepId}/approve`, {
         method: 'POST',
         headers: {
@@ -585,7 +585,7 @@ function submitApproval() {
     .catch(error => {
         showAlert('Error processing approval', 'error');
     });
-    
+
     const modal = bootstrap.Modal.getInstance(document.getElementById('approvalModal'));
     modal.hide();
 }
@@ -643,7 +643,7 @@ function showAlert(message, type) {
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     `;
     alertsContainer.appendChild(alert);
-    
+
     setTimeout(() => {
         alert.remove();
     }, 5000);

@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import func, select, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -11,6 +11,7 @@ from src.admin.services.pagination import PaginationParams, PaginationResult
 from src.db.database import get_async_session
 from src.models.employee import Employee
 from src.models.project import Project
+
 from ..dependencies.auth import require_admin
 
 router = APIRouter()
@@ -31,7 +32,7 @@ async def projects_list(
 
     # Create pagination params
     pagination = PaginationParams(page=page, per_page=per_page)
-    
+
     # Build base query
     base_query = (
         select(Project)
@@ -42,7 +43,7 @@ async def projects_list(
         )
         .order_by(Project.created_at.desc())
     )
-    
+
     # Apply search filter
     if search:
         search_filter = f"%{search.lower()}%"
@@ -55,18 +56,18 @@ async def projects_list(
                 Project.description.ilike(search_filter),
             )
         )
-    
+
     # Apply status filter
     if status:
         base_query = base_query.where(Project.status == status.upper())
-    
+
     # Get total count
     count_query = select(func.count()).select_from(base_query.subquery())
     total_projects = await db.scalar(count_query)
-    
+
     # Apply pagination
     projects_query = base_query.offset(pagination.offset).limit(pagination.limit)
-    
+
     # Execute query
     projects_result = await db.execute(projects_query)
     projects = projects_result.scalars().all()
@@ -77,11 +78,11 @@ async def projects_list(
         # Use a more efficient query to get employee counts for all projects at once
         employee_counts_query = (
             select(
-                func.unnest(Employee.current_project_id).label('project_id'),
-                func.count(Employee.id).label('employee_count')
+                func.unnest(Employee.current_project_id).label("project_id"),
+                func.count(Employee.id).label("employee_count"),
             )
-            .where(Employee.current_project_id.op('&&')(project_ids))  # Array overlap operator
-            .where(Employee.is_active == True)
+            .where(Employee.current_project_id.op("&&")(project_ids))  # Array overlap operator
+            .where(Employee.is_active is True)
             .group_by(func.unnest(Employee.current_project_id))
         )
         employee_counts_result = await db.execute(employee_counts_query)
@@ -104,14 +105,10 @@ async def projects_list(
             "status": project.status.value if project.status else "UNKNOWN",
             "location": project.location.name if project.location else "Not specified",
             "project_manager": (
-                project.project_manager.full_name
-                if project.project_manager
-                else "Not assigned"
+                project.project_manager.full_name if project.project_manager else "Not assigned"
             ),
             "technical_lead": (
-                project.technical_lead.full_name
-                if project.technical_lead
-                else "Not assigned"
+                project.technical_lead.full_name if project.technical_lead else "Not assigned"
             ),
             "planned_team_size": project.planned_team_size,
             "current_team_size": project.current_team_size,
@@ -126,10 +123,7 @@ async def projects_list(
 
     # Create pagination result
     pagination_result = PaginationResult(
-        items=projects_data,
-        total=total_projects or 0,
-        page=page,
-        per_page=per_page
+        items=projects_data, total=total_projects or 0, page=page, per_page=per_page
     )
 
     return templates.TemplateResponse(
@@ -181,7 +175,7 @@ async def project_detail(
     employees_result = await db.execute(
         select(Employee)
         .where(Employee.current_project_id.contains([project.id]))
-        .where(Employee.is_active == True)
+        .where(Employee.is_active is True)
         .order_by(Employee.first_name, Employee.last_name)
     )
     employees = employees_result.scalars().all()
@@ -199,14 +193,10 @@ async def project_detail(
         "status": project.status.value if project.status else "UNKNOWN",
         "location": project.location.name if project.location else "Not specified",
         "project_manager": (
-            project.project_manager.full_name
-            if project.project_manager
-            else "Not assigned"
+            project.project_manager.full_name if project.project_manager else "Not assigned"
         ),
         "technical_lead": (
-            project.technical_lead.full_name
-            if project.technical_lead
-            else "Not assigned"
+            project.technical_lead.full_name if project.technical_lead else "Not assigned"
         ),
         "planned_team_size": project.planned_team_size,
         "current_team_size": project.current_team_size,

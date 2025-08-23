@@ -13,9 +13,7 @@ class Country(Base):
 
     __tablename__ = "countries"
 
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     iso_code_2: Mapped[str] = mapped_column(
         String(2), unique=True, nullable=False
@@ -24,9 +22,7 @@ class Country(Base):
         String(3), unique=True, nullable=False
     )  # ISO 3166-1 alpha-3
     phone_code: Mapped[str] = mapped_column(String(10), nullable=False)
-    currency_code: Mapped[str | None] = mapped_column(
-        String(3), nullable=True
-    )  # ISO 4217
+    currency_code: Mapped[str | None] = mapped_column(String(3), nullable=True)  # ISO 4217
     currency_symbol: Mapped[str | None] = mapped_column(String(5), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
@@ -35,9 +31,7 @@ class Country(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
-    created_by: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("employees.id")
-    )
+    created_by: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"))
 
     # Relationships
     locations = relationship("Location", back_populates="country")

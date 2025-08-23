@@ -24,9 +24,9 @@
             <p class="list-subtitle" id="count-subtitle">Loading...</p>
         </div>
         <div class="header-controls">
-            <input type="text" 
-                   class="search-input" 
-                   placeholder="Search grades..." 
+            <input type="text"
+                   class="search-input"
+                   placeholder="Search grades..."
                    id="search-input">
             <select class="filter-select" id="level-filter">
                 <option value="">All Levels</option>
@@ -42,7 +42,7 @@
             </button>
         </div>
     </div>
-    
+
     <div class="table-container" id="table-container">
         <div class="loading-spinner">
             <i class="fas fa-spinner fa-spin"></i>
@@ -72,21 +72,21 @@ let allGrades = [];
 document.addEventListener('DOMContentLoaded', function() {
     loadGradeLevels();
     loadGrades();
-    
+
     // Search functionality
     document.getElementById('search-input').addEventListener('input', function(e) {
         currentSearch = e.target.value;
         currentPage = 1;
         loadGrades();
     });
-    
+
     // Filter functionality
     document.getElementById('level-filter').addEventListener('change', function(e) {
         currentLevelFilter = e.target.value;
         currentPage = 1;
         loadGrades();
     });
-    
+
     document.getElementById('status-filter').addEventListener('change', function(e) {
         currentStatusFilter = e.target.value;
         currentPage = 1;
@@ -97,14 +97,14 @@ document.addEventListener('DOMContentLoaded', function() {
 async function loadGradeLevels() {
     try {
         const response = await fetch('/admin/api/grades/levels');
-        
+
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
         }
-        
+
         const data = await response.json();
         gradeLevels = data.levels;
-        
+
         // Populate level filter
         const levelFilter = document.getElementById('level-filter');
         gradeLevels.forEach(level => {
@@ -113,7 +113,7 @@ async function loadGradeLevels() {
             option.textContent = level.label;
             levelFilter.appendChild(option);
         });
-        
+
         // Populate grade level select in modal
         const gradeLevelSelect = document.getElementById('gradeLevel');
         gradeLevels.forEach(level => {
@@ -122,7 +122,7 @@ async function loadGradeLevels() {
             option.textContent = level.label;
             gradeLevelSelect.appendChild(option);
         });
-        
+
     } catch (error) {
         console.error('Error loading grade levels:', error);
     }
@@ -131,35 +131,35 @@ async function loadGradeLevels() {
 async function loadGrades() {
     try {
         showLoading();
-        
+
         const params = new URLSearchParams({
             page: currentPage,
             size: pageSize
         });
-        
+
         if (currentSearch) {
             params.append('search', currentSearch);
         }
-        
+
         if (currentLevelFilter) {
             params.append('level', currentLevelFilter);
         }
-        
+
         if (currentStatusFilter !== '') {
             params.append('is_active', currentStatusFilter);
         }
-        
+
         const response = await fetch(`/admin/api/grades?${params}`);
-        
+
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
         }
-        
+
         const data = await response.json();
         allGrades = data.items;
         displayGrades(data);
         updatePagination(data);
-        
+
     } catch (error) {
         console.error('Error loading grades:', error);
         showError('Failed to load grades: ' + error.message);
@@ -169,9 +169,9 @@ async function loadGrades() {
 function displayGrades(data) {
     const container = document.getElementById('table-container');
     const countSubtitle = document.getElementById('count-subtitle');
-    
+
     countSubtitle.textContent = `${data.total} grade(s) found`;
-    
+
     if (data.items.length === 0) {
         container.innerHTML = `
             <table class="data-table">
@@ -205,7 +205,7 @@ function displayGrades(data) {
         `;
         return;
     }
-    
+
     const table = `
         <table class="data-table">
             <thead>
@@ -240,12 +240,12 @@ function displayGrades(data) {
                             <span class="level-badge level-${grade.level.toLowerCase()}">${grade.level.replace('_', ' ')}</span>
                         </td>
                         <td>
-                            ${grade.min_salary || grade.max_salary ? 
+                            ${grade.min_salary || grade.max_salary ?
                                 `<div class="salary-range">
                                     ${grade.min_salary ? `$${parseFloat(grade.min_salary).toLocaleString()}` : 'No min'}
                                     ${grade.min_salary && grade.max_salary ? ' - ' : ''}
                                     ${grade.max_salary ? `$${parseFloat(grade.max_salary).toLocaleString()}` : 'No max'}
-                                </div>` : 
+                                </div>` :
                                 '<span class="text-muted">Not specified</span>'
                             }
                         </td>
@@ -275,7 +275,7 @@ function displayGrades(data) {
             </tbody>
         </table>
     `;
-    
+
     container.innerHTML = table;
 }
 
@@ -283,43 +283,43 @@ function updatePagination(data) {
     const paginationContainer = document.getElementById('pagination-container');
     const paginationInfo = document.getElementById('pagination-info');
     const paginationControls = document.getElementById('pagination-controls');
-    
+
     totalPages = Math.ceil(data.total / pageSize);
-    
+
     if (totalPages <= 1) {
         paginationContainer.style.display = 'none';
         return;
     }
-    
+
     paginationContainer.style.display = 'flex';
-    
+
     const start = (currentPage - 1) * pageSize + 1;
     const end = Math.min(currentPage * pageSize, data.total);
     paginationInfo.textContent = `Showing ${start}-${end} of ${data.total} grades`;
-    
+
     let controls = '';
-    
+
     // Previous button
     if (currentPage > 1) {
         controls += `<button class="pagination-btn" onclick="changePage(${currentPage - 1})">
             <i class="fas fa-chevron-left"></i> Previous
         </button>`;
     }
-    
+
     // Page numbers
     for (let i = Math.max(1, currentPage - 2); i <= Math.min(totalPages, currentPage + 2); i++) {
         controls += `<button class="pagination-btn ${i === currentPage ? 'active' : ''}" onclick="changePage(${i})">
             ${i}
         </button>`;
     }
-    
+
     // Next button
     if (currentPage < totalPages) {
         controls += `<button class="pagination-btn" onclick="changePage(${currentPage + 1})">
             Next <i class="fas fa-chevron-right"></i>
         </button>`;
     }
-    
+
     paginationControls.innerHTML = controls;
 }
 
@@ -339,15 +339,15 @@ async function performDelete(id) {
         const response = await fetch(`/admin/api/grades/${id}`, {
             method: 'DELETE'
         });
-        
+
         if (!response.ok) {
             const errorData = await response.json().catch(() => ({ detail: 'Unknown error occurred' }));
             throw new Error(errorData.detail || `HTTP ${response.status}: ${response.statusText}`);
         }
-        
+
         showSuccess('Grade deleted successfully!');
         loadGrades();
-        
+
     } catch (error) {
         console.error('Error deleting grade:', error);
         showError('Failed to delete grade: ' + error.message);
@@ -384,9 +384,9 @@ function showAlert(message, type) {
         ${message}
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     `;
-    
+
     alertContainer.insertBefore(alert, alertContainer.firstChild);
-    
+
     // Auto dismiss after 5 seconds
     setTimeout(() => {
         if (alert.parentElement) {

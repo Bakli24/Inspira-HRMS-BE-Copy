@@ -1,17 +1,21 @@
-from pydantic import BaseModel
 from datetime import date
-from uuid import UUID
 from typing import Optional
+from uuid import UUID
+
+from pydantic import BaseModel
+
 
 class RequesterDetails(BaseModel):
     employee_id: UUID
     employee_name: str
     email: str
 
+
 class ApproverDetails(BaseModel):
     employee_id: Optional[UUID] = None
     employee_name: Optional[str] = None
     role_name: Optional[str] = None
+
 
 class ApprovalInboxItem(BaseModel):
     id: int
@@ -21,6 +25,7 @@ class ApprovalInboxItem(BaseModel):
     date: date
     requester_details: RequesterDetails
     approver_details: ApproverDetails
+
 
 class ApprovalStatusUpdate(BaseModel):
     approval_request_id: int

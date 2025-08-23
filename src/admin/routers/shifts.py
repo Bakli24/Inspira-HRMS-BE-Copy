@@ -1,15 +1,17 @@
 """Shifts management router"""
 
 from collections import defaultdict
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select, func
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.database import get_async_session
 from src.models.employee import Employee
 from src.models.shift import Shift
+
 from ..dependencies.auth import require_admin
 
 router = APIRouter()
@@ -25,10 +27,10 @@ async def shifts_list(
     """Shifts management page"""
     try:
         # Get all shifts
-        query = select(Shift).where(Shift.is_active == True).order_by(Shift.start_time)
+        query = select(Shift).where(Shift.is_active is True).order_by(Shift.start_time)
         result = await db.execute(query)
         shifts = result.scalars().all()
-        
+
         # Calculate statistics
         stats = {
             "total_shifts": len(shifts),
@@ -36,13 +38,13 @@ async def shifts_list(
             "overnight_shifts": len([s for s in shifts if s.is_overnight]),
             "shift_types": len(set(s.shift_type for s in shifts if s.shift_type)),
         }
-        
+
         # Group shifts by type
         shifts_by_type = defaultdict(list)
         for shift in shifts:
             shift_type = shift.shift_type or "OTHER"
             shifts_by_type[shift_type].append(shift)
-        
+
         # Add safe defaults for template rendering
         for shift in shifts:
             # Ensure break durations are never None for template comparisons
@@ -50,7 +52,7 @@ async def shifts_list(
                 shift.break_duration_minutes = 0
             if shift.meal_break_duration_minutes is None:
                 shift.meal_break_duration_minutes = 0
-        
+
         return templates.TemplateResponse(
             "shifts/list.html",
             {
@@ -78,16 +80,16 @@ async def shift_detail(
         query = select(Shift).where(Shift.id == shift_id)
         result = await db.execute(query)
         shift = result.scalar_one_or_none()
-        
+
         if not shift:
             raise HTTPException(status_code=404, detail="Shift not found")
-        
+
         # Add safe defaults for template rendering
         if shift.break_duration_minutes is None:
             shift.break_duration_minutes = 0
         if shift.meal_break_duration_minutes is None:
             shift.meal_break_duration_minutes = 0
-        
+
         return templates.TemplateResponse(
             "shifts/detail.html",
             {

@@ -90,14 +90,14 @@
                 </div>
                 {% endif %}
             </div>
-            
+
             {% if leave.reason %}
             <div class="reason-section">
                 <label class="info-label">Reason</label>
                 <div class="reason-content">{{ leave.reason }}</div>
             </div>
             {% endif %}
-            
+
             {% if leave.approver_comments %}
             <div class="comments-section">
                 <label class="info-label">Approver Comments</label>
@@ -106,7 +106,7 @@
             {% endif %}
         </div>
     </div>
-    
+
     <!-- Employee Info Card -->
     <div class="detail-card">
         <div class="card-header">
@@ -141,7 +141,7 @@
             </div>
         </div>
     </div>
-    
+
     <!-- System Info Card -->
     <div class="detail-card">
         <div class="card-header">
@@ -489,12 +489,12 @@
         grid-template-columns: 1fr;
         gap: 1.5rem;
     }
-    
+
     .detail-card.main-card {
         grid-column: 1;
         grid-row: auto;
     }
-    
+
     .info-grid {
         grid-template-columns: 1fr;
     }

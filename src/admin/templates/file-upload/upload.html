@@ -10,7 +10,7 @@
             <h2 class="card-title">Upload Excel File</h2>
             <p class="card-subtitle">Upload shift schedules or other Excel files for processing</p>
         </div>
-        
+
         <form action="/admin/file-upload/submit" method="post" enctype="multipart/form-data" class="upload-form">
             <div class="form-group">
                 <label for="file" class="form-label required">Select Excel File</label>
@@ -23,7 +23,7 @@
                     </div>
                 </div>
             </div>
-            
+
             <div class="form-group">
                 <label for="category" class="form-label required">File Category</label>
                 <select id="category" name="category" class="form-control" required>
@@ -34,13 +34,13 @@
                     <option value="imports">Data Imports</option>
                 </select>
             </div>
-            
+
             <div class="form-group">
                 <label for="description" class="form-label">Description</label>
-                <textarea id="description" name="description" class="form-control" rows="3" 
+                <textarea id="description" name="description" class="form-control" rows="3"
                           placeholder="Optional description for this upload..."></textarea>
             </div>
-            
+
             <div class="form-actions">
                 <button type="button" class="btn btn-secondary" onclick="window.history.back()">
                     <i class="fas fa-arrow-left"></i> Cancel
@@ -50,7 +50,7 @@
                 </button>
             </div>
         </form>
-        
+
         <div class="upload-info">
             <h3>Upload Guidelines</h3>
             <ul>
@@ -246,7 +246,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const wrapper = document.querySelector('.file-input-wrapper');
     const fileText = document.querySelector('.file-text');
     const originalText = fileText.textContent;
-    
+
     // Handle file selection
     fileInput.addEventListener('change', function(e) {
         const files = e.target.files;
@@ -259,22 +259,22 @@ document.addEventListener('DOMContentLoaded', function() {
             wrapper.classList.remove('has-file');
         }
     });
-    
+
     // Handle drag and drop
     wrapper.addEventListener('dragover', function(e) {
         e.preventDefault();
         wrapper.classList.add('drag-over');
     });
-    
+
     wrapper.addEventListener('dragleave', function(e) {
         e.preventDefault();
         wrapper.classList.remove('drag-over');
     });
-    
+
     wrapper.addEventListener('drop', function(e) {
         e.preventDefault();
         wrapper.classList.remove('drag-over');
-        
+
         const files = e.dataTransfer.files;
         if (files.length > 0) {
             fileInput.files = files;
@@ -283,24 +283,24 @@ document.addEventListener('DOMContentLoaded', function() {
             wrapper.classList.add('has-file');
         }
     });
-    
+
     // Form validation
     document.querySelector('.upload-form').addEventListener('submit', function(e) {
         const file = fileInput.files[0];
         const category = document.getElementById('category').value;
-        
+
         if (!file) {
             e.preventDefault();
             alert('Please select a file to upload.');
             return;
         }
-        
+
         if (!category) {
             e.preventDefault();
             alert('Please select a file category.');
             return;
         }
-        
+
         // Check file size (10MB limit)
         const maxSize = 10 * 1024 * 1024;
         if (file.size > maxSize) {
@@ -308,12 +308,12 @@ document.addEventListener('DOMContentLoaded', function() {
             alert('File size exceeds 10MB limit.');
             return;
         }
-        
+
         // Check file type
         const allowedTypes = ['.xlsx', '.xls', '.csv'];
         const fileName = file.name.toLowerCase();
         const isValidType = allowedTypes.some(type => fileName.endsWith(type));
-        
+
         if (!isValidType) {
             e.preventDefault();
             alert('Please select a valid Excel or CSV file (.xlsx, .xls, .csv).');

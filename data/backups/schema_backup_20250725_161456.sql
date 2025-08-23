@@ -2679,4 +2679,3 @@ ALTER TABLE ONLY public.uploaded_files
 --
 -- PostgreSQL database dump complete
 --
-

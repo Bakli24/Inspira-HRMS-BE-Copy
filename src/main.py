@@ -23,8 +23,8 @@ from src.core.config import get_settings
 from src.core.logging_config import log_exception, setup_logging
 from src.core.security import create_access_token
 from src.db.database import get_async_session
-from src.models.employee import Employee
 from src.middleware import CSRFProtectionMiddleware, InputSanitizationMiddleware
+from src.models.employee import Employee
 
 settings = get_settings()
 
@@ -38,16 +38,11 @@ app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
     debug=settings.debug,
-    openapi_url=(
-        "/api/v1/openapi.json" if settings.environment == "development" else None
-    ),
+    openapi_url=("/api/v1/openapi.json" if settings.environment == "development" else None),
 )
 
 # Rate limiting configuration
-limiter = Limiter(
-    key_func=get_remote_address,
-    default_limits=["200 per day", "50 per hour"]
-)
+limiter = Limiter(key_func=get_remote_address, default_limits=["200 per day", "50 per hour"])
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -56,57 +51,60 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 @app.middleware("http")
 async def add_cache_headers(request: Request, call_next):
     response = await call_next(request)
-    
+
     if request.method == "GET" and response.status_code == 200:
         url_path = request.url.path.lower()
-        
+
         # Reference data - cache for 5 minutes with ETag
         if any(path in url_path for path in ["/reference/", "/holidays", "/departments"]):
             response.headers["Cache-Control"] = "public, max-age=300"
             # Generate ETag based on content length and last-modified time
             import hashlib
-            content = response.body if hasattr(response, 'body') else b''
+
+            content = response.body if hasattr(response, "body") else b""
             etag = hashlib.md5(content).hexdigest()[:8] if content else None
             if etag:
                 response.headers["ETag"] = f'"{etag}"'
-        
+
         # Employee data - cache for 1 minute
         elif "/employees" in url_path and "/search" not in url_path:
             response.headers["Cache-Control"] = "private, max-age=60"
-        
+
         # Search results - no cache (dynamic)
         elif "/search" in url_path:
             response.headers["Cache-Control"] = "no-cache"
-        
+
         # Static configuration data - cache for 10 minutes
         elif any(path in url_path for path in ["/grades", "/locations", "/countries"]):
             response.headers["Cache-Control"] = "public, max-age=600"
             response.headers["Vary"] = "Accept-Encoding"
-    
+
     return response
+
 
 # Database performance monitoring middleware
 @app.middleware("http")
 async def db_performance_monitor(request: Request, call_next):
     start_time = time.time()
-    
+
     response = await call_next(request)
-    
+
     # Monitor slow requests
     process_time = time.time() - start_time
     if process_time > 1.0:  # Log requests taking > 1 second
         app_logger.warning(
             f"SLOW REQUEST: {process_time:.3f}s | {request.method} {request.url.path}"
         )
-    
+
     # Add performance headers
     response.headers["X-Response-Time"] = f"{process_time:.3f}s"
-    
+
     # Monitor high memory usage endpoints
     if process_time > 0.5:
         app_logger.info(f"High latency: {request.method} {request.url.path} - {process_time:.3f}s")
-    
+
     return response
+
 
 # Logging middleware
 @app.middleware("http")
@@ -128,30 +126,26 @@ async def log_requests(request: Request, call_next):
         if settings.debug and settings.log_level.upper() == "DEBUG":
             app_logger.debug(f"Response: {response.status_code} | {process_time:.3f}s")
         elif response.status_code >= 400:  # Log errors
-            app_logger.warning(f"Response: {response.status_code} | {process_time:.3f}s | {request.method} {request.url}")
+            app_logger.warning(
+                f"Response: {response.status_code} | {process_time:.3f}s | {request.method} {request.url}"
+            )
         elif request.method != "GET":  # Log non-GET responses
             app_logger.info(f"Response: {response.status_code} | {process_time:.3f}s")
-        
+
         response.headers["X-Process-Time"] = str(process_time)
 
         return response
     except Exception:
         process_time = time.time() - start_time
-        app_logger.error(
-            f"Request failed: {request.method} {request.url} | {process_time:.3f}s"
-        )
-        log_exception(
-            app_logger, extra_context=f"Request: {request.method} {request.url}"
-        )
+        app_logger.error(f"Request failed: {request.method} {request.url} | {process_time:.3f}s")
+        log_exception(app_logger, extra_context=f"Request: {request.method} {request.url}")
         raise
 
 
 # Global exception handlers
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException):
-    app_logger.warning(
-        f"HTTP Exception: {exc.status_code} - {exc.detail} | URL: {request.url}"
-    )
+    app_logger.warning(f"HTTP Exception: {exc.status_code} - {exc.detail} | URL: {request.url}")
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": exc.detail, "status_code": exc.status_code},
@@ -161,7 +155,7 @@ async def http_exception_handler(request: Request, exc: HTTPException):
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     app_logger.warning(f"Validation Error: {exc.errors()} | URL: {request.url}")
-    
+
     # Convert validation errors to JSON-serializable format
     serializable_errors = []
     for error in exc.errors():
@@ -174,17 +168,17 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         if "input" in error:
             try:
                 serializable_error["input"] = str(error["input"])
-            except:
+            except Exception:
                 serializable_error["input"] = "<non-serializable>"
-        
+
         serializable_errors.append(serializable_error)
-    
+
     return JSONResponse(
-        status_code=422, 
+        status_code=422,
         content={
-            "detail": serializable_errors, 
-            "body": str(exc.body) if exc.body is not None else None
-        }
+            "detail": serializable_errors,
+            "body": str(exc.body) if exc.body is not None else None,
+        },
     )
 
 
@@ -202,23 +196,15 @@ async def general_exception_handler(request: Request, exc: Exception):
             },
         )
     else:
-        return JSONResponse(
-            status_code=500, content={"detail": "Internal server error"}
-        )
+        return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
 # Add input sanitization middleware first (processes request data)
-app.add_middleware(
-    InputSanitizationMiddleware,
-    sanitize_query_params=True,
-    sanitize_json_body=True
-)
+app.add_middleware(InputSanitizationMiddleware, sanitize_query_params=True, sanitize_json_body=True)
 
 # Add CSRF protection middleware second (validates tokens)
 app.add_middleware(
-    CSRFProtectionMiddleware,
-    secret_key=settings.secret_key,
-    token_lifetime=3600  # 1 hour
+    CSRFProtectionMiddleware, secret_key=settings.secret_key, token_lifetime=3600  # 1 hour
 )
 
 # Add GZip compression middleware
@@ -246,9 +232,7 @@ app.include_router(api_router, prefix="/api/v1")
 app.include_router(admin_router)
 
 # Mount static files for admin portal
-app.mount(
-    "/admin/static", StaticFiles(directory="src/admin/static"), name="admin_static"
-)
+app.mount("/admin/static", StaticFiles(directory="src/admin/static"), name="admin_static")
 
 
 # Startup and shutdown events
@@ -258,29 +242,31 @@ async def startup_event():
     app_logger.info(f"Environment: {settings.environment}")
     app_logger.info(f"Debug mode: {settings.debug}")
     app_logger.info(f"Database URL: {settings.database_url[:20]}...")
-    
+
     # Start scheduler service
     try:
         from src.services.scheduler_service import start_scheduler
+
         await start_scheduler()
     except Exception as e:
         app_logger.error(f"Failed to start scheduler service: {e}")
         # Don't fail the entire application if scheduler fails to start
-    
+
     app_logger.info("Application startup complete")
 
 
 @app.on_event("shutdown")
 async def shutdown_event():
     app_logger.info("HRMS Application shutting down...")
-    
+
     # Stop scheduler service
     try:
         from src.services.scheduler_service import stop_scheduler
+
         await stop_scheduler()
     except Exception as e:
         app_logger.error(f"Failed to stop scheduler service: {e}")
-    
+
     app_logger.info("Application shutdown complete")
 
 
@@ -300,9 +286,7 @@ async def health_check():
 @app.get("/jwt-generator", response_class=HTMLResponse)
 async def standalone_jwt_generator(request: Request):
     """Standalone JWT generator for API testing"""
-    return templates.TemplateResponse(
-        "standalone-jwt-generator.html", {"request": request}
-    )
+    return templates.TemplateResponse("standalone-jwt-generator.html", {"request": request})
 
 
 @app.post("/generate-jwt")
@@ -318,16 +302,12 @@ async def generate_jwt_standalone(
     try:
         # Find and authenticate the user
         result = await db.execute(
-            select(Employee).where(
-                and_(Employee.email == email, Employee.is_active == True)
-            )
+            select(Employee).where(and_(Employee.email == email, Employee.is_active is True))
         )
         user = result.scalar_one_or_none()
 
         if not user:
-            return JSONResponse(
-                content={"error": "User not found or inactive"}, status_code=404
-            )
+            return JSONResponse(content={"error": "User not found or inactive"}, status_code=404)
 
         # Verify password
         if not user.password_hash or not bcrypt.checkpw(

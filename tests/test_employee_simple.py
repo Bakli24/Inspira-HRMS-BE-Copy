@@ -228,12 +228,8 @@ class TestSeederSystem:
             assert (
                 len(country["iso_code_3"]) == 3
             ), f"ISO 3 code should be 3 chars: {country['name']}"
-            assert country[
-                "iso_code_2"
-            ].isupper(), f"ISO 2 should be uppercase: {country['name']}"
-            assert country[
-                "iso_code_3"
-            ].isupper(), f"ISO 3 should be uppercase: {country['name']}"
+            assert country["iso_code_2"].isupper(), f"ISO 2 should be uppercase: {country['name']}"
+            assert country["iso_code_3"].isupper(), f"ISO 3 should be uppercase: {country['name']}"
 
     @patch("seeds.scripts.base_seeder.AsyncSession")
     async def test_base_seeder_functionality(self, mock_async_session):
@@ -307,12 +303,8 @@ class TestDatabaseIntegration:
         assert len(migration_files) >= 2, "Should have at least 2 migration files"
 
         # Check specific migration files exist
-        rbac_exists = any(
-            "create_rbac_tables" in f or "001" in f for f in migration_files
-        )
-        employee_exists = any(
-            "add_employee_models" in f or "002" in f for f in migration_files
-        )
+        rbac_exists = any("create_rbac_tables" in f or "001" in f for f in migration_files)
+        employee_exists = any("add_employee_models" in f or "002" in f for f in migration_files)
 
         assert rbac_exists, "RBAC migration should exist"
         assert employee_exists, "Employee migration should exist"

@@ -30,31 +30,31 @@ async def get_legal_employers(
     current_user: Employee = Depends(get_current_admin_user),
 ):
     """Get list of legal employers with pagination and search"""
-    
+
     # Build base query
     query = select(LegalEmployer)
-    
+
     # Add search filter if provided
     if search:
         query = query.where(LegalEmployer.name.ilike(f"%{search}%"))
-    
+
     # Get total count
     count_query = select(func.count()).select_from(query.subquery())
     total_result = await db.execute(count_query)
     total = total_result.scalar()
-    
+
     # Add pagination
     offset = (page - 1) * size
     query = query.offset(offset).limit(size)
-    
+
     # Execute query
     result = await db.execute(query)
     legal_employers = result.scalars().all()
-    
+
     # Calculate pagination info
     has_next = offset + size < total
     has_prev = page > 1
-    
+
     return LegalEmployerListResponse(
         items=[LegalEmployerResponse.model_validate(le) for le in legal_employers],
         total=total,
@@ -72,17 +72,14 @@ async def get_legal_employer(
     current_user: Employee = Depends(get_current_admin_user),
 ):
     """Get a specific legal employer by ID"""
-    
+
     query = select(LegalEmployer).where(LegalEmployer.id == legal_employer_id)
     result = await db.execute(query)
     legal_employer = result.scalar_one_or_none()
-    
+
     if not legal_employer:
-        raise HTTPException(
-            status_code=404,
-            detail="Legal employer not found"
-        )
-    
+        raise HTTPException(status_code=404, detail="Legal employer not found")
+
     return LegalEmployerResponse.model_validate(legal_employer)
 
 
@@ -93,25 +90,20 @@ async def create_legal_employer(
     current_user: Employee = Depends(get_current_admin_user),
 ):
     """Create a new legal employer"""
-    
+
     # Check if name already exists
-    existing_query = select(LegalEmployer).where(
-        LegalEmployer.name == legal_employer_data.name
-    )
+    existing_query = select(LegalEmployer).where(LegalEmployer.name == legal_employer_data.name)
     existing_result = await db.execute(existing_query)
     if existing_result.scalar_one_or_none():
-        raise HTTPException(
-            status_code=400,
-            detail="Legal employer with this name already exists"
-        )
-    
+        raise HTTPException(status_code=400, detail="Legal employer with this name already exists")
+
     # Create new legal employer
     legal_employer = LegalEmployer(**legal_employer_data.model_dump())
-    
+
     db.add(legal_employer)
     await db.commit()
     await db.refresh(legal_employer)
-    
+
     return LegalEmployerResponse.model_validate(legal_employer)
 
 
@@ -123,38 +115,32 @@ async def update_legal_employer(
     current_user: Employee = Depends(get_current_admin_user),
 ):
     """Update an existing legal employer"""
-    
+
     # Get existing legal employer
     query = select(LegalEmployer).where(LegalEmployer.id == legal_employer_id)
     result = await db.execute(query)
     legal_employer = result.scalar_one_or_none()
-    
+
     if not legal_employer:
-        raise HTTPException(
-            status_code=404,
-            detail="Legal employer not found"
-        )
-    
+        raise HTTPException(status_code=404, detail="Legal employer not found")
+
     # Check if name already exists (if being updated)
     if legal_employer_data.name and legal_employer_data.name != legal_employer.name:
-        existing_query = select(LegalEmployer).where(
-            LegalEmployer.name == legal_employer_data.name
-        )
+        existing_query = select(LegalEmployer).where(LegalEmployer.name == legal_employer_data.name)
         existing_result = await db.execute(existing_query)
         if existing_result.scalar_one_or_none():
             raise HTTPException(
-                status_code=400,
-                detail="Legal employer with this name already exists"
+                status_code=400, detail="Legal employer with this name already exists"
             )
-    
+
     # Update fields
     update_data = legal_employer_data.model_dump(exclude_unset=True)
     for field, value in update_data.items():
         setattr(legal_employer, field, value)
-    
+
     await db.commit()
     await db.refresh(legal_employer)
-    
+
     return LegalEmployerResponse.model_validate(legal_employer)
 
 
@@ -165,31 +151,29 @@ async def delete_legal_employer(
     current_user: Employee = Depends(get_current_admin_user),
 ):
     """Delete a legal employer"""
-    
+
     # Get existing legal employer
     query = select(LegalEmployer).where(LegalEmployer.id == legal_employer_id)
     result = await db.execute(query)
     legal_employer = result.scalar_one_or_none()
-    
+
     if not legal_employer:
-        raise HTTPException(
-            status_code=404,
-            detail="Legal employer not found"
-        )
-    
+        raise HTTPException(status_code=404, detail="Legal employer not found")
+
     # Check if legal employer has associated employees
     from src.models.employee import Employee as EmployeeModel
+
     employees_query = select(func.count()).where(
         EmployeeModel.legal_employer_id == legal_employer_id
     )
     employees_result = await db.execute(employees_query)
     employee_count = employees_result.scalar()
-    
+
     if employee_count > 0:
         raise HTTPException(
             status_code=400,
-            detail=f"Cannot delete legal employer. {employee_count} employees are associated with this legal employer."
+            detail=f"Cannot delete legal employer. {employee_count} employees are associated with this legal employer.",
         )
-    
+
     await db.delete(legal_employer)
     await db.commit()

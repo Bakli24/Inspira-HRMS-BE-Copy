@@ -178,7 +178,7 @@
             </div>
         </div>
     </div>
-    
+
     <div class="table-container">
         <table class="data-table" id="tasks-table">
             <thead>
@@ -223,20 +223,20 @@
                     </td>
                     <td>
                         <div class="job-actions">
-                            <button onclick="triggerJob('{{ job.id }}')" 
-                                    class="action-btn trigger" 
+                            <button onclick="triggerJob('{{ job.id }}')"
+                                    class="action-btn trigger"
                                     title="Trigger Now"
                                     id="trigger-{{ job.id }}">
                                 <i class="fas fa-play"></i>
                             </button>
-                            <button onclick="pauseJob('{{ job.id }}')" 
-                                    class="action-btn pause" 
+                            <button onclick="pauseJob('{{ job.id }}')"
+                                    class="action-btn pause"
                                     title="Pause"
                                     id="pause-{{ job.id }}">
                                 <i class="fas fa-pause"></i>
                             </button>
-                            <button onclick="resumeJob('{{ job.id }}')" 
-                                    class="action-btn resume" 
+                            <button onclick="resumeJob('{{ job.id }}')"
+                                    class="action-btn resume"
                                     title="Resume"
                                     id="resume-{{ job.id }}"
                                     style="display: none;">
@@ -276,7 +276,7 @@ document.addEventListener('DOMContentLoaded', function() {
 function filterJobs() {
     const filter = document.getElementById('status-filter').value;
     const rows = document.querySelectorAll('.task-row');
-    
+
     rows.forEach(function(row) {
         const status = row.querySelector('.status-badge').textContent.toLowerCase();
         if (!filter || status.includes(filter)) {
@@ -319,10 +319,10 @@ function showError(message) {
 async function refreshScheduler() {
     const btn = document.getElementById('refresh-btn');
     const originalHTML = btn.innerHTML;
-    
+
     btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Refreshing...';
     btn.disabled = true;
-    
+
     try {
         location.reload();
     } catch (error) {
@@ -337,9 +337,9 @@ async function triggerJob(jobId) {
     if (!confirm(`Are you sure you want to trigger the job "${jobId}" now?`)) {
         return;
     }
-    
+
     showLoading();
-    
+
     try {
         const response = await fetchWithCSRF(`/admin/tasks/trigger/${jobId}`, {
             method: 'POST',
@@ -347,9 +347,9 @@ async function triggerJob(jobId) {
                 'Content-Type': 'application/json'
             }
         });
-        
+
         const data = await response.json();
-        
+
         if (response.ok && data.success) {
             showSuccess(`Job "${jobId}" triggered successfully`);
         } else {
@@ -367,9 +367,9 @@ async function pauseJob(jobId) {
     if (!confirm(`Are you sure you want to pause the job "${jobId}"?`)) {
         return;
     }
-    
+
     showLoading();
-    
+
     try {
         const response = await fetchWithCSRF(`/admin/tasks/pause/${jobId}`, {
             method: 'POST',
@@ -377,9 +377,9 @@ async function pauseJob(jobId) {
                 'Content-Type': 'application/json'
             }
         });
-        
+
         const data = await response.json();
-        
+
         if (response.ok && data.success) {
             showSuccess(`Job "${jobId}" paused successfully`);
             // Update UI
@@ -402,9 +402,9 @@ async function resumeJob(jobId) {
     if (!confirm(`Are you sure you want to resume the job "${jobId}"?`)) {
         return;
     }
-    
+
     showLoading();
-    
+
     try {
         const response = await fetchWithCSRF(`/admin/tasks/resume/${jobId}`, {
             method: 'POST',
@@ -412,9 +412,9 @@ async function resumeJob(jobId) {
                 'Content-Type': 'application/json'
             }
         });
-        
+
         const data = await response.json();
-        
+
         if (response.ok && data.success) {
             showSuccess(`Job "${jobId}" resumed successfully`);
             // Update UI

@@ -31,7 +31,7 @@
             <span class="stat-label">All time</span>
         </div>
     </div>
-    
+
     <div class="stat-card">
         <div class="stat-header">
             <h4 class="stat-title">Pending Approvals</h4>
@@ -44,7 +44,7 @@
             <span class="stat-label">Requires attention</span>
         </div>
     </div>
-    
+
     <div class="stat-card">
         <div class="stat-header">
             <h4 class="stat-title">Approval Rate</h4>
@@ -57,7 +57,7 @@
             <span class="stat-label">{{ stats.approved_requests }} approved</span>
         </div>
     </div>
-    
+
     <div class="stat-card">
         <div class="stat-header">
             <h4 class="stat-title">Avg. Response Time</h4>
@@ -120,7 +120,7 @@
             </div>
         </div>
     </div>
-    
+
     <!-- Pending by Approver -->
     <div class="col" style="flex: 1;">
         <div class="approver-workload-card">
@@ -171,7 +171,7 @@
         </h3>
         <p class="activity-subtitle">Latest approval requests and decisions</p>
     </div>
-    
+
     <div class="activity-timeline">
         {% for workflow in recent_workflows %}
         <div class="timeline-item {{ workflow.status.value.lower() }}">

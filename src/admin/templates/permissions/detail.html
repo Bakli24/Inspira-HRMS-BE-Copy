@@ -24,7 +24,7 @@
 </div>
 
 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
-    
+
     <!-- Permission Information -->
     <div class="card">
         <div class="card-header">
@@ -69,7 +69,7 @@
                     <span class="value">{{ permission.created_at.strftime('%Y-%m-%d %H:%M') if permission.created_at else 'Unknown' }}</span>
                 </div>
             </div>
-            
+
             {% if permission.description %}
             <div class="info-item" style="margin-top: 1rem;">
                 <label>Description:</label>
@@ -78,7 +78,7 @@
             {% endif %}
         </div>
     </div>
-    
+
     <!-- Permission Statistics -->
     <div class="card">
         <div class="card-header">
@@ -103,7 +103,7 @@
                     <div class="stat-label">Module</div>
                 </div>
             </div>
-            
+
             <!-- Permission Scope Explanation -->
             <div style="margin-top: 1.5rem; padding: 1rem; background: var(--bg-secondary); border-radius: 8px;">
                 <h5 style="margin-bottom: 0.5rem;">🔍 Scope Explanation</h5>
@@ -132,7 +132,7 @@
     <div class="card-header">
         <h3 class="card-title">🔑 Roles with this Permission ({{ roles|length }})</h3>
     </div>
-    
+
     <div class="table-container">
         <table class="table" id="roles-table">
             <thead>
@@ -169,7 +169,7 @@
                             </span>
                         </td>
                         <td>
-                            <button class="btn btn-sm btn-secondary" 
+                            <button class="btn btn-sm btn-secondary"
                                     onclick="viewRole('{{ role.id }}')"
                                     title="View Role Details">
                                 <i class="fas fa-eye"></i>

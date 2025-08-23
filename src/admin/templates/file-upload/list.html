@@ -24,7 +24,7 @@
             </div>
         </div>
     </div>
-    
+
     <div class="card">
         <div class="card-header">
             <h2 class="card-title">Uploaded Files</h2>
@@ -35,7 +35,7 @@
                 </span>
             </div>
         </div>
-        
+
         <div class="files-list" id="filesList">
             <div class="loading-spinner" id="loadingSpinner">
                 <i class="fas fa-spinner fa-spin"></i>
@@ -329,7 +329,7 @@ let currentFiles = [];
 
 document.addEventListener('DOMContentLoaded', function() {
     loadFiles();
-    
+
     // Category filter
     document.getElementById('categoryFilter').addEventListener('change', function() {
         filterFiles();
@@ -339,13 +339,13 @@ document.addEventListener('DOMContentLoaded', function() {
 async function loadFiles() {
     const spinner = document.getElementById('loadingSpinner');
     const filesList = document.getElementById('filesList');
-    
+
     spinner.style.display = 'flex';
-    
+
     try {
         const response = await fetch('/api/v1/dev/uploads');
         const data = await response.json();
-        
+
         if (data.success) {
             currentFiles = data.files;
             renderFiles(currentFiles);
@@ -364,7 +364,7 @@ async function loadFiles() {
 function renderFiles(files) {
     const filesList = document.getElementById('filesList');
     const spinner = document.getElementById('loadingSpinner');
-    
+
     if (files.length === 0) {
         filesList.innerHTML = `
             <div class="empty-state">
@@ -378,13 +378,13 @@ function renderFiles(files) {
         `;
         return;
     }
-    
+
     const filesHtml = files.map(file => {
         const fileExtension = file.original_filename.split('.').pop().toLowerCase();
         const iconClass = fileExtension === 'csv' ? 'csv' : 'excel';
         const statusClass = file.is_processed ? 'processed' : 'pending';
         const statusText = file.is_processed ? 'Processed' : 'Pending';
-        
+
         return `
             <div class="file-item">
                 <div class="file-icon ${iconClass}">
@@ -413,19 +413,19 @@ function renderFiles(files) {
             </div>
         `;
     }).join('');
-    
+
     filesList.innerHTML = filesHtml;
 }
 
 function filterFiles() {
     const category = document.getElementById('categoryFilter').value;
-    
+
     if (!category) {
         renderFiles(currentFiles);
         updateStats(currentFiles.length);
         return;
     }
-    
+
     const filtered = currentFiles.filter(file => file.category === category);
     renderFiles(filtered);
     updateStats(filtered.length);
@@ -443,7 +443,7 @@ async function viewFile(fileId) {
     try {
         const response = await fetch(`/api/v1/dev/uploads/${fileId}`);
         const file = await response.json();
-        
+
         if (response.ok) {
             // Show file details in a modal or redirect to details page
             alert(`File Details:\nName: ${file.original_filename}\nSize: ${file.display_size}\nUploaded: ${new Date(file.uploaded_at).toLocaleString()}\nStatus: ${file.processing_status || 'Not processed'}`);
@@ -460,18 +460,18 @@ async function deleteFile(fileId) {
     if (!confirm('Are you sure you want to delete this file? This action cannot be undone.')) {
         return;
     }
-    
+
     try {
         const formData = new FormData();
         formData.append('reason', 'Deleted from admin portal');
-        
+
         const response = await fetch(`/api/v1/dev/uploads/${fileId}`, {
             method: 'DELETE',
             body: formData
         });
-        
+
         const result = await response.json();
-        
+
         if (result.success) {
             alert('File deleted successfully');
             loadFiles(); // Refresh the list

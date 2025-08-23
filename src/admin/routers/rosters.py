@@ -1,10 +1,9 @@
 """Roster management routes for admin portal"""
 
-from uuid import UUID
-from fastapi import APIRouter, Depends, Query, Request, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select, func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -12,7 +11,7 @@ from src.admin.dependencies.auth import require_admin
 from src.admin.services.pagination import PaginationParams, PaginationResult
 from src.db.database import get_async_session
 from src.models.employee import Employee
-from src.models.roster import RosterSubmission, RosterEntry, RosterStatus, RosterProcessingLog
+from src.models.roster import RosterEntry, RosterProcessingLog, RosterStatus, RosterSubmission
 from src.utils.csrf_helpers import add_csrf_to_context
 
 router = APIRouter()
@@ -30,17 +29,17 @@ async def rosters_list(
     status: str = Query("", description="Filter by status"),
 ):
     """List all roster submissions with pagination and search"""
-    
+
     # Create pagination params
     pagination = PaginationParams(page=page, per_page=per_page)
-    
+
     # Build base query with submission details
     base_query = (
         select(RosterSubmission)
         .options(selectinload(RosterSubmission.submitted_by))
         .order_by(RosterSubmission.created_at.desc())
     )
-    
+
     # Apply search filter
     if search:
         search_filter = f"%{search.lower()}%"
@@ -51,50 +50,44 @@ async def rosters_list(
                 RosterSubmission.original_filename.ilike(search_filter),
             )
         )
-    
+
     # Apply status filter
     if status:
         if status.upper() in [s.value for s in RosterStatus]:
             base_query = base_query.where(RosterSubmission.status == RosterStatus(status.upper()))
-    
+
     # Get total count
     count_query = select(func.count()).select_from(base_query.subquery())
     total_rosters = await db.scalar(count_query)
-    
+
     # Apply pagination
     rosters_query = base_query.offset(pagination.offset).limit(pagination.limit)
-    
+
     # Execute query
     rosters_result = await db.execute(rosters_query)
     rosters = rosters_result.scalars().all()
-    
+
     # Get entry counts for these rosters
     roster_ids = [roster.id for roster in rosters]
     entry_counts_query = (
-        select(
-            RosterEntry.roster_submission_id,
-            func.count(RosterEntry.id).label("entry_count")
-        )
+        select(RosterEntry.roster_submission_id, func.count(RosterEntry.id).label("entry_count"))
         .where(RosterEntry.roster_submission_id.in_(roster_ids))
         .group_by(RosterEntry.roster_submission_id)
     )
-    
+
     entry_counts_result = await db.execute(entry_counts_query)
     entry_counts_map = {roster_id: count for roster_id, count in entry_counts_result}
-    
+
     # Get status counts for all rosters
     status_counts_query = (
-        select(
-            RosterSubmission.status,
-            func.count(RosterSubmission.id).label("count")
-        )
-        .where(RosterSubmission.is_active == True)
+        select(RosterSubmission.status, func.count(RosterSubmission.id).label("count"))
+        .where(RosterSubmission.is_active is True)
         .group_by(RosterSubmission.status)
     )
-    
+
     status_counts_result = await db.execute(status_counts_query)
     status_counts = {status.value.lower(): count for status, count in status_counts_result}
-    
+
     # Prepare roster data
     rosters_data = []
     for roster in rosters:
@@ -119,13 +112,10 @@ async def rosters_list(
             "is_active": roster.is_active,
         }
         rosters_data.append(roster_data)
-    
+
     # Create pagination result
     pagination_result = PaginationResult(
-        items=rosters_data,
-        total=total_rosters or 0,
-        page=page,
-        per_page=per_page
+        items=rosters_data, total=total_rosters or 0, page=page, per_page=per_page
     )
 
     # Prepare template context
@@ -159,13 +149,12 @@ async def roster_detail(
     per_page: int = Query(50, ge=10, le=100),
 ):
     """View detailed information about a specific roster submission"""
-    
+
     # Get the roster submission
     roster_result = await db.execute(
         select(RosterSubmission)
         .options(
-            selectinload(RosterSubmission.submitted_by),
-            selectinload(RosterSubmission.processed_by)
+            selectinload(RosterSubmission.submitted_by), selectinload(RosterSubmission.processed_by)
         )
         .where(RosterSubmission.id == roster_id)
     )
@@ -176,23 +165,23 @@ async def roster_detail(
 
     # Get roster entries with pagination
     pagination = PaginationParams(page=page, per_page=per_page)
-    
+
     entries_query = (
         select(RosterEntry)
         .options(
             selectinload(RosterEntry.employee),
             selectinload(RosterEntry.shift),
-            selectinload(RosterEntry.location)
+            selectinload(RosterEntry.location),
         )
         .where(RosterEntry.roster_submission_id == roster.id)
         .order_by(RosterEntry.roster_date.desc(), RosterEntry.employee_id)
         .offset(pagination.offset)
         .limit(pagination.limit)
     )
-    
+
     entries_result = await db.execute(entries_query)
     entries = entries_result.scalars().all()
-    
+
     # Get total entries count
     total_entries_query = select(func.count()).where(RosterEntry.roster_submission_id == roster.id)
     total_entries = await db.scalar(total_entries_query)
@@ -263,10 +252,7 @@ async def roster_detail(
 
     # Create pagination result for entries
     entries_pagination = PaginationResult(
-        items=entries_data,
-        total=total_entries or 0,
-        page=page,
-        per_page=per_page
+        items=entries_data, total=total_entries or 0, page=page, per_page=per_page
     )
 
     # Prepare template context
@@ -293,7 +279,7 @@ async def delete_roster(
     db: AsyncSession = Depends(get_async_session),
 ):
     """Hard delete a roster submission"""
-    
+
     # Get the roster submission
     roster_result = await db.execute(
         select(RosterSubmission).where(RosterSubmission.id == roster_id)
@@ -308,19 +294,19 @@ async def delete_roster(
         select(RosterProcessingLog).where(RosterProcessingLog.roster_submission_id == roster.id)
     )
     processing_logs = processing_logs_result.scalars().all()
-    
+
     for log in processing_logs:
         await db.delete(log)
-    
+
     # Delete related roster entries (should cascade automatically, but just to be safe)
     roster_entries_result = await db.execute(
         select(RosterEntry).where(RosterEntry.roster_submission_id == roster.id)
     )
     roster_entries = roster_entries_result.scalars().all()
-    
+
     for entry in roster_entries:
         await db.delete(entry)
-    
+
     # Finally delete the roster submission
     await db.delete(roster)
     await db.commit()

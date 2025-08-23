@@ -27,7 +27,7 @@
 
 <!-- Personal & Employment Grid -->
 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
-    
+
     <!-- Personal Information -->
     <div class="card">
         <div class="card-header">
@@ -82,7 +82,7 @@
             </div>
         </div>
     </div>
-    
+
     <!-- Employment Information -->
     <div class="card">
         <div class="card-header">
@@ -152,7 +152,7 @@
             </button>
         </div>
     </div>
-    
+
     <div class="table-container">
         <table class="table" id="roles-table">
             <thead>
@@ -188,12 +188,12 @@
                         </td>
                         <td>
                             <div class="action-buttons">
-                                <button class="btn btn-sm btn-secondary" 
+                                <button class="btn btn-sm btn-secondary"
                                         onclick="viewRole('{{ role.id }}')"
                                         title="View Role Details">
                                     <i class="fas fa-eye"></i>
                                 </button>
-                                <button class="btn btn-sm btn-danger" 
+                                <button class="btn btn-sm btn-danger"
                                         onclick="revokeRole('{{ employee.id }}', '{{ role.id }}', '{{ role.display_name }}')"
                                         title="Revoke Role">
                                     <i class="fas fa-times"></i>
@@ -224,7 +224,7 @@
 
 <!-- Work Assignment & Location -->
 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-top: 1.5rem;">
-    
+
     <!-- Location & Assignment -->
     <div class="card">
         <div class="card-header">
@@ -284,7 +284,7 @@
             </div>
         </div>
     </div>
-    
+
     <!-- System Flags -->
     <div class="card">
         <div class="card-header">
@@ -707,19 +707,19 @@ async function showAssignRoleModal(employeeId) {
     console.log('Opening role assignment modal for employee:', employeeId);
     currentEmployeeId = employeeId;
     const modal = document.getElementById('assignRoleModal');
-    
+
     if (!modal) {
         console.error('Modal element not found!');
         return;
     }
-    
+
     // Show the modal using CSS class
     modal.classList.add('show');
-    
-    
+
+
     document.getElementById('assignRoleLoading').style.display = 'block';
     document.getElementById('assignRoleContent').style.display = 'none';
-    
+
     try {
         const response = await fetchWithCSRF(`/admin/employees/${employeeId}/available-roles`, {
             credentials: 'same-origin',
@@ -728,9 +728,9 @@ async function showAssignRoleModal(employeeId) {
                 'Content-Type': 'application/json',
             }
         });
-        
+
         console.log('Available roles response status:', response.status);
-        
+
         if (!response.ok) {
             if (response.status === 302) {
                 console.error('Authentication required - redirecting to login');
@@ -739,9 +739,9 @@ async function showAssignRoleModal(employeeId) {
             }
             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
         }
-        
+
         const data = await response.json();
-        
+
         if (data.available_roles.length === 0) {
             document.getElementById('assignRoleLoading').innerHTML = `
                 <div class="text-center" style="padding: 2rem;">
@@ -752,15 +752,15 @@ async function showAssignRoleModal(employeeId) {
             `;
             return;
         }
-        
+
         const rolesList = document.getElementById('availableRolesList');
         rolesList.innerHTML = '';
-        
+
         data.available_roles.forEach(role => {
             const roleOption = document.createElement('div');
             roleOption.className = 'role-option';
             roleOption.onclick = () => selectRole(role.id, roleOption);
-            
+
             roleOption.innerHTML = `
                 <input type="radio" name="selectedRole" value="${role.id}" id="role_${role.id}">
                 <div class="role-details">
@@ -769,13 +769,13 @@ async function showAssignRoleModal(employeeId) {
                 </div>
                 <div class="role-badge">${role.role_type}</div>
             `;
-            
+
             rolesList.appendChild(roleOption);
         });
-        
+
         document.getElementById('assignRoleLoading').style.display = 'none';
         document.getElementById('assignRoleContent').style.display = 'block';
-        
+
     } catch (error) {
         console.error('Error loading available roles:', error);
         document.getElementById('assignRoleLoading').innerHTML = `
@@ -793,23 +793,23 @@ function selectRole(roleId, element) {
     document.querySelectorAll('.role-option').forEach(option => {
         option.classList.remove('selected');
     });
-    
+
     // Select current role
     element.classList.add('selected');
     element.querySelector('input[type="radio"]').checked = true;
     selectedRoleId = roleId;
-    
+
     // Enable assign button
     document.getElementById('confirmAssignBtn').disabled = false;
 }
 
 async function confirmRoleAssignment() {
     if (!selectedRoleId) return;
-    
+
     const confirmBtn = document.getElementById('confirmAssignBtn');
     confirmBtn.disabled = true;
     confirmBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Assigning...';
-    
+
     try {
         const response = await fetchWithCSRF(`/admin/employees/${currentEmployeeId}/roles/${selectedRoleId}/assign`, {
             method: 'POST',
@@ -819,9 +819,9 @@ async function confirmRoleAssignment() {
                 'Content-Type': 'application/json',
             }
         });
-        
+
         console.log('Role assignment response status:', response.status);
-        
+
         if (!response.ok) {
             if (response.status === 302) {
                 console.error('Authentication required - redirecting to login');
@@ -830,9 +830,9 @@ async function confirmRoleAssignment() {
             }
             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
         }
-        
+
         const data = await response.json();
-        
+
         if (data.success) {
             showAlert('success', data.message);
             closeAssignRoleModal();
@@ -843,7 +843,7 @@ async function confirmRoleAssignment() {
         } else {
             showAlert('error', data.message);
         }
-        
+
     } catch (error) {
         console.error('Error assigning role:', error);
         showAlert('error', 'Failed to assign role. Please try again.');
@@ -869,11 +869,11 @@ function revokeRole(employeeId, roleId, roleName) {
 
 async function confirmRoleRevocation() {
     if (!roleToRevoke) return;
-    
+
     const confirmBtn = document.getElementById('confirmRevokeBtn');
     confirmBtn.disabled = true;
     confirmBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Revoking...';
-    
+
     try {
         const response = await fetchWithCSRF(`/admin/employees/${roleToRevoke.employeeId}/roles/${roleToRevoke.roleId}/revoke`, {
             method: 'DELETE',
@@ -883,9 +883,9 @@ async function confirmRoleRevocation() {
                 'Content-Type': 'application/json',
             }
         });
-        
+
         console.log('Role revocation response status:', response.status);
-        
+
         if (!response.ok) {
             if (response.status === 302) {
                 console.error('Authentication required - redirecting to login');
@@ -894,9 +894,9 @@ async function confirmRoleRevocation() {
             }
             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
         }
-        
+
         const data = await response.json();
-        
+
         if (data.success) {
             showAlert('success', data.message);
             closeRevokeRoleModal();
@@ -907,7 +907,7 @@ async function confirmRoleRevocation() {
         } else {
             showAlert('error', data.message);
         }
-        
+
     } catch (error) {
         console.error('Error revoking role:', error);
         showAlert('error', 'Failed to revoke role. Please try again.');
@@ -930,11 +930,11 @@ function showAlert(type, message) {
         <i class="fas fa-${type === 'success' ? 'check-circle' : 'exclamation-circle'}"></i>
         ${message}
     `;
-    
+
     const alertsContainer = document.getElementById('alerts');
     if (alertsContainer) {
         alertsContainer.appendChild(alertDiv);
-        
+
         // Auto-remove after 5 seconds
         setTimeout(() => {
             if (alertDiv.parentNode) {
@@ -948,7 +948,7 @@ function showAlert(type, message) {
 document.addEventListener('click', function(event) {
     const assignModal = document.getElementById('assignRoleModal');
     const revokeModal = document.getElementById('revokeRoleModal');
-    
+
     if (event.target === assignModal) {
         closeAssignRoleModal();
     }

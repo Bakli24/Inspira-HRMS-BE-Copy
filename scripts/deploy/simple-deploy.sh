@@ -38,13 +38,13 @@ log_error() {
 # Function to test Vault connection
 test_vault_connection() {
     log_info "Testing Vault connection..."
-    
+
     # Test vault auth with curl
     local auth_response=$(curl -s -w "%{http_code}" -X POST \
         -H "X-Vault-Token: ${VAULT_TOKEN}" \
         "${VAULT_ADDR}/v1/auth/token/lookup-self" \
         -o /tmp/vault_auth_test.json)
-    
+
     if [[ "$auth_response" == "200" ]]; then
         log_success "Vault authentication successful"
         return 0
@@ -57,16 +57,16 @@ test_vault_connection() {
 # Function to fetch secrets from Vault
 fetch_vault_secrets() {
     log_info "Fetching secrets from Vault..."
-    
+
     # Try to fetch secrets using curl
     local secret_response=$(curl -s -w "%{http_code}" \
         -H "X-Vault-Token: ${VAULT_TOKEN}" \
         "${VAULT_ADDR}/v1${VAULT_SECRET_PATH}" \
         -o /tmp/vault_secrets.json)
-    
+
     if [[ "$secret_response" == "200" ]]; then
         log_success "Successfully fetched secrets from Vault"
-        
+
         # Parse secrets and create environment variables
         if command -v jq &> /dev/null; then
             jq -r '.data.data | to_entries[] | "\(.key)=\(.value)"' /tmp/vault_secrets.json > .env.vault
@@ -76,7 +76,7 @@ fetch_vault_secrets() {
             # Basic parsing without jq
             grep -o '"[^"]*":"[^"]*"' /tmp/vault_secrets.json | sed 's/"//g' | sed 's/:/=/' > .env.vault
         fi
-        
+
         return 0
     else
         log_warning "Failed to fetch secrets from Vault (HTTP $secret_response)"
@@ -87,7 +87,7 @@ fetch_vault_secrets() {
 # Function to create environment file
 create_env_file() {
     log_info "Creating environment file..."
-    
+
     cat > .env.production <<EOF
 # Production Environment Configuration
 COMPOSE_PROJECT_NAME=inspira-hrms-prod
@@ -131,52 +131,52 @@ SMTP_USERNAME=your-email@gmail.com
 SMTP_PASSWORD=your-app-password
 SMTP_USE_TLS=true
 EOF
-    
+
     # If Vault secrets were fetched, merge them
     if [[ -f ".env.vault" ]]; then
         log_info "Merging Vault secrets with environment file"
         cat .env.vault >> .env.production
         rm -f .env.vault
     fi
-    
+
     log_success "Environment file created: .env.production"
 }
 
 # Function to deploy application
 deploy_application() {
     log_info "Deploying application..."
-    
+
     # Stop existing containers
     log_info "Stopping existing containers..."
     docker compose -f "${COMPOSE_FILE}" --env-file .env.production down --remove-orphans 2>/dev/null || true
-    
+
     # Start services
     log_info "Starting services..."
     docker compose -f "${COMPOSE_FILE}" --env-file .env.production up -d
-    
+
     log_success "Application deployment initiated"
 }
 
 # Function to monitor deployment
 monitor_deployment() {
     log_info "Monitoring deployment..."
-    
+
     local max_attempts=30
     local attempt=0
-    
+
     while [[ $attempt -lt $max_attempts ]]; do
         local running_services=$(docker compose -f "${COMPOSE_FILE}" --env-file .env.production ps --filter "status=running" | wc -l)
-        
+
         if [[ $running_services -gt 1 ]]; then
             log_success "Services are starting up"
             break
         fi
-        
+
         attempt=$((attempt + 1))
         log_info "Waiting for services to start... (${attempt}/${max_attempts})"
         sleep 5
     done
-    
+
     # Show service status
     docker compose -f "${COMPOSE_FILE}" --env-file .env.production ps
 }
@@ -184,30 +184,30 @@ monitor_deployment() {
 # Function to verify deployment
 verify_deployment() {
     log_info "Verifying deployment..."
-    
+
     # Wait a bit for services to fully start
     sleep 10
-    
+
     # Check if backend is responding
     if curl -f -m 10 http://localhost:8080/health >/dev/null 2>&1; then
         log_success "Backend health check passed"
     else
         log_warning "Backend health check failed, checking individual service status..."
-        
+
         # Check if nginx is running
         if docker ps | grep -q "inspira-hrms-nginx-prod"; then
             log_info "✓ Nginx is running"
         else
             log_warning "✗ Nginx is not running"
         fi
-        
+
         # Check if app is running
         if docker ps | grep -q "inspira-hrms-api-prod"; then
             log_info "✓ Backend API is running"
         else
             log_warning "✗ Backend API is not running"
         fi
-        
+
         # Show recent logs
         log_info "Recent application logs:"
         docker compose -f "${COMPOSE_FILE}" --env-file .env.production logs --tail=10 app
@@ -242,20 +242,20 @@ show_deployment_info() {
 # Main execution
 main() {
     log_info "🚀 Starting production deployment of Inspira HRMS Backend"
-    
+
     # Test Vault connection and fetch secrets
     if test_vault_connection; then
         fetch_vault_secrets || log_warning "Failed to fetch Vault secrets, using defaults"
     else
         log_warning "Vault not available, using environment defaults"
     fi
-    
+
     create_env_file
     deploy_application
     monitor_deployment
     verify_deployment
     show_deployment_info
-    
+
     log_success "Production deployment completed! 🎉"
 }
 

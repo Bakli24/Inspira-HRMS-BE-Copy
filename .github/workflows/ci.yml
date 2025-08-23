@@ -15,7 +15,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
-    
+
     services:
       postgres:
         image: postgres:15
@@ -30,7 +30,7 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-      
+
       redis:
         image: redis:7-alpine
         ports:
@@ -40,42 +40,42 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-    
+
     steps:
     - uses: actions/checkout@v4
-    
+
     - name: Install uv
       uses: astral-sh/setup-uv@v3
       with:
         version: "latest"
-    
+
     - name: Set up Python
       run: uv python install ${{ env.PYTHON_VERSION }}
-    
+
     - name: Install dependencies
       run: |
         uv sync
         uv add --dev pytest-xdist
-    
+
     - name: Run linting with ruff
       run: uv run ruff check src tests
-    
+
     - name: Run formatting check with black
       run: uv run black --check src tests
-    
+
     - name: Run type checking with mypy
       run: uv run mypy src
       continue-on-error: true
-    
+
     - name: Run unit tests
       run: uv run pytest tests/unit -v --tb=short
-    
+
     - name: Run integration tests
       run: uv run pytest tests/integration -v --tb=short
-    
+
     - name: Run all tests with coverage
       run: uv run pytest --cov=src --cov-report=xml --cov-report=html tests/
-    
+
     - name: Upload coverage to Codecov
       uses: codecov/codecov-action@v3
       with:
@@ -86,19 +86,19 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    
+
     steps:
     - uses: actions/checkout@v4
-    
+
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v3
-    
+
     - name: Log in to Docker Hub
       uses: docker/login-action@v3
       with:
         username: ${{ secrets.DOCKER_USERNAME }}
         password: ${{ secrets.DOCKER_PASSWORD }}
-    
+
     - name: Build and push Docker image
       uses: docker/build-push-action@v5
       with:
@@ -115,7 +115,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment: production
-    
+
     steps:
     - name: Deploy to production
       run: |

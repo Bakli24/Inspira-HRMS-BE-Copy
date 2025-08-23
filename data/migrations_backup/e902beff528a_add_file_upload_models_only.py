@@ -8,9 +8,10 @@ Create Date: 2025-07-24 01:52:23.360943
 
 from typing import Sequence, Union
 
-from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
+
+from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "e902beff528a"
@@ -32,27 +33,20 @@ def upgrade() -> None:
     op.create_foreign_key(None, "audit_logs", "employees", ["employee_id"], ["id"])
     op.drop_column("audit_logs", "user_id")
     op.create_foreign_key(None, "countries", "employees", ["created_by"], ["id"])
-    op.create_foreign_key(
-        None, "departments", "employees", ["department_head_id"], ["id"]
-    )
+    op.create_foreign_key(None, "departments", "employees", ["department_head_id"], ["id"])
     op.create_foreign_key(None, "departments", "employees", ["created_by"], ["id"])
+    op.add_column("employee_roles", sa.Column("effective_to", sa.DateTime(), nullable=True))
     op.add_column(
-        "employee_roles", sa.Column("effective_to", sa.DateTime(), nullable=True)
+        "employee_roles",
+        sa.Column("is_primary", sa.Boolean(), nullable=False, server_default="false"),
     )
-    op.add_column(
-        "employee_roles", sa.Column("is_primary", sa.Boolean(), nullable=False, server_default='false')
-    )
-    op.add_column(
-        "employee_roles", sa.Column("revoked_at", sa.DateTime(), nullable=True)
-    )
+    op.add_column("employee_roles", sa.Column("revoked_at", sa.DateTime(), nullable=True))
     op.add_column("employee_roles", sa.Column("revoked_by", sa.UUID(), nullable=True))
     op.alter_column(
         "employee_roles",
         "context_type",
         existing_type=sa.VARCHAR(length=50),
-        type_=sa.Enum(
-            "DEPARTMENT", "PROJECT", "LOCATION", "TIME_PERIOD", name="contexttypeenum"
-        ),
+        type_=sa.Enum("DEPARTMENT", "PROJECT", "LOCATION", "TIME_PERIOD", name="contexttypeenum"),
         existing_nullable=True,
     )
     op.alter_column(
@@ -97,9 +91,7 @@ def upgrade() -> None:
     op.drop_constraint(
         op.f("employee_roles_employee_id_fkey"), "employee_roles", type_="foreignkey"
     )
-    op.drop_constraint(
-        op.f("employee_roles_role_id_fkey"), "employee_roles", type_="foreignkey"
-    )
+    op.drop_constraint(op.f("employee_roles_role_id_fkey"), "employee_roles", type_="foreignkey")
     op.create_foreign_key(None, "employee_roles", "employees", ["employee_id"], ["id"])
     op.create_foreign_key(None, "employee_roles", "roles", ["role_id"], ["id"])
     op.create_foreign_key(None, "employee_roles", "employees", ["revoked_by"], ["id"])
@@ -131,9 +123,7 @@ def upgrade() -> None:
         "employees",
         "gender",
         existing_type=sa.VARCHAR(length=20),
-        type_=sa.Enum(
-            "MALE", "FEMALE", "OTHER", "PREFER_NOT_TO_SAY", name="genderenum"
-        ),
+        type_=sa.Enum("MALE", "FEMALE", "OTHER", "PREFER_NOT_TO_SAY", name="genderenum"),
         existing_nullable=True,
     )
     op.alter_column(
@@ -258,31 +248,19 @@ def upgrade() -> None:
         existing_server_default=sa.text("CURRENT_TIMESTAMP"),
     )
     op.drop_constraint(op.f("employees_new_email_key"), "employees", type_="unique")
-    op.drop_constraint(
-        op.f("employees_new_employee_id_key"), "employees", type_="unique"
-    )
+    op.drop_constraint(op.f("employees_new_employee_id_key"), "employees", type_="unique")
     op.drop_constraint(op.f("employees_new_username_key"), "employees", type_="unique")
     op.create_unique_constraint("_employee_email_unique", "employees", ["email"])
     op.create_unique_constraint("_employee_id_unique", "employees", ["employee_id"])
     op.create_unique_constraint("_employee_username_unique", "employees", ["username"])
-    op.create_index(
-        "ix_employee_date_joined", "employees", ["date_joined"], unique=False
-    )
-    op.create_index(
-        "ix_employee_department", "employees", ["department_id"], unique=False
-    )
-    op.create_index(
-        "ix_employee_full_name", "employees", ["first_name", "last_name"], unique=False
-    )
+    op.create_index("ix_employee_date_joined", "employees", ["date_joined"], unique=False)
+    op.create_index("ix_employee_department", "employees", ["department_id"], unique=False)
+    op.create_index("ix_employee_full_name", "employees", ["first_name", "last_name"], unique=False)
     op.create_index("ix_employee_manager", "employees", ["manager_l1_id"], unique=False)
     op.create_index("ix_employee_status", "employees", ["status"], unique=False)
     op.create_index(op.f("ix_employees_email"), "employees", ["email"], unique=True)
-    op.create_index(
-        op.f("ix_employees_employee_id"), "employees", ["employee_id"], unique=True
-    )
-    op.create_index(
-        op.f("ix_employees_username"), "employees", ["username"], unique=True
-    )
+    op.create_index(op.f("ix_employees_employee_id"), "employees", ["employee_id"], unique=True)
+    op.create_index(op.f("ix_employees_username"), "employees", ["username"], unique=True)
     op.create_foreign_key(None, "employees", "employees", ["hr_partner_id"], ["id"])
     op.create_foreign_key(None, "employees", "locations", ["base_location_id"], ["id"])
     op.create_foreign_key(None, "employees", "departments", ["department_id"], ["id"])
@@ -300,15 +278,9 @@ def upgrade() -> None:
     op.create_foreign_key(None, "projects", "employees", ["sales_id"], ["id"])
     op.create_foreign_key(None, "projects", "employees", ["technical_lead_id"], ["id"])
     op.create_foreign_key(None, "projects", "employees", ["created_by"], ["id"])
-    op.add_column(
-        "resource_permissions", sa.Column("employee_id", sa.UUID(), nullable=False)
-    )
-    op.drop_index(
-        op.f("ix_resource_permission_user"), table_name="resource_permissions"
-    )
-    op.drop_constraint(
-        op.f("_resource_permission_unique"), "resource_permissions", type_="unique"
-    )
+    op.add_column("resource_permissions", sa.Column("employee_id", sa.UUID(), nullable=False))
+    op.drop_index(op.f("ix_resource_permission_user"), table_name="resource_permissions")
+    op.drop_constraint(op.f("_resource_permission_unique"), "resource_permissions", type_="unique")
     op.create_unique_constraint(
         "_resource_permission_unique",
         "resource_permissions",
@@ -320,12 +292,8 @@ def upgrade() -> None:
         ["employee_id", "is_active"],
         unique=False,
     )
-    op.create_foreign_key(
-        None, "resource_permissions", "employees", ["employee_id"], ["id"]
-    )
-    op.create_foreign_key(
-        None, "resource_permissions", "employees", ["created_by"], ["id"]
-    )
+    op.create_foreign_key(None, "resource_permissions", "employees", ["employee_id"], ["id"])
+    op.create_foreign_key(None, "resource_permissions", "employees", ["created_by"], ["id"])
     op.drop_column("resource_permissions", "user_id")
     op.create_foreign_key(None, "role_permissions", "employees", ["created_by"], ["id"])
     op.create_foreign_key(None, "roles", "employees", ["created_by"], ["id"])
@@ -343,9 +311,7 @@ def downgrade() -> None:
     op.drop_constraint(None, "resource_permissions", type_="foreignkey")
     op.drop_constraint(None, "resource_permissions", type_="foreignkey")
     op.drop_index("ix_resource_permission_employee", table_name="resource_permissions")
-    op.drop_constraint(
-        "_resource_permission_unique", "resource_permissions", type_="unique"
-    )
+    op.drop_constraint("_resource_permission_unique", "resource_permissions", type_="unique")
     op.create_unique_constraint(
         op.f("_resource_permission_unique"),
         "resource_permissions",
@@ -529,9 +495,7 @@ def downgrade() -> None:
     op.alter_column(
         "employees",
         "gender",
-        existing_type=sa.Enum(
-            "MALE", "FEMALE", "OTHER", "PREFER_NOT_TO_SAY", name="genderenum"
-        ),
+        existing_type=sa.Enum("MALE", "FEMALE", "OTHER", "PREFER_NOT_TO_SAY", name="genderenum"),
         type_=sa.VARCHAR(length=20),
         existing_nullable=True,
     )
@@ -606,12 +570,8 @@ def downgrade() -> None:
     )
     op.drop_index("ix_employee_role_context", table_name="employee_roles")
     op.drop_index("ix_employee_role_active", table_name="employee_roles")
-    op.drop_constraint(
-        "_employee_role_context_unique", "employee_roles", type_="unique"
-    )
-    op.create_index(
-        op.f("idx_employee_roles_role"), "employee_roles", ["role_id"], unique=False
-    )
+    op.drop_constraint("_employee_role_context_unique", "employee_roles", type_="unique")
+    op.create_index(op.f("idx_employee_roles_role"), "employee_roles", ["role_id"], unique=False)
     op.create_index(
         op.f("idx_employee_roles_employee"),
         "employee_roles",

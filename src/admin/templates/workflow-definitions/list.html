@@ -13,19 +13,19 @@
         margin-bottom: 1rem;
         transition: all 0.2s ease;
     }
-    
+
     .template-card:hover {
         border-color: var(--primary-color);
         box-shadow: 0 4px 12px rgba(0,0,0,0.1);
     }
-    
+
     .template-header {
         display: flex;
         justify-content: between;
         align-items: start;
         margin-bottom: 1rem;
     }
-    
+
     .template-type {
         background: var(--primary-color);
         color: white;
@@ -35,7 +35,7 @@
         font-weight: 600;
         text-transform: uppercase;
     }
-    
+
     .template-version {
         background: var(--bg-secondary);
         color: var(--text-secondary);
@@ -43,7 +43,7 @@
         border-radius: 12px;
         font-size: 0.75rem;
     }
-    
+
     .approval-flow {
         display: flex;
         align-items: center;
@@ -53,7 +53,7 @@
         background: var(--bg-light);
         border-radius: 8px;
     }
-    
+
     .approval-step {
         background: var(--primary-color);
         color: white;
@@ -62,42 +62,42 @@
         font-size: 0.75rem;
         font-weight: 500;
     }
-    
+
     .approval-arrow {
         color: var(--text-secondary);
     }
-    
+
     .stats-grid {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
         gap: 0.5rem;
         margin-top: 1rem;
     }
-    
+
     .stat-mini {
         text-align: center;
         padding: 0.5rem;
         background: var(--bg-secondary);
         border-radius: 6px;
     }
-    
+
     .stat-mini .number {
         font-weight: 700;
         color: var(--primary-color);
         display: block;
     }
-    
+
     .stat-mini .label {
         font-size: 0.75rem;
         color: var(--text-secondary);
     }
-    
+
     .template-actions {
         display: flex;
         gap: 0.5rem;
         margin-top: 1rem;
     }
-    
+
     .active-badge {
         background: #e8f5e8;
         color: #2e7d32;
@@ -106,7 +106,7 @@
         font-size: 0.75rem;
         font-weight: 500;
     }
-    
+
     .inactive-badge {
         background: #ffebee;
         color: #c62828;
@@ -196,7 +196,7 @@
                     {% endif %}
                 </div>
             </div>
-            
+
             <!-- Approval Flow Visualization -->
             <div class="approval-flow">
                 {% set approval_chain = template.approval_chain.get('chain', []) %}
@@ -210,7 +210,7 @@
                     <span class="text-muted">+{{ approval_chain|length - 3 }} more</span>
                 {% endif %}
             </div>
-            
+
             <!-- Template Configuration -->
             <div class="row text-center mt-3">
                 <div class="col-4">
@@ -238,7 +238,7 @@
                     <small class="text-muted">Self Approval</small>
                 </div>
             </div>
-            
+
             <!-- Usage Statistics -->
             <div class="stats-grid">
                 <div class="stat-mini">
@@ -254,7 +254,7 @@
                     <span class="label">Approved</span>
                 </div>
             </div>
-            
+
             <!-- Actions -->
             <div class="template-actions">
                 <a href="/admin/workflow-definitions/{{ template.id }}" class="btn btn-outline-primary btn-sm flex-fill">
@@ -316,7 +316,7 @@
                             </div>
                         </div>
                     </div>
-                    
+
                     <div class="mb-3">
                         <label class="form-label">Workflow Type</label>
                         <select class="form-select" id="workflowType" required>
@@ -326,12 +326,12 @@
                             {% endfor %}
                         </select>
                     </div>
-                    
+
                     <div class="mb-3">
                         <label class="form-label">Description</label>
                         <textarea class="form-control" id="templateDescription" rows="3"></textarea>
                     </div>
-                    
+
                     <div class="row">
                         <div class="col-md-4">
                             <div class="mb-3">
@@ -352,7 +352,7 @@
                             </div>
                         </div>
                     </div>
-                    
+
                     <div class="mb-3">
                         <label class="form-label">
                             Approval Chain
@@ -382,7 +382,7 @@ function createTemplate() {
     document.getElementById('approvalChain').innerHTML = '';
     approvalStepCount = 0;
     addApprovalStep(); // Add first step by default
-    
+
     const modal = new bootstrap.Modal(document.getElementById('templateModal'));
     modal.show();
 }
@@ -401,7 +401,7 @@ function addApprovalStep() {
                 <div class="col-md-6">
                     <div class="mb-2">
                         <label class="form-label">Step Name</label>
-                        <input type="text" class="form-control form-control-sm" name="stepName_${approvalStepCount}" 
+                        <input type="text" class="form-control form-control-sm" name="stepName_${approvalStepCount}"
                                value="Approval Level ${approvalStepCount}" required>
                     </div>
                 </div>
@@ -422,7 +422,7 @@ function addApprovalStep() {
                 <div class="col-md-4">
                     <div class="mb-2">
                         <label class="form-label">Due Days</label>
-                        <input type="number" class="form-control form-control-sm" name="dueDays_${approvalStepCount}" 
+                        <input type="number" class="form-control form-control-sm" name="dueDays_${approvalStepCount}"
                                value="7" min="1" max="30">
                     </div>
                 </div>
@@ -441,7 +441,7 @@ function addApprovalStep() {
             </div>
         </div>
     `;
-    
+
     document.getElementById('approvalChain').insertAdjacentHTML('beforeend', stepHtml);
 }
 
@@ -455,11 +455,11 @@ function removeApprovalStep(stepNumber) {
 function saveTemplate() {
     const form = document.getElementById('templateForm');
     const formData = new FormData(form);
-    
+
     // Collect approval chain data
     const approvalChain = [];
     const stepElements = document.querySelectorAll('.approval-step-form');
-    
+
     stepElements.forEach((step, index) => {
         const stepNumber = step.dataset.step;
         approvalChain.push({
@@ -471,7 +471,7 @@ function saveTemplate() {
             due_days: parseInt(step.querySelector(`[name="dueDays_${stepNumber}"]`).value)
         });
     });
-    
+
     const templateData = {
         name: document.getElementById('templateName').value,
         workflow_type: document.getElementById('workflowType').value,
@@ -482,7 +482,7 @@ function saveTemplate() {
         allow_self_approval: document.getElementById('allowSelfApproval').checked,
         approval_chain: approvalChain
     };
-    
+
     fetch('/admin/workflow-definitions', {
         method: 'POST',
         headers: {
@@ -502,7 +502,7 @@ function saveTemplate() {
     .catch(error => {
         showAlert('Error creating template', 'error');
     });
-    
+
     const modal = bootstrap.Modal.getInstance(document.getElementById('templateModal'));
     modal.hide();
 }
@@ -580,7 +580,7 @@ function importTemplates() {
         if (file) {
             const formData = new FormData();
             formData.append('file', file);
-            
+
             fetch('/admin/workflow-definitions/import', {
                 method: 'POST',
                 body: formData
@@ -608,7 +608,7 @@ function showAlert(message, type) {
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     `;
     alertsContainer.appendChild(alert);
-    
+
     setTimeout(() => {
         alert.remove();
     }, 5000);

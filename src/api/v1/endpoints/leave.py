@@ -14,8 +14,7 @@ from src.api.v1.dependencies.auth import (
 from src.db.database import get_async_session
 from src.models.employee import Employee
 from src.models.leave import HolidayType, LeaveStatus
-from src.schemas.leave_schemas import (
-    # Holiday schemas
+from src.schemas.leave_schemas import (  # Holiday schemas; Leave balance schemas
     HolidayCreate,
     HolidayListResponse,
     HolidayResponse,
@@ -24,11 +23,10 @@ from src.schemas.leave_schemas import (
     LeaveApplicationCreate,
     LeaveApplicationListResponse,
     LeaveApplicationResponse,
-    # Leave balance schemas
     LeaveBalanceResponse,
 )
 from src.services.leave_service import LeaveService
-from src.utils.response_handler import handle_db_transaction, APIResponse
+from src.utils.response_handler import APIResponse, handle_db_transaction
 
 router = APIRouter(prefix="/leave", tags=["leave"])
 
@@ -43,17 +41,15 @@ async def resolve_employee_id(employee_id: str, db: AsyncSession) -> UUID:
         return UUID(employee_id)
     except ValueError:
         # If not a valid UUID, treat as employee_id string and look up the UUID
-        result = await db.execute(
-            select(Employee.id).where(Employee.employee_id == employee_id)
-        )
+        result = await db.execute(select(Employee.id).where(Employee.employee_id == employee_id))
         employee_uuid = result.scalar_one_or_none()
-        
+
         if not employee_uuid:
             raise HTTPException(
                 status_code=http_status.HTTP_404_NOT_FOUND,
-                detail=f"Employee with ID '{employee_id}' not found."
+                detail=f"Employee with ID '{employee_id}' not found.",
             )
-        
+
         return employee_uuid
 
 
@@ -107,7 +103,7 @@ async def get_holidays(
         year=year,
         month=month,
         holiday_type=type,
-        location_id=None,  # TODO: Convert state string to location_id if needed  
+        location_id=None,  # TODO: Convert state string to location_id if needed
         is_active=is_active,
         skip=skip,
         limit=limit,
@@ -128,19 +124,12 @@ async def get_holidays(
             created_by_id=str(holiday.created_by_id) if holiday.created_by_id else None,
             updated_by_id=str(holiday.updated_by_id) if holiday.updated_by_id else None,
             state_names=holiday.state,
-            created_by_name=(
-                holiday.created_by.full_name if holiday.created_by else None
-            ),
+            created_by_name=(holiday.created_by.full_name if holiday.created_by else None),
         )
         for holiday in holidays
     ]
 
-    return HolidayListResponse(
-        holidays=holiday_responses,
-        total=total,
-        skip=skip,
-        limit=limit
-    )
+    return HolidayListResponse(holidays=holiday_responses, total=total, skip=skip, limit=limit)
 
 
 @router.get("/holidays/upcoming", response_model=list[HolidayResponse])
@@ -170,9 +159,7 @@ async def get_upcoming_holidays(
             created_by_id=str(holiday.created_by_id) if holiday.created_by_id else None,
             updated_by_id=str(holiday.updated_by_id) if holiday.updated_by_id else None,
             state_names=holiday.state,
-            created_by_name=(
-                holiday.created_by.full_name if holiday.created_by else None
-            ),
+            created_by_name=(holiday.created_by.full_name if holiday.created_by else None),
         )
         for holiday in holidays
     ]
@@ -186,21 +173,19 @@ async def get_holiday(
 ):
     """Get holiday by ID"""
     service = LeaveService(db)
-    
+
     try:
         holiday_uuid = UUID(holiday_id)
     except ValueError:
         raise HTTPException(
             status_code=http_status.HTTP_400_BAD_REQUEST,
-            detail="Invalid holiday_id format. Must be a valid UUID."
+            detail="Invalid holiday_id format. Must be a valid UUID.",
         )
-    
+
     holiday = await service.get_holiday(holiday_uuid)
 
     if not holiday:
-        raise HTTPException(
-            status_code=http_status.HTTP_404_NOT_FOUND, detail="Holiday not found"
-        )
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Holiday not found")
 
     return HolidayResponse(
         holiday_id=str(holiday.holiday_id),
@@ -229,23 +214,19 @@ async def update_holiday(
 ):
     """Update holiday (HR only)"""
     service = LeaveService(db)
-    
+
     try:
         holiday_uuid = UUID(holiday_id)
     except ValueError:
         raise HTTPException(
             status_code=http_status.HTTP_400_BAD_REQUEST,
-            detail="Invalid holiday_id format. Must be a valid UUID."
+            detail="Invalid holiday_id format. Must be a valid UUID.",
         )
-    
-    holiday = await service.update_holiday(
-        holiday_uuid, holiday_data, current_user.id
-    )
+
+    holiday = await service.update_holiday(holiday_uuid, holiday_data, current_user.id)
 
     if not holiday:
-        raise HTTPException(
-            status_code=http_status.HTTP_404_NOT_FOUND, detail="Holiday not found"
-        )
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Holiday not found")
 
     return HolidayResponse(
         holiday_id=str(holiday.holiday_id),
@@ -273,21 +254,19 @@ async def delete_holiday(
 ):
     """Delete holiday (HR only)"""
     service = LeaveService(db)
-    
+
     try:
         holiday_uuid = UUID(holiday_id)
     except ValueError:
         raise HTTPException(
             status_code=http_status.HTTP_400_BAD_REQUEST,
-            detail="Invalid holiday_id format. Must be a valid UUID."
+            detail="Invalid holiday_id format. Must be a valid UUID.",
         )
-    
+
     deleted = await service.delete_holiday(holiday_uuid)
 
     if not deleted:
-        raise HTTPException(
-            status_code=http_status.HTTP_404_NOT_FOUND, detail="Holiday not found"
-        )
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Holiday not found")
 
     return {"message": "Holiday deleted successfully"}
 
@@ -328,9 +307,7 @@ async def create_leave_application(
                 detail=f"Insufficient leave balance. Available: {leave_balance.available}, Requested: {working_days}",
             )
 
-    application = await service.create_leave_application(
-        current_user.id, application_data
-    )
+    application = await service.create_leave_application(current_user.id, application_data)
 
     return LeaveApplicationResponse(
         id=str(application.id),
@@ -345,15 +322,11 @@ async def create_leave_application(
         is_half_day=application.is_half_day,
         status=application.status,
         applied_on=application.applied_on,
-        reviewed_by_id=(
-            str(application.reviewed_by_id) if application.reviewed_by_id else None
-        ),
+        reviewed_by_id=(str(application.reviewed_by_id) if application.reviewed_by_id else None),
         reviewed_on=application.reviewed_on,
         reviewer_comments=application.reviewer_comments,
         hr_approved_by_id=(
-            str(application.hr_approved_by_id)
-            if application.hr_approved_by_id
-            else None
+            str(application.hr_approved_by_id) if application.hr_approved_by_id else None
         ),
         hr_approved_on=application.hr_approved_on,
         hr_comments=application.hr_comments,
@@ -361,9 +334,7 @@ async def create_leave_application(
         is_pending=application.is_pending,
         is_approved=application.is_approved,
         employee_name=application.employee.full_name if application.employee else None,
-        reviewer_name=(
-            application.reviewed_by.full_name if application.reviewed_by else None
-        ),
+        reviewer_name=(application.reviewed_by.full_name if application.reviewed_by else None),
         hr_approver_name=(
             application.hr_approved_by.full_name if application.hr_approved_by else None
         ),
@@ -393,7 +364,7 @@ async def get_leave_applications(
     query_employee_id = None
     if employee_id:
         employee_uuid = await resolve_employee_id(employee_id, db)
-            
+
         if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
             if employee_uuid != current_user.id:
                 raise HTTPException(
@@ -434,9 +405,7 @@ async def get_leave_applications(
             reviewed_by_id=str(app.reviewed_by_id) if app.reviewed_by_id else None,
             reviewed_on=app.reviewed_on,
             reviewer_comments=app.reviewer_comments,
-            hr_approved_by_id=(
-                str(app.hr_approved_by_id) if app.hr_approved_by_id else None
-            ),
+            hr_approved_by_id=(str(app.hr_approved_by_id) if app.hr_approved_by_id else None),
             hr_approved_on=app.hr_approved_on,
             hr_comments=app.hr_comments,
             duration_text=app.duration_text,
@@ -444,9 +413,7 @@ async def get_leave_applications(
             is_approved=app.is_approved,
             employee_name=app.employee.full_name if app.employee else None,
             reviewer_name=app.reviewed_by.full_name if app.reviewed_by else None,
-            hr_approver_name=(
-                app.hr_approved_by.full_name if app.hr_approved_by else None
-            ),
+            hr_approver_name=(app.hr_approved_by.full_name if app.hr_approved_by else None),
             created_at=app.created_at,
             updated_at=app.updated_at,
         )
@@ -466,15 +433,15 @@ async def get_leave_application(
 ):
     """Get leave application by ID"""
     service = LeaveService(db)
-    
+
     try:
         application_uuid = UUID(application_id)
     except ValueError:
         raise HTTPException(
             status_code=http_status.HTTP_400_BAD_REQUEST,
-            detail="Invalid application_id format. Must be a valid UUID."
+            detail="Invalid application_id format. Must be a valid UUID.",
         )
-    
+
     application = await service.get_leave_application(application_uuid)
 
     if not application:
@@ -485,9 +452,7 @@ async def get_leave_application(
     # Access control
     if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
         if application.employee_id != current_user.id:
-            raise HTTPException(
-                status_code=http_status.HTTP_403_FORBIDDEN, detail="Access denied"
-            )
+            raise HTTPException(status_code=http_status.HTTP_403_FORBIDDEN, detail="Access denied")
 
     return LeaveApplicationResponse(
         id=str(application.id),
@@ -502,15 +467,11 @@ async def get_leave_application(
         is_half_day=application.is_half_day,
         status=application.status,
         applied_on=application.applied_on,
-        reviewed_by_id=(
-            str(application.reviewed_by_id) if application.reviewed_by_id else None
-        ),
+        reviewed_by_id=(str(application.reviewed_by_id) if application.reviewed_by_id else None),
         reviewed_on=application.reviewed_on,
         reviewer_comments=application.reviewer_comments,
         hr_approved_by_id=(
-            str(application.hr_approved_by_id)
-            if application.hr_approved_by_id
-            else None
+            str(application.hr_approved_by_id) if application.hr_approved_by_id else None
         ),
         hr_approved_on=application.hr_approved_on,
         hr_comments=application.hr_comments,
@@ -518,9 +479,7 @@ async def get_leave_application(
         is_pending=application.is_pending,
         is_approved=application.is_approved,
         employee_name=application.employee.full_name if application.employee else None,
-        reviewer_name=(
-            application.reviewed_by.full_name if application.reviewed_by else None
-        ),
+        reviewer_name=(application.reviewed_by.full_name if application.reviewed_by else None),
         hr_approver_name=(
             application.hr_approved_by.full_name if application.hr_approved_by else None
         ),
@@ -529,9 +488,7 @@ async def get_leave_application(
     )
 
 
-@router.put(
-    "/applications/{application_id}/approve", response_model=LeaveApplicationResponse
-)
+@router.put("/applications/{application_id}/approve", response_model=LeaveApplicationResponse)
 async def approve_leave_application(
     application_id: str,
     approval_data: LeaveApplicationApproval,
@@ -546,7 +503,7 @@ async def approve_leave_application(
     except ValueError:
         raise HTTPException(
             status_code=http_status.HTTP_400_BAD_REQUEST,
-            detail="Invalid application_id format. Must be a valid UUID."
+            detail="Invalid application_id format. Must be a valid UUID.",
         )
 
     # Determine if this is HR approval
@@ -574,15 +531,11 @@ async def approve_leave_application(
         is_half_day=application.is_half_day,
         status=application.status,
         applied_on=application.applied_on,
-        reviewed_by_id=(
-            str(application.reviewed_by_id) if application.reviewed_by_id else None
-        ),
+        reviewed_by_id=(str(application.reviewed_by_id) if application.reviewed_by_id else None),
         reviewed_on=application.reviewed_on,
         reviewer_comments=application.reviewer_comments,
         hr_approved_by_id=(
-            str(application.hr_approved_by_id)
-            if application.hr_approved_by_id
-            else None
+            str(application.hr_approved_by_id) if application.hr_approved_by_id else None
         ),
         hr_approved_on=application.hr_approved_on,
         hr_comments=application.hr_comments,
@@ -590,9 +543,7 @@ async def approve_leave_application(
         is_pending=application.is_pending,
         is_approved=application.is_approved,
         employee_name=application.employee.full_name if application.employee else None,
-        reviewer_name=(
-            application.reviewed_by.full_name if application.reviewed_by else None
-        ),
+        reviewer_name=(application.reviewed_by.full_name if application.reviewed_by else None),
         hr_approver_name=(
             application.hr_approved_by.full_name if application.hr_approved_by else None
         ),
@@ -601,9 +552,7 @@ async def approve_leave_application(
     )
 
 
-@router.put(
-    "/applications/{application_id}/cancel", response_model=LeaveApplicationResponse
-)
+@router.put("/applications/{application_id}/cancel", response_model=LeaveApplicationResponse)
 async def cancel_leave_application(
     application_id: str,
     db: AsyncSession = Depends(get_async_session),
@@ -611,18 +560,16 @@ async def cancel_leave_application(
 ):
     """Cancel leave application (Employee action)"""
     service = LeaveService(db)
-    
+
     try:
         application_uuid = UUID(application_id)
     except ValueError:
         raise HTTPException(
             status_code=http_status.HTTP_400_BAD_REQUEST,
-            detail="Invalid application_id format. Must be a valid UUID."
+            detail="Invalid application_id format. Must be a valid UUID.",
         )
-    
-    application = await service.cancel_leave_application(
-        application_uuid, current_user.id
-    )
+
+    application = await service.cancel_leave_application(application_uuid, current_user.id)
 
     if not application:
         raise HTTPException(
@@ -643,15 +590,11 @@ async def cancel_leave_application(
         is_half_day=application.is_half_day,
         status=application.status,
         applied_on=application.applied_on,
-        reviewed_by_id=(
-            str(application.reviewed_by_id) if application.reviewed_by_id else None
-        ),
+        reviewed_by_id=(str(application.reviewed_by_id) if application.reviewed_by_id else None),
         reviewed_on=application.reviewed_on,
         reviewer_comments=application.reviewer_comments,
         hr_approved_by_id=(
-            str(application.hr_approved_by_id)
-            if application.hr_approved_by_id
-            else None
+            str(application.hr_approved_by_id) if application.hr_approved_by_id else None
         ),
         hr_approved_on=application.hr_approved_on,
         hr_comments=application.hr_comments,
@@ -659,9 +602,7 @@ async def cancel_leave_application(
         is_pending=application.is_pending,
         is_approved=application.is_approved,
         employee_name=application.employee.full_name if application.employee else None,
-        reviewer_name=(
-            application.reviewed_by.full_name if application.reviewed_by else None
-        ),
+        reviewer_name=(application.reviewed_by.full_name if application.reviewed_by else None),
         hr_approver_name=(
             application.hr_approved_by.full_name if application.hr_approved_by else None
         ),
@@ -685,7 +626,7 @@ async def get_leave_balances(
     query_employee_id = current_user.id
     if employee_id:
         employee_uuid = await resolve_employee_id(employee_id, db)
-            
+
         if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
             if employee_uuid != current_user.id:
                 raise HTTPException(
@@ -730,7 +671,7 @@ async def get_leave_statistics(
     query_employee_id = None
     if employee_id:
         employee_uuid = await resolve_employee_id(employee_id, db)
-            
+
         if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
             if employee_uuid != current_user.id:
                 raise HTTPException(

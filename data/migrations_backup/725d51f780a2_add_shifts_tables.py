@@ -8,9 +8,10 @@ Create Date: 2025-07-24 14:52:33.283978
 
 from typing import Sequence, Union
 
-from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
+
+from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "725d51f780a2"
@@ -54,9 +55,7 @@ def upgrade() -> None:
     op.create_index(op.f("ix_shifts_code"), "shifts", ["code"], unique=True)
     op.create_index(op.f("ix_shifts_end_time"), "shifts", ["end_time"], unique=False)
     op.create_index(op.f("ix_shifts_is_active"), "shifts", ["is_active"], unique=False)
-    op.create_index(
-        op.f("ix_shifts_is_overnight"), "shifts", ["is_overnight"], unique=False
-    )
+    op.create_index(op.f("ix_shifts_is_overnight"), "shifts", ["is_overnight"], unique=False)
     op.create_index(op.f("ix_shifts_name"), "shifts", ["name"], unique=False)
     op.create_index(
         "ix_shifts_overnight_active",
@@ -64,18 +63,10 @@ def upgrade() -> None:
         ["is_overnight", "is_active"],
         unique=False,
     )
-    op.create_index(
-        op.f("ix_shifts_shift_type"), "shifts", ["shift_type"], unique=False
-    )
-    op.create_index(
-        op.f("ix_shifts_start_time"), "shifts", ["start_time"], unique=False
-    )
-    op.create_index(
-        "ix_shifts_timing", "shifts", ["start_time", "duration_hours"], unique=False
-    )
-    op.create_index(
-        "ix_shifts_type_active", "shifts", ["shift_type", "is_active"], unique=False
-    )
+    op.create_index(op.f("ix_shifts_shift_type"), "shifts", ["shift_type"], unique=False)
+    op.create_index(op.f("ix_shifts_start_time"), "shifts", ["start_time"], unique=False)
+    op.create_index("ix_shifts_timing", "shifts", ["start_time", "duration_hours"], unique=False)
+    op.create_index("ix_shifts_type_active", "shifts", ["shift_type", "is_active"], unique=False)
     op.create_table(
         "employee_shift_mappings",
         sa.Column("id", sa.UUID(), nullable=False),
@@ -135,23 +126,15 @@ def upgrade() -> None:
         unique=False,
     )
     op.drop_index(op.f("ix_uploaded_files_category"), table_name="uploaded_files")
-    op.drop_index(
-        op.f("ix_uploaded_files_category_active"), table_name="uploaded_files"
-    )
+    op.drop_index(op.f("ix_uploaded_files_category_active"), table_name="uploaded_files")
     op.drop_index(op.f("ix_uploaded_files_hash"), table_name="uploaded_files")
     op.drop_index(op.f("ix_uploaded_files_hash_category"), table_name="uploaded_files")
-    op.drop_index(
-        op.f("ix_uploaded_files_processing_status"), table_name="uploaded_files"
-    )
-    op.drop_index(
-        op.f("ix_uploaded_files_uploaded_by_date"), table_name="uploaded_files"
-    )
+    op.drop_index(op.f("ix_uploaded_files_processing_status"), table_name="uploaded_files")
+    op.drop_index(op.f("ix_uploaded_files_uploaded_by_date"), table_name="uploaded_files")
     op.drop_table("uploaded_files")
     op.drop_index(op.f("ix_shift_uploads_period"), table_name="shift_schedule_uploads")
     op.drop_index(op.f("ix_shift_uploads_status"), table_name="shift_schedule_uploads")
-    op.drop_index(
-        op.f("ix_shift_uploads_user_date"), table_name="shift_schedule_uploads"
-    )
+    op.drop_index(op.f("ix_shift_uploads_user_date"), table_name="shift_schedule_uploads")
     op.drop_table("shift_schedule_uploads")
     op.add_column("audit_logs", sa.Column("employee_id", sa.UUID(), nullable=True))
     op.drop_index(op.f("ix_audit_log_user_action"), table_name="audit_logs")
@@ -165,26 +148,16 @@ def upgrade() -> None:
     op.drop_column("audit_logs", "user_id")
     op.create_foreign_key(None, "countries", "employees", ["created_by"], ["id"])
     op.create_foreign_key(None, "departments", "employees", ["created_by"], ["id"])
-    op.create_foreign_key(
-        None, "departments", "employees", ["department_head_id"], ["id"]
-    )
-    op.add_column(
-        "employee_roles", sa.Column("effective_to", sa.DateTime(), nullable=True)
-    )
-    op.add_column(
-        "employee_roles", sa.Column("is_primary", sa.Boolean(), nullable=False)
-    )
-    op.add_column(
-        "employee_roles", sa.Column("revoked_at", sa.DateTime(), nullable=True)
-    )
+    op.create_foreign_key(None, "departments", "employees", ["department_head_id"], ["id"])
+    op.add_column("employee_roles", sa.Column("effective_to", sa.DateTime(), nullable=True))
+    op.add_column("employee_roles", sa.Column("is_primary", sa.Boolean(), nullable=False))
+    op.add_column("employee_roles", sa.Column("revoked_at", sa.DateTime(), nullable=True))
     op.add_column("employee_roles", sa.Column("revoked_by", sa.UUID(), nullable=True))
     op.alter_column(
         "employee_roles",
         "context_type",
         existing_type=sa.VARCHAR(length=50),
-        type_=sa.Enum(
-            "DEPARTMENT", "PROJECT", "LOCATION", "TIME_PERIOD", name="contexttypeenum"
-        ),
+        type_=sa.Enum("DEPARTMENT", "PROJECT", "LOCATION", "TIME_PERIOD", name="contexttypeenum"),
         existing_nullable=True,
     )
     op.alter_column(
@@ -226,9 +199,7 @@ def upgrade() -> None:
         ["context_type", "context_id"],
         unique=False,
     )
-    op.drop_constraint(
-        op.f("employee_roles_role_id_fkey"), "employee_roles", type_="foreignkey"
-    )
+    op.drop_constraint(op.f("employee_roles_role_id_fkey"), "employee_roles", type_="foreignkey")
     op.drop_constraint(
         op.f("employee_roles_employee_id_fkey"), "employee_roles", type_="foreignkey"
     )
@@ -263,9 +234,7 @@ def upgrade() -> None:
         "employees",
         "gender",
         existing_type=sa.VARCHAR(length=20),
-        type_=sa.Enum(
-            "MALE", "FEMALE", "OTHER", "PREFER_NOT_TO_SAY", name="genderenum"
-        ),
+        type_=sa.Enum("MALE", "FEMALE", "OTHER", "PREFER_NOT_TO_SAY", name="genderenum"),
         existing_nullable=True,
     )
     op.alter_column(
@@ -390,31 +359,19 @@ def upgrade() -> None:
         existing_server_default=sa.text("CURRENT_TIMESTAMP"),
     )
     op.drop_constraint(op.f("employees_new_email_key"), "employees", type_="unique")
-    op.drop_constraint(
-        op.f("employees_new_employee_id_key"), "employees", type_="unique"
-    )
+    op.drop_constraint(op.f("employees_new_employee_id_key"), "employees", type_="unique")
     op.drop_constraint(op.f("employees_new_username_key"), "employees", type_="unique")
     op.create_unique_constraint("_employee_email_unique", "employees", ["email"])
     op.create_unique_constraint("_employee_id_unique", "employees", ["employee_id"])
     op.create_unique_constraint("_employee_username_unique", "employees", ["username"])
-    op.create_index(
-        "ix_employee_date_joined", "employees", ["date_joined"], unique=False
-    )
-    op.create_index(
-        "ix_employee_department", "employees", ["department_id"], unique=False
-    )
-    op.create_index(
-        "ix_employee_full_name", "employees", ["first_name", "last_name"], unique=False
-    )
+    op.create_index("ix_employee_date_joined", "employees", ["date_joined"], unique=False)
+    op.create_index("ix_employee_department", "employees", ["department_id"], unique=False)
+    op.create_index("ix_employee_full_name", "employees", ["first_name", "last_name"], unique=False)
     op.create_index("ix_employee_manager", "employees", ["manager_l1_id"], unique=False)
     op.create_index("ix_employee_status", "employees", ["status"], unique=False)
     op.create_index(op.f("ix_employees_email"), "employees", ["email"], unique=True)
-    op.create_index(
-        op.f("ix_employees_employee_id"), "employees", ["employee_id"], unique=True
-    )
-    op.create_index(
-        op.f("ix_employees_username"), "employees", ["username"], unique=True
-    )
+    op.create_index(op.f("ix_employees_employee_id"), "employees", ["employee_id"], unique=True)
+    op.create_index(op.f("ix_employees_username"), "employees", ["username"], unique=True)
     op.create_foreign_key(None, "employees", "employees", ["hr_partner_id"], ["id"])
     op.create_foreign_key(None, "employees", "employees", ["created_by"], ["id"])
     op.create_foreign_key(None, "employees", "projects", ["current_project_id"], ["id"])
@@ -432,15 +389,9 @@ def upgrade() -> None:
     op.create_foreign_key(None, "projects", "employees", ["technical_lead_id"], ["id"])
     op.create_foreign_key(None, "projects", "employees", ["created_by"], ["id"])
     op.create_foreign_key(None, "projects", "employees", ["project_manager_id"], ["id"])
-    op.add_column(
-        "resource_permissions", sa.Column("employee_id", sa.UUID(), nullable=False)
-    )
-    op.drop_index(
-        op.f("ix_resource_permission_user"), table_name="resource_permissions"
-    )
-    op.drop_constraint(
-        op.f("_resource_permission_unique"), "resource_permissions", type_="unique"
-    )
+    op.add_column("resource_permissions", sa.Column("employee_id", sa.UUID(), nullable=False))
+    op.drop_index(op.f("ix_resource_permission_user"), table_name="resource_permissions")
+    op.drop_constraint(op.f("_resource_permission_unique"), "resource_permissions", type_="unique")
     op.create_unique_constraint(
         "_resource_permission_unique",
         "resource_permissions",
@@ -452,12 +403,8 @@ def upgrade() -> None:
         ["employee_id", "is_active"],
         unique=False,
     )
-    op.create_foreign_key(
-        None, "resource_permissions", "employees", ["employee_id"], ["id"]
-    )
-    op.create_foreign_key(
-        None, "resource_permissions", "employees", ["created_by"], ["id"]
-    )
+    op.create_foreign_key(None, "resource_permissions", "employees", ["employee_id"], ["id"])
+    op.create_foreign_key(None, "resource_permissions", "employees", ["created_by"], ["id"])
     op.drop_column("resource_permissions", "user_id")
     op.create_foreign_key(None, "role_permissions", "employees", ["created_by"], ["id"])
     op.create_foreign_key(None, "roles", "employees", ["created_by"], ["id"])
@@ -475,9 +422,7 @@ def downgrade() -> None:
     op.drop_constraint(None, "resource_permissions", type_="foreignkey")
     op.drop_constraint(None, "resource_permissions", type_="foreignkey")
     op.drop_index("ix_resource_permission_employee", table_name="resource_permissions")
-    op.drop_constraint(
-        "_resource_permission_unique", "resource_permissions", type_="unique"
-    )
+    op.drop_constraint("_resource_permission_unique", "resource_permissions", type_="unique")
     op.create_unique_constraint(
         op.f("_resource_permission_unique"),
         "resource_permissions",
@@ -661,9 +606,7 @@ def downgrade() -> None:
     op.alter_column(
         "employees",
         "gender",
-        existing_type=sa.Enum(
-            "MALE", "FEMALE", "OTHER", "PREFER_NOT_TO_SAY", name="genderenum"
-        ),
+        existing_type=sa.Enum("MALE", "FEMALE", "OTHER", "PREFER_NOT_TO_SAY", name="genderenum"),
         type_=sa.VARCHAR(length=20),
         existing_nullable=True,
     )
@@ -738,12 +681,8 @@ def downgrade() -> None:
     )
     op.drop_index("ix_employee_role_context", table_name="employee_roles")
     op.drop_index("ix_employee_role_active", table_name="employee_roles")
-    op.drop_constraint(
-        "_employee_role_context_unique", "employee_roles", type_="unique"
-    )
-    op.create_index(
-        op.f("idx_employee_roles_role"), "employee_roles", ["role_id"], unique=False
-    )
+    op.drop_constraint("_employee_role_context_unique", "employee_roles", type_="unique")
+    op.create_index(op.f("idx_employee_roles_role"), "employee_roles", ["role_id"], unique=False)
     op.create_index(
         op.f("idx_employee_roles_employee"),
         "employee_roles",
@@ -814,19 +753,11 @@ def downgrade() -> None:
         sa.Column("file_id", sa.UUID(), autoincrement=False, nullable=False),
         sa.Column("schedule_month", sa.INTEGER(), autoincrement=False, nullable=True),
         sa.Column("schedule_year", sa.INTEGER(), autoincrement=False, nullable=True),
-        sa.Column(
-            "schedule_period", sa.VARCHAR(length=50), autoincrement=False, nullable=True
-        ),
+        sa.Column("schedule_period", sa.VARCHAR(length=50), autoincrement=False, nullable=True),
         sa.Column("total_employees", sa.INTEGER(), autoincrement=False, nullable=True),
-        sa.Column(
-            "total_assignments", sa.INTEGER(), autoincrement=False, nullable=True
-        ),
-        sa.Column(
-            "successful_assignments", sa.INTEGER(), autoincrement=False, nullable=True
-        ),
-        sa.Column(
-            "failed_assignments", sa.INTEGER(), autoincrement=False, nullable=True
-        ),
+        sa.Column("total_assignments", sa.INTEGER(), autoincrement=False, nullable=True),
+        sa.Column("successful_assignments", sa.INTEGER(), autoincrement=False, nullable=True),
+        sa.Column("failed_assignments", sa.INTEGER(), autoincrement=False, nullable=True),
         sa.Column("validation_errors", sa.TEXT(), autoincrement=False, nullable=True),
         sa.Column("validation_warnings", sa.TEXT(), autoincrement=False, nullable=True),
         sa.Column(
@@ -921,24 +852,12 @@ def downgrade() -> None:
             autoincrement=False,
             nullable=False,
         ),
-        sa.Column(
-            "file_hash", sa.VARCHAR(length=64), autoincrement=False, nullable=False
-        ),
-        sa.Column(
-            "file_path", sa.VARCHAR(length=500), autoincrement=False, nullable=False
-        ),
-        sa.Column(
-            "relative_path", sa.VARCHAR(length=500), autoincrement=False, nullable=False
-        ),
-        sa.Column(
-            "category", sa.VARCHAR(length=50), autoincrement=False, nullable=False
-        ),
-        sa.Column(
-            "mime_type", sa.VARCHAR(length=100), autoincrement=False, nullable=False
-        ),
-        sa.Column(
-            "file_extension", sa.VARCHAR(length=10), autoincrement=False, nullable=False
-        ),
+        sa.Column("file_hash", sa.VARCHAR(length=64), autoincrement=False, nullable=False),
+        sa.Column("file_path", sa.VARCHAR(length=500), autoincrement=False, nullable=False),
+        sa.Column("relative_path", sa.VARCHAR(length=500), autoincrement=False, nullable=False),
+        sa.Column("category", sa.VARCHAR(length=50), autoincrement=False, nullable=False),
+        sa.Column("mime_type", sa.VARCHAR(length=100), autoincrement=False, nullable=False),
+        sa.Column("file_extension", sa.VARCHAR(length=10), autoincrement=False, nullable=False),
         sa.Column("size_bytes", sa.INTEGER(), autoincrement=False, nullable=False),
         sa.Column(
             "size_mb",
@@ -975,9 +894,7 @@ def downgrade() -> None:
             nullable=True,
         ),
         sa.Column("processing_error", sa.TEXT(), autoincrement=False, nullable=True),
-        sa.Column(
-            "processed_at", postgresql.TIMESTAMP(), autoincrement=False, nullable=True
-        ),
+        sa.Column("processed_at", postgresql.TIMESTAMP(), autoincrement=False, nullable=True),
         sa.Column("processed_by", sa.UUID(), autoincrement=False, nullable=True),
         sa.Column(
             "is_active",
@@ -986,9 +903,7 @@ def downgrade() -> None:
             autoincrement=False,
             nullable=True,
         ),
-        sa.Column(
-            "deleted_at", postgresql.TIMESTAMP(), autoincrement=False, nullable=True
-        ),
+        sa.Column("deleted_at", postgresql.TIMESTAMP(), autoincrement=False, nullable=True),
         sa.Column("deleted_by", sa.UUID(), autoincrement=False, nullable=True),
         sa.Column("deletion_reason", sa.TEXT(), autoincrement=False, nullable=True),
         sa.Column(
@@ -1047,9 +962,7 @@ def downgrade() -> None:
         ["file_hash", "category"],
         unique=False,
     )
-    op.create_index(
-        op.f("ix_uploaded_files_hash"), "uploaded_files", ["file_hash"], unique=False
-    )
+    op.create_index(op.f("ix_uploaded_files_hash"), "uploaded_files", ["file_hash"], unique=False)
     op.create_index(
         op.f("ix_uploaded_files_category_active"),
         "uploaded_files",

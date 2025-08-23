@@ -12,29 +12,27 @@ from sqlalchemy.orm import selectinload
 
 from src.api.v1.dependencies.auth import get_current_user
 from src.core.config import get_settings
-from src.core.enums import AuditActionEnum, ModuleEnum
+from src.core.enums import AuditActionEnum
 from src.core.security import create_access_token, verify_token
 from src.db.database import get_async_session
-from src.services.audit_service import AuditService, audit_login, audit_logout
-from src.models.employee import Employee, EmployeeRole
-from src.models.rbac import AuditLog, Role, RolePermission, Permission
-from src.models.shift import Shift, EmployeeShiftMapping
 from src.models.departments import Department
+from src.models.employee import Employee, EmployeeRole
 from src.models.location import Location
-from src.models.grade import Grade
-from src.models.country import Country
+from src.models.rbac import Permission, Role, RolePermission
+from src.models.shift import EmployeeShiftMapping, Shift
 from src.schemas.profile_schemas import (
-    ComprehensiveUserProfile, 
-    LocationInfo, 
-    DepartmentInfo, 
-    GradeInfo, 
-    ProjectInfo, 
-    ManagerInfo, 
-    ShiftInfo, 
-    RoleInfo
+    ComprehensiveUserProfile,
+    DepartmentInfo,
+    GradeInfo,
+    LocationInfo,
+    ManagerInfo,
+    ProjectInfo,
+    RoleInfo,
+    ShiftInfo,
 )
+from src.services.audit_service import AuditService
 from src.utils.input_sanitizer import input_sanitizer
-from src.utils.response_handler import handle_db_transaction, APIResponse, handle_service_errors
+from src.utils.response_handler import APIResponse, handle_service_errors
 from src.utils.validators import CommonValidators as validate
 
 router = APIRouter()
@@ -70,12 +68,12 @@ async def login(
     try:
         # ADD VALIDATION
         clean_email = validate.validate_email(login_data.work_email)
-        
+
         # Also sanitize for extra security
         clean_email = input_sanitizer.sanitize_email(clean_email)
         if not clean_email:
             raise HTTPException(status_code=400, detail="Invalid email format")
-        
+
         # Find user by work_email with department eager loading
         result = await db.execute(
             select(Employee)
@@ -83,8 +81,8 @@ async def login(
             .where(
                 and_(
                     Employee.email == clean_email,
-                    Employee.is_active == True,
-                    Employee.is_system_user == True,  # Only system users can login
+                    Employee.is_active is True,
+                    Employee.is_system_user is True,  # Only system users can login
                 )
             )
         )
@@ -100,8 +98,8 @@ async def login(
                 request=request,
                 details={
                     "email": login_data.work_email,
-                    "reason": "Invalid credentials or inactive account"
-                }
+                    "reason": "Invalid credentials or inactive account",
+                },
             )
 
             raise HTTPException(
@@ -120,10 +118,7 @@ async def login(
                 action=AuditActionEnum.LOGIN,
                 result="FAILED",
                 request=request,
-                details={
-                    "email": user.email,
-                    "reason": "Invalid password"
-                }
+                details={"email": user.email, "reason": "Invalid password"},
             )
 
             raise HTTPException(
@@ -132,9 +127,7 @@ async def login(
 
         # Create JWT token
         expires_delta = timedelta(minutes=settings.access_token_expire_minutes)
-        access_token = create_access_token(
-            subject=str(user.id), expires_delta=expires_delta
-        )
+        access_token = create_access_token(subject=str(user.id), expires_delta=expires_delta)
 
         # Audit successful login
         audit_service = AuditService(db)
@@ -146,8 +139,8 @@ async def login(
             details={
                 "email": user.email,
                 "name": user.full_name,
-                "token_expires_in": settings.access_token_expire_minutes
-            }
+                "token_expires_in": settings.access_token_expire_minutes,
+            },
         )
 
         # Prepare user data (simplified - roles loading has schema issues)
@@ -165,9 +158,7 @@ async def login(
             "is_manager": user.is_manager,
             "is_system_user": user.is_system_user,
             "department": user.department.name if user.department else None,
-            "position": getattr(
-                user, "position", None
-            ),  # Safe access to position field
+            "position": getattr(user, "position", None),  # Safe access to position field
             "phone": user.phone,
             "roles": [],  # Empty for now due to schema mismatch
         }
@@ -193,22 +184,16 @@ async def logout(credentials: HTTPAuthorizationCredentials = Depends(security)):
 
     try:
         # Verify token is valid
-        payload = verify_token(credentials.credentials)
+        verify_token(credentials.credentials)
 
         # In a production system, you might want to add token to a blacklist
         # For now, we'll just return success
 
-        return APIResponse.success(
-            message="Successfully logged out",
-            data={"success": True}
-        )
+        return APIResponse.success(message="Successfully logged out", data={"success": True})
 
     except Exception:
         # Even if token is invalid, logout should succeed
-        return APIResponse.success(
-            message="Logged out",
-            data={"success": True}
-        )
+        return APIResponse.success(message="Logged out", data={"success": True})
 
 
 @router.post("/refresh")
@@ -226,9 +211,7 @@ async def refresh_token(
         user_id = payload.get("sub")
 
         if not user_id:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token"
-            )
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
 
         # Verify user still exists and is active
         result = await db.execute(
@@ -237,8 +220,8 @@ async def refresh_token(
             .where(
                 and_(
                     Employee.id == user_id,
-                    Employee.is_active == True,
-                    Employee.is_system_user == True,
+                    Employee.is_active is True,
+                    Employee.is_system_user is True,
                 )
             )
         )
@@ -252,9 +235,7 @@ async def refresh_token(
 
         # Create new token
         expires_delta = timedelta(minutes=settings.access_token_expire_minutes)
-        new_token = create_access_token(
-            subject=str(user.id), expires_delta=expires_delta
-        )
+        new_token = create_access_token(subject=str(user.id), expires_delta=expires_delta)
 
         return {
             "access_token": new_token,
@@ -265,9 +246,7 @@ async def refresh_token(
     except HTTPException:
         raise
     except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Token refresh failed"
-        )
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token refresh failed")
 
 
 @router.get("/me")
@@ -283,9 +262,7 @@ async def get_current_user_info(
         user_id = payload.get("sub")
 
         if not user_id:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token"
-            )
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
 
         # Get user from database
         result = await db.execute(
@@ -316,9 +293,7 @@ async def get_current_user_info(
             "is_manager": user.is_manager,
             "is_system_user": user.is_system_user,
             "department": user.department.name if user.department else None,
-            "position": getattr(
-                user, "position", None
-            ),  # Safe access to position field
+            "position": getattr(user, "position", None),  # Safe access to position field
             "phone": user.phone,
             "roles": [],  # Empty for now due to schema mismatch
         }
@@ -340,10 +315,10 @@ async def get_comprehensive_user_profile(
     """
     Get comprehensive user profile information including all relationships,
     roles, permissions, and detailed personal/professional data.
-    
+
     This endpoint provides complete user profile data for profile views.
     """
-    
+
     try:
         # Load user with all relationships
         result = await db.execute(
@@ -360,13 +335,12 @@ async def get_comprehensive_user_profile(
             .where(Employee.id == current_user.id)
         )
         user = result.scalar_one_or_none()
-        
+
         if not user:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="User profile not found"
+                status_code=status.HTTP_404_NOT_FOUND, detail="User profile not found"
             )
-        
+
         # Get user roles with permissions
         roles_result = await db.execute(
             select(Role, Permission.name)
@@ -376,32 +350,31 @@ async def get_comprehensive_user_profile(
             .where(
                 and_(
                     EmployeeRole.employee_id == user.id,
-                    EmployeeRole.is_active == True,
-                    Role.is_active == True
+                    EmployeeRole.is_active is True,
+                    Role.is_active is True,
                 )
             )
         )
-        
+
         # Process roles and permissions
         roles_data = {}
         for role, permission in roles_result:
             if role.id not in roles_data:
-                roles_data[role.id] = {
-                    'role': role,
-                    'permissions': []
-                }
+                roles_data[role.id] = {"role": role, "permissions": []}
             if permission:
-                roles_data[role.id]['permissions'].append(permission)
-        
+                roles_data[role.id]["permissions"].append(permission)
+
         roles_list = []
         for role_data in roles_data.values():
-            roles_list.append(RoleInfo(
-                id=str(role_data['role'].id),
-                name=role_data['role'].name,
-                description=role_data['role'].description,
-                permissions=role_data['permissions']
-            ))
-        
+            roles_list.append(
+                RoleInfo(
+                    id=str(role_data["role"].id),
+                    name=role_data["role"].name,
+                    description=role_data["role"].description,
+                    permissions=role_data["permissions"],
+                )
+            )
+
         # Get current shift information
         current_shift_info = None
         shift_result = await db.execute(
@@ -410,56 +383,57 @@ async def get_comprehensive_user_profile(
             .where(
                 and_(
                     EmployeeShiftMapping.employee_id == user.id,
-                    EmployeeShiftMapping.is_active == True
+                    EmployeeShiftMapping.is_active is True,
                 )
             )
             .order_by(EmployeeShiftMapping.effective_from.desc())
             .limit(1)
         )
         current_shift = shift_result.scalar_one_or_none()
-        
+
         if current_shift:
             current_shift_info = ShiftInfo(
                 id=str(current_shift.id),
                 name=current_shift.name,
                 code=current_shift.code,
                 start_time=current_shift.start_time.strftime("%H:%M:%S"),
-                end_time=current_shift.calculated_end_time.strftime("%H:%M:%S") if current_shift.calculated_end_time else None,
+                end_time=(
+                    current_shift.calculated_end_time.strftime("%H:%M:%S")
+                    if current_shift.calculated_end_time
+                    else None
+                ),
                 duration_hours=current_shift.duration_hours,
                 is_overnight=current_shift.is_overnight,
                 shift_type=current_shift.shift_type,
-                description=current_shift.description
+                description=current_shift.description,
             )
-        
+
         # Get management statistics
         direct_reports_result = await db.execute(
-            select(func.count(Employee.id))
-            .where(Employee.manager_l1_id == user.id)
+            select(func.count(Employee.id)).where(Employee.manager_l1_id == user.id)
         )
         total_direct_reports = direct_reports_result.scalar() or 0
-        
+
         skip_reports_result = await db.execute(
-            select(func.count(Employee.id))
-            .where(Employee.manager_l2_id == user.id)
+            select(func.count(Employee.id)).where(Employee.manager_l2_id == user.id)
         )
         total_skip_reports = skip_reports_result.scalar() or 0
-        
+
         hr_managed_result = await db.execute(
-            select(func.count(Employee.id))
-            .where(Employee.hr_partner_id == user.id)
+            select(func.count(Employee.id)).where(Employee.hr_partner_id == user.id)
         )
         total_hr_managed = hr_managed_result.scalar() or 0
-        
+
         # Get current projects (since current_project_id is an array)
         current_projects = []
         if user.current_project_id:
             from src.models.project import Project
+
             projects_result = await db.execute(
-                select(Project)
-                .where(Project.id.in_(user.current_project_id))
+                select(Project).where(Project.id.in_(user.current_project_id))
             )
             current_projects = projects_result.scalars().all()
-        
+
         # Helper function to convert related objects to info objects
         def to_location_info(location):
             if not location:
@@ -474,9 +448,9 @@ async def get_comprehensive_user_profile(
                 timezone=location.timezone,
                 address_line1=location.address_line1,
                 phone=location.phone,
-                email=location.email
+                email=location.email,
             )
-        
+
         def to_department_info(department):
             if not department:
                 return None
@@ -485,9 +459,11 @@ async def get_comprehensive_user_profile(
                 name=department.name,
                 department_code=department.code,  # Use code field
                 description=department.description,
-                head_of_department=department.department_head.full_name if department.department_head else None
+                head_of_department=(
+                    department.department_head.full_name if department.department_head else None
+                ),
             )
-        
+
         def to_grade_info(grade):
             if not grade:
                 return None
@@ -496,25 +472,30 @@ async def get_comprehensive_user_profile(
                 name=grade.name,
                 grade_code=grade.code,  # Use code field
                 level=grade.level.value if grade.level else None,  # Convert enum to value
-                description=grade.description
+                description=grade.description,
             )
-        
+
         def to_projects_info(projects):
             if not projects:
                 return []
             project_list = []
             for project in projects:
-                project_list.append(ProjectInfo(
-                    id=str(project.id),
-                    name=project.name,
-                    project_code=project.project_code,
-                    description=project.description,
-                    start_date=project.start_date,
-                    end_date=project.actual_end_date or project.planned_end_date,  # Use actual_end_date or planned_end_date
-                    status=project.status.value if project.status else None  # Convert enum to string
-                ))
+                project_list.append(
+                    ProjectInfo(
+                        id=str(project.id),
+                        name=project.name,
+                        project_code=project.project_code,
+                        description=project.description,
+                        start_date=project.start_date,
+                        end_date=project.actual_end_date
+                        or project.planned_end_date,  # Use actual_end_date or planned_end_date
+                        status=(
+                            project.status.value if project.status else None
+                        ),  # Convert enum to string
+                    )
+                )
             return project_list
-        
+
         def to_manager_info(manager):
             if not manager:
                 return None
@@ -526,22 +507,21 @@ async def get_comprehensive_user_profile(
                 last_name=manager.last_name,
                 email=manager.email,
                 phone=manager.phone,
-                position=manager.job_title  # Use job_title instead of position
+                position=manager.job_title,  # Use job_title instead of position
             )
-        
+
         # Build comprehensive profile
         profile = ComprehensiveUserProfile(
             # Basic Identity
             id=str(user.id),
             employee_id=user.employee_id,
-            
             # Personal Information
             first_name=user.first_name,
             last_name=user.last_name,
             full_name=user.full_name,
-            display_name=user.preferred_name or user.full_name,  # Use preferred_name as display_name
+            display_name=user.preferred_name
+            or user.full_name,  # Use preferred_name as display_name
             middle_name=user.middle_name,
-            
             # Contact Information
             email=user.email,
             personal_email=user.personal_email,
@@ -549,13 +529,11 @@ async def get_comprehensive_user_profile(
             personal_phone=user.mobile,  # Use mobile field as personal_phone
             emergency_contact_name=user.emergency_contact_name,
             emergency_contact_phone=user.emergency_contact_phone,
-            
             # Personal Details
             date_of_birth=user.date_of_birth,
             gender=user.gender.value if user.gender else None,
             marital_status=user.marital_status.value if user.marital_status else None,
             nationality=user.nationality,
-            
             # Address Information (these fields don't exist in Employee model)
             address_line1=None,
             address_line2=None,
@@ -563,7 +541,6 @@ async def get_comprehensive_user_profile(
             state=None,
             postal_code=None,
             country=None,
-            
             # Employment Information
             position=user.job_title,  # Use job_title field
             employment_type=user.employment_type.value if user.employment_type else None,
@@ -572,75 +549,64 @@ async def get_comprehensive_user_profile(
             probation_end_date=None,
             confirmation_date=user.date_of_confirmation,
             termination_date=user.termination_date,
-            
             # Work Arrangement
             work_arrangement=None,
             work_from_home_eligible=user.is_remote_eligible,
-            
             # Salary Information (these fields don't exist in Employee model)
             current_salary=None,
             currency=None,
             pay_frequency=None,
-            
             # Bank Information (these fields don't exist in Employee model)
             bank_name=None,
             account_number=None,
             ifsc_code=None,
-            
             # Government IDs (these fields don't exist in Employee model)
             pan_number=None,
             aadhar_number=None,
             passport_number=None,
             visa_status=None,
-            
             # System Permissions
             is_active=user.is_active,
             is_admin=user.is_admin,
             is_hr=user.is_hr,
             is_manager=user.is_manager,
             is_system_user=user.is_system_user,
-            
             # Related Information
             department=to_department_info(user.department),
             grade=to_grade_info(user.grade),
             base_location=to_location_info(user.base_location),
             work_location=to_location_info(user.work_location),
             current_projects=to_projects_info(current_projects),
-            
             # Management Hierarchy
             manager_l1=to_manager_info(user.manager_l1),
             manager_l2=to_manager_info(user.manager_l2),
             hr_partner=to_manager_info(user.hr_partner),
-            
             # Current Shift
             current_shift=current_shift_info,
-            
             # Roles and Permissions
             roles=roles_list,
-            
             # Statistics
             total_direct_reports=total_direct_reports,
             total_skip_reports=total_skip_reports,
             total_hr_managed=total_hr_managed,
-            
             # Audit Information
             created_at=user.created_at,
             updated_at=user.updated_at,
             last_login=user.last_login,
-            
             # Additional Profile Data
             bio=user.bio,
-            skills=user.skills.split(',') if user.skills else [],  # Convert string to list
-            certifications=user.certifications.split(',') if user.certifications else [],  # Convert string to list
+            skills=user.skills.split(",") if user.skills else [],  # Convert string to list
+            certifications=(
+                user.certifications.split(",") if user.certifications else []
+            ),  # Convert string to list
             languages=[],  # Field doesn't exist in Employee model
-            
             # Work Schedule (these fields don't exist in Employee model)
             weekly_hours=None,
             time_zone=None,
         )
-        
+
         return profile
-        
+
     except HTTPException:
         raise
     except Exception as e:
@@ -681,10 +647,10 @@ async def get_organization_structure(
         management_chain = []
         current_manager = user.manager_l1
         processed_managers = set()  # Prevent infinite loops
-        
+
         while current_manager and current_manager.id not in processed_managers:
             processed_managers.add(current_manager.id)
-            
+
             # Get manager with relationships
             manager_query = await session.execute(
                 select(Employee)
@@ -697,17 +663,19 @@ async def get_organization_structure(
                 .where(Employee.id == current_manager.id)
             )
             manager = manager_query.scalar_one()
-            
-            management_chain.append({
-                "id": str(manager.id),
-                "name": f"{manager.first_name} {manager.last_name}".strip(),
-                "empId": manager.employee_id,
-                "position": manager.job_title or "Manager",
-                "department": manager.department.name if manager.department else "N/A",
-                "email": manager.email,
-                "level": len(management_chain) + 1  # 1 = direct manager, 2 = skip level, etc.
-            })
-            
+
+            management_chain.append(
+                {
+                    "id": str(manager.id),
+                    "name": f"{manager.first_name} {manager.last_name}".strip(),
+                    "empId": manager.employee_id,
+                    "position": manager.job_title or "Manager",
+                    "department": manager.department.name if manager.department else "N/A",
+                    "email": manager.email,
+                    "level": len(management_chain) + 1,  # 1 = direct manager, 2 = skip level, etc.
+                }
+            )
+
             current_manager = manager.manager_l1
 
         # Get peers - same department, same manager level, not managers
@@ -722,7 +690,7 @@ async def get_organization_structure(
                     Employee.department_id == user.department_id,
                     Employee.manager_l1_id == user.manager_l1_id,
                     Employee.id != user.id,
-                    Employee.is_active == True
+                    Employee.is_active is True,
                 )
             )
             .limit(10)  # Limit to avoid too many peers
@@ -734,14 +702,16 @@ async def get_organization_structure(
         if user.direct_reports:
             for report in user.direct_reports:
                 if report.is_active:
-                    direct_reports.append({
-                        "id": str(report.id),
-                        "name": f"{report.first_name} {report.last_name}".strip(),
-                        "empId": report.employee_id,
-                        "position": report.job_title or "Employee",
-                        "department": report.department.name if report.department else "N/A",
-                        "email": report.email,
-                    })
+                    direct_reports.append(
+                        {
+                            "id": str(report.id),
+                            "name": f"{report.first_name} {report.last_name}".strip(),
+                            "empId": report.employee_id,
+                            "position": report.job_title or "Employee",
+                            "department": report.department.name if report.department else "N/A",
+                            "email": report.email,
+                        }
+                    )
 
         # Build the response
         organization_structure = {
@@ -769,7 +739,7 @@ async def get_organization_structure(
             "department_info": {
                 "id": str(user.department.id) if user.department else None,
                 "name": user.department.name if user.department else "N/A",
-            }
+            },
         }
 
         return organization_structure

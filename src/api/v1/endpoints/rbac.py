@@ -8,29 +8,19 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from src.api.v1.dependencies.auth import (
-    get_current_admin_user,
-    get_current_hr_user,
-)
-from src.core.enums import (
-    ModuleEnum,
-    PermissionLevelEnum,
-    PermissionScopeEnum,
-    RoleTypeEnum,
-)
+from src.api.v1.dependencies.auth import get_current_admin_user, get_current_hr_user
+from src.core.enums import ModuleEnum, PermissionLevelEnum, PermissionScopeEnum, RoleTypeEnum
 from src.db.database import get_async_session
 from src.models.employee import Employee, EmployeeRole
 from src.models.rbac import Permission, Role, RolePermission
-from src.utils.response_handler import handle_db_transaction, APIResponse, handle_service_errors
+from src.utils.response_handler import APIResponse, handle_db_transaction, handle_service_errors
 from src.utils.validators import CommonValidators as validate
 
 router = APIRouter(prefix="/rbac", tags=["roles-permissions"])
 
 
 # Helper Functions
-async def _sync_employee_role_flags(
-    session: AsyncSession, employee: Employee, role: Role
-):
+async def _sync_employee_role_flags(session: AsyncSession, employee: Employee, role: Role):
     """Sync employee boolean flags based on role assignments - additive approach"""
 
     # Comprehensive role name to boolean flags mapping
@@ -142,7 +132,7 @@ async def list_roles(
     session: AsyncSession = Depends(get_async_session),
 ):
     """List all roles with filtering and pagination"""
-    
+
     # Add validation
     validate.validate_positive_number(skip, "Skip")
     validate.validate_positive_number(limit, "Limit")
@@ -162,7 +152,7 @@ async def list_roles(
 
     result = await session.execute(query)
     roles = result.scalars().all()
-    
+
     # Get total count for pagination
     count_query = select(func.count(Role.id)).where(and_(*filters))
     total_count = await session.scalar(count_query)
@@ -182,12 +172,9 @@ async def list_roles(
         }
         for role in roles
     ]
-    
+
     return APIResponse.paginated(
-        data=role_data,
-        total=total_count,
-        page=skip // limit + 1,
-        size=limit
+        data=role_data, total=total_count, page=skip // limit + 1, size=limit
     )
 
 
@@ -199,7 +186,7 @@ async def get_role(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Get role details by ID"""
-    
+
     # Add validation
     role_id = validate.validate_uuid(role_id, "Role ID")
 
@@ -251,7 +238,7 @@ async def get_role(
             for emp in role.employees
         ],
     }
-    
+
     return APIResponse.success(data=role_data, message="Role retrieved successfully")
 
 
@@ -267,7 +254,7 @@ async def create_role(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Create a new role"""
-    
+
     # Add validation
     validate.validate_required_field(name, "Role Name")
     validate.validate_required_field(display_name, "Display Name")
@@ -301,9 +288,7 @@ async def create_role(
         "display_name": new_role.display_name,
         "description": new_role.description,
         "role_type": new_role.role_type,
-        "parent_role_id": (
-            str(new_role.parent_role_id) if new_role.parent_role_id else None
-        ),
+        "parent_role_id": (str(new_role.parent_role_id) if new_role.parent_role_id else None),
         "is_system_role": new_role.is_system_role,
         "is_active": new_role.is_active,
         "created_at": new_role.created_at,
@@ -323,7 +308,7 @@ async def list_permissions(
     session: AsyncSession = Depends(get_async_session),
 ):
     """List all permissions with filtering"""
-    
+
     # Add validation
     validate.validate_positive_number(skip, "Skip")
     validate.validate_positive_number(limit, "Limit")
@@ -343,13 +328,11 @@ async def list_permissions(
     query = query.where(and_(*filters))
 
     # Apply pagination
-    query = (
-        query.offset(skip).limit(limit).order_by(Permission.module, Permission.action)
-    )
+    query = query.offset(skip).limit(limit).order_by(Permission.module, Permission.action)
 
     result = await session.execute(query)
     permissions = result.scalars().all()
-    
+
     # Get total count for pagination
     count_query = select(func.count(Permission.id)).where(and_(*filters))
     total_count = await session.scalar(count_query)
@@ -370,12 +353,9 @@ async def list_permissions(
         }
         for perm in permissions
     ]
-    
+
     return APIResponse.paginated(
-        data=permission_data,
-        total=total_count,
-        page=skip // limit + 1,
-        size=limit
+        data=permission_data, total=total_count, page=skip // limit + 1, size=limit
     )
 
 
@@ -387,13 +367,11 @@ async def get_permission(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Get permission details by ID"""
-    
+
     # Add validation
     permission_id = validate.validate_uuid(permission_id, "Permission ID")
 
-    result = await session.execute(
-        select(Permission).where(Permission.id == permission_id)
-    )
+    result = await session.execute(select(Permission).where(Permission.id == permission_id))
     permission = result.scalar_one_or_none()
 
     if not permission:
@@ -413,13 +391,15 @@ async def get_permission(
         "is_active": permission.is_active,
         "created_at": permission.created_at,
     }
-    
+
     return APIResponse.success(data=permission_data, message="Permission retrieved successfully")
 
 
 # Role-Permission Assignment Endpoints
 @router.post("/roles/{role_id}/permissions/{permission_id}")
-@handle_db_transaction(commit_transaction=True, success_message="Permission assigned to role successfully")
+@handle_db_transaction(
+    commit_transaction=True, success_message="Permission assigned to role successfully"
+)
 async def assign_permission_to_role(
     role_id: UUID,
     permission_id: UUID,
@@ -428,7 +408,7 @@ async def assign_permission_to_role(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Assign a permission to a role"""
-    
+
     # Add validation
     role_id = validate.validate_uuid(role_id, "Role ID")
     permission_id = validate.validate_uuid(permission_id, "Permission ID")
@@ -451,9 +431,7 @@ async def assign_permission_to_role(
     )
 
     if existing.scalar_one_or_none():
-        raise HTTPException(
-            status_code=400, detail="Permission already assigned to role"
-        )
+        raise HTTPException(status_code=400, detail="Permission already assigned to role")
 
     # Create assignment
     role_permission = RolePermission(
@@ -470,7 +448,9 @@ async def assign_permission_to_role(
 
 
 @router.delete("/roles/{role_id}/permissions/{permission_id}")
-@handle_db_transaction(commit_transaction=True, success_message="Permission removed from role successfully")
+@handle_db_transaction(
+    commit_transaction=True, success_message="Permission removed from role successfully"
+)
 async def remove_permission_from_role(
     role_id: UUID,
     permission_id: UUID,
@@ -478,7 +458,7 @@ async def remove_permission_from_role(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Remove a permission from a role"""
-    
+
     # Add validation
     role_id = validate.validate_uuid(role_id, "Role ID")
     permission_id = validate.validate_uuid(permission_id, "Permission ID")
@@ -510,7 +490,7 @@ async def get_employee_roles(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Get all roles assigned to an employee"""
-    
+
     # Add validation
     employee_id = validate.validate_uuid(employee_id, "Employee ID")
 
@@ -541,7 +521,9 @@ async def get_employee_roles(
 
 
 @router.post("/employees/{employee_id}/roles/{role_id}")
-@handle_db_transaction(commit_transaction=True, success_message="Role assigned to employee successfully")
+@handle_db_transaction(
+    commit_transaction=True, success_message="Role assigned to employee successfully"
+)
 async def assign_role_to_employee(
     employee_id: UUID,
     role_id: UUID,
@@ -551,7 +533,7 @@ async def assign_role_to_employee(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Assign a role to an employee"""
-    
+
     # Add validation
     employee_id = validate.validate_uuid(employee_id, "Employee ID")
     role_id = validate.validate_uuid(role_id, "Role ID")
@@ -604,7 +586,9 @@ async def assign_role_to_employee(
 
 
 @router.delete("/employees/{employee_id}/roles/{role_id}")
-@handle_db_transaction(commit_transaction=True, success_message="Role removed from employee successfully")
+@handle_db_transaction(
+    commit_transaction=True, success_message="Role removed from employee successfully"
+)
 async def remove_role_from_employee(
     employee_id: UUID,
     role_id: UUID,
@@ -612,7 +596,7 @@ async def remove_role_from_employee(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Remove a role from an employee"""
-    
+
     # Add validation
     employee_id = validate.validate_uuid(employee_id, "Employee ID")
     role_id = validate.validate_uuid(role_id, "Role ID")
@@ -688,14 +672,16 @@ async def sync_all_role_flags(
 
 
 @router.post("/utility/sync-employee/{employee_id}")
-@handle_db_transaction(commit_transaction=True, success_message="Employee role flags synced successfully")
+@handle_db_transaction(
+    commit_transaction=True, success_message="Employee role flags synced successfully"
+)
 async def sync_single_employee_flags(
     employee_id: UUID,
     current_user: Employee = Depends(get_current_admin_user),
     session: AsyncSession = Depends(get_async_session),
 ):
     """Utility endpoint to sync boolean flags for a specific employee"""
-    
+
     # Add validation
     employee_id = validate.validate_uuid(employee_id, "Employee ID")
 
@@ -724,9 +710,7 @@ async def get_rbac_stats(
     """Get RBAC system statistics"""
 
     # Count roles
-    roles_count = await session.scalar(
-        select(func.count(Role.id)).where(Role.is_active == True)
-    )
+    roles_count = await session.scalar(select(func.count(Role.id)).where(Role.is_active == True))
 
     # Count permissions
     permissions_count = await session.scalar(
@@ -751,15 +735,11 @@ async def get_rbac_stats(
         "total_role_assignments": role_assignments_count,
         "employees_with_roles": employees_with_roles,
         "system_roles": await session.scalar(
-            select(func.count(Role.id)).where(
-                Role.is_system_role == True, Role.is_active == True
-            )
+            select(func.count(Role.id)).where(Role.is_system_role == True, Role.is_active == True)
         ),
         "custom_roles": await session.scalar(
-            select(func.count(Role.id)).where(
-                Role.is_system_role == False, Role.is_active == True
-            )
+            select(func.count(Role.id)).where(Role.is_system_role == False, Role.is_active == True)
         ),
     }
-    
+
     return APIResponse.success(data=stats_data, message="RBAC statistics retrieved successfully")

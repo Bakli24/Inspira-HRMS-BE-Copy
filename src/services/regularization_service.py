@@ -10,39 +10,48 @@ This service handles:
 """
 
 import asyncio
-from datetime import datetime, date, timedelta, time, timezone
-from typing import List, Optional, Dict, Tuple
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, or_, desc, func
-from sqlalchemy.orm import selectinload
+from typing import Dict, List, Optional, Tuple
 from uuid import UUID
-import pytz
 
-from src.models.regularization import RegularizationRequest, RegularizationQuota, RegularizationReason, RegularizationStatus
+import pytz
+from sqlalchemy import and_, desc, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from src.core.config import get_settings
+from src.models.approval import ApprovalRequest, ApprovalStatus
 from src.models.employee import Employee
 from src.models.punch import PunchRecord
-from src.models.approval import ApprovalRequest, ApprovalStatus
-from src.models.shift import EmployeeShiftMapping, Shift
+from src.models.regularization import (
+    RegularizationQuota,
+    RegularizationReason,
+    RegularizationRequest,
+    RegularizationStatus,
+)
 from src.models.roster import RosterEntry
-from src.services.compoff_service import create_async_notification
-from src.core.config import get_settings
+from src.models.shift import EmployeeShiftMapping, Shift
 from src.services.base_service import BaseService
+from src.services.compoff_service import create_async_notification
 from src.utils.validators import CommonValidators as validate
+
 
 class RegularizationError(Exception):
     """Custom exception for regularization-specific errors"""
+
     def __init__(self, code: str, message: str, details: Dict = None):
         self.code = code
         self.message = message
         self.details = details or {}
         super().__init__(message)
 
+
 class RegularizationService(BaseService[RegularizationRequest]):
-    
+
     def __init__(self, db: AsyncSession):
         super().__init__(db, RegularizationRequest)
-    
+
     @staticmethod
     def get_current_app_date(client_timezone: str = None) -> date:
         """Get current date in the specified timezone or fallback to server timezone"""
@@ -54,12 +63,12 @@ class RegularizationService(BaseService[RegularizationRequest]):
             except Exception as e:
                 # If invalid timezone, fall back to server timezone
                 pass
-        
+
         # Fallback to server timezone
         settings = get_settings()
         app_tz = pytz.timezone(settings.app_timezone)
         return datetime.now(app_tz).date()
-    
+
     @staticmethod
     def get_payroll_cycle(date_val: date) -> Tuple[int, int]:
         """
@@ -76,7 +85,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         else:
             # Date is before 21st, so it belongs to current month's cycle
             return date_val.year, date_val.month
-    
+
     @staticmethod
     def get_payroll_cycle_dates(year: int, month: int) -> Tuple[date, date]:
         """Get start and end dates for a payroll cycle"""
@@ -84,15 +93,17 @@ class RegularizationService(BaseService[RegularizationRequest]):
             start_date = date(year - 1, 12, 21)
         else:
             start_date = date(year, month - 1, 21)
-        
+
         if month == 12:
             end_date = date(year + 1, 1, 20)
         else:
             end_date = date(year, month, 20)
-        
+
         return start_date, end_date
-    
-    async def get_working_days_in_range(self, employee_id: UUID, start_date: date, end_date: date) -> List[date]:
+
+    async def get_working_days_in_range(
+        self, employee_id: UUID, start_date: date, end_date: date
+    ) -> List[date]:
         """
         Get list of working days (excluding off-shifts) for an employee in a date range.
         Working days are those that are not WO, Holiday, or CO shifts.
@@ -101,7 +112,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         # Validate inputs
         employee_id = validate.validate_uuid(employee_id, "Employee ID")
         start_date, end_date = validate.validate_date_range(start_date, end_date)
-        
+
         # Get employee's roster entries for the date range
         result = await self.db.execute(
             select(RosterEntry)
@@ -111,122 +122,117 @@ class RegularizationService(BaseService[RegularizationRequest]):
                     RosterEntry.employee_id == employee_id,
                     RosterEntry.roster_date >= start_date,
                     RosterEntry.roster_date <= end_date,
-                    RosterEntry.is_processed == True
+                    RosterEntry.is_processed == True,
                 )
             )
             .order_by(RosterEntry.roster_date)
         )
-        
+
         roster_entries = result.scalars().all()
-        
+
         working_days = []
-        
+
         # Process each roster entry to determine working days
         for entry in roster_entries:
             # Check if it's a working shift (not WO, Holiday, or CO)
-            if entry.shift_code and entry.shift_code not in ['WO', 'Holiday', 'CO']:
+            if entry.shift_code and entry.shift_code not in ["WO", "Holiday", "CO"]:
                 working_days.append(entry.roster_date)
-            elif entry.shift and entry.shift.shift_type not in ['OFF', 'WO', 'Holiday', 'CO']:
+            elif entry.shift and entry.shift.shift_type not in ["OFF", "WO", "Holiday", "CO"]:
                 working_days.append(entry.roster_date)
-        
+
         return working_days
-    
-    async def get_incomplete_punches(self, employee_id: UUID, target_date: date) -> Optional[PunchRecord]:
+
+    async def get_incomplete_punches(
+        self, employee_id: UUID, target_date: date
+    ) -> Optional[PunchRecord]:
         """
         Check if there's an incomplete punch record for the given date.
         Returns the incomplete punch record if found, None otherwise.
         """
         # Validate inputs
         employee_id = validate.validate_uuid(employee_id, "Employee ID")
-        
+
         result = await self.db.execute(
-            select(PunchRecord)
-            .where(
-                and_(
-                    PunchRecord.employee_id == employee_id,
-                    PunchRecord.date == target_date
-                )
+            select(PunchRecord).where(
+                and_(PunchRecord.employee_id == employee_id, PunchRecord.date == target_date)
             )
         )
-        
+
         punch_record = result.scalar_one_or_none()
-        
+
         if punch_record is None:
             # No punch record exists - this is incomplete
             return None
-        
+
         # Check if punch record is incomplete
         if punch_record.punch_in is None or punch_record.punch_out is None:
             return punch_record
-        
+
         # Punch record is complete
         return None
-    
-    async def get_eligible_dates_for_regularization(self, employee_id: UUID, current_date: date = None, client_timezone: str = None) -> List[Dict]:
+
+    async def get_eligible_dates_for_regularization(
+        self, employee_id: UUID, current_date: date = None, client_timezone: str = None
+    ) -> List[Dict]:
         """
         Get list of eligible dates for regularization within the last 15 working days.
         Returns list of dictionaries with date, missing fields, and reason.
         """
         # Validate inputs
         employee_id = validate.validate_uuid(employee_id, "Employee ID")
-        
+
         if current_date is None:
             current_date = RegularizationService.get_current_app_date(client_timezone)
-        
+
         # Calculate the date range (last 15 working days, excluding today)
-        start_date = current_date - timedelta(days=30)  # Look back 30 days to ensure we get 15 working days
+        start_date = current_date - timedelta(
+            days=30
+        )  # Look back 30 days to ensure we get 15 working days
         end_date = current_date - timedelta(days=1)  # Exclude today
-        
+
         # Get working days in the range
-        working_days = await self.get_working_days_in_range(
-            employee_id, start_date, end_date
-        )
-        
+        working_days = await self.get_working_days_in_range(employee_id, start_date, end_date)
+
         # Limit to last 15 working days
         eligible_working_days = working_days[-15:] if len(working_days) >= 15 else working_days
-        
+
         eligible_dates = []
-        
+
         for work_date in eligible_working_days:
-            
+
             # Check if there's already a pending regularization for this date
             existing_request = await self.db.execute(
-                select(RegularizationRequest)
-                .where(
+                select(RegularizationRequest).where(
                     and_(
                         RegularizationRequest.employee_id == employee_id,
                         RegularizationRequest.regularization_date == work_date,
-                        RegularizationRequest.status.in_([RegularizationStatus.PENDING])
+                        RegularizationRequest.status.in_([RegularizationStatus.PENDING]),
                     )
                 )
             )
-            
+
             existing_req = existing_request.scalar_one_or_none()
             if existing_req:
                 continue  # Skip if there's already a pending request
-            
+
             # Check for incomplete punches
             result = await self.db.execute(
-                select(PunchRecord)
-                .where(
-                    and_(
-                        PunchRecord.employee_id == employee_id,
-                        PunchRecord.date == work_date
-                    )
+                select(PunchRecord).where(
+                    and_(PunchRecord.employee_id == employee_id, PunchRecord.date == work_date)
                 )
             )
-            
+
             punch_record = result.scalar_one_or_none()
-            
+
             missing_fields = []
             if punch_record is None:
-                missing_fields = ['punch_in', 'punch_out']
+                missing_fields = ["punch_in", "punch_out"]
             else:
                 if punch_record.punch_in is None:
-                    missing_fields.append('punch_in')
+                    missing_fields.append("punch_in")
                 if punch_record.punch_out is None:
-                    missing_fields.append('punch_out')
-            
+                    missing_fields.append("punch_out")
+
             if missing_fields:
                 # Get shift information for this date
                 shift_info = await self.db.execute(
@@ -236,178 +242,201 @@ class RegularizationService(BaseService[RegularizationRequest]):
                         and_(
                             RosterEntry.employee_id == employee_id,
                             RosterEntry.roster_date == work_date,
-                            RosterEntry.is_processed == True
+                            RosterEntry.is_processed == True,
                         )
                     )
                 )
-                
+
                 roster_entry = shift_info.scalar_one_or_none()
                 shift_details = None
-                
+
                 if roster_entry and roster_entry.shift:
                     shift = roster_entry.shift
                     # Calculate end time for overnight shifts
                     if shift.is_overnight:
-                        shift_end_datetime = datetime.combine(work_date, shift.start_time) + timedelta(hours=shift.duration_hours)
+                        shift_end_datetime = datetime.combine(
+                            work_date, shift.start_time
+                        ) + timedelta(hours=shift.duration_hours)
                         shift_end_time = shift_end_datetime.time()
                         is_end_next_day = shift_end_datetime.date() > work_date
                     else:
                         shift_start_datetime = datetime.combine(work_date, shift.start_time)
-                        shift_end_datetime = shift_start_datetime + timedelta(hours=shift.duration_hours)
+                        shift_end_datetime = shift_start_datetime + timedelta(
+                            hours=shift.duration_hours
+                        )
                         shift_end_time = shift_end_datetime.time()
                         is_end_next_day = False
-                    
+
                     shift_details = {
-                        'shift_name': shift.name,
-                        'shift_code': roster_entry.shift_code,
-                        'shift_type': shift.shift_type,
-                        'start_time': shift.start_time.strftime('%H:%M') if shift.start_time else None,
-                        'end_time': shift_end_time.strftime('%H:%M') if shift_end_time else None,
-                        'duration_hours': shift.duration_hours,
-                        'is_overnight': shift.is_overnight,
-                        'is_end_next_day': is_end_next_day
+                        "shift_name": shift.name,
+                        "shift_code": roster_entry.shift_code,
+                        "shift_type": shift.shift_type,
+                        "start_time": (
+                            shift.start_time.strftime("%H:%M") if shift.start_time else None
+                        ),
+                        "end_time": shift_end_time.strftime("%H:%M") if shift_end_time else None,
+                        "duration_hours": shift.duration_hours,
+                        "is_overnight": shift.is_overnight,
+                        "is_end_next_day": is_end_next_day,
                     }
-                
-                eligible_dates.append({
-                    'date': work_date,
-                    'missing_fields': missing_fields,
-                    'existing_punch_in': punch_record.punch_in if punch_record else None,
-                    'existing_punch_out': punch_record.punch_out if punch_record else None,
-                    'shift_info': shift_details
-                })
-        
+
+                eligible_dates.append(
+                    {
+                        "date": work_date,
+                        "missing_fields": missing_fields,
+                        "existing_punch_in": punch_record.punch_in if punch_record else None,
+                        "existing_punch_out": punch_record.punch_out if punch_record else None,
+                        "shift_info": shift_details,
+                    }
+                )
+
         return eligible_dates
-    
-    async def get_or_create_quota(self, employee_id: UUID, target_date: date = None) -> RegularizationQuota:
+
+    async def get_or_create_quota(
+        self, employee_id: UUID, target_date: date = None
+    ) -> RegularizationQuota:
         """Get or create regularization quota for employee's current payroll cycle"""
         # Validate inputs
         employee_id = validate.validate_uuid(employee_id, "Employee ID")
-        
+
         print(f"📋 QUOTA_DEBUG: Getting/creating quota for employee {employee_id}")
         if target_date is None:
             target_date = RegularizationService.get_current_app_date()
         print(f"📋 QUOTA_DEBUG: Target date: {target_date}")
-        
+
         cycle_year, cycle_month = RegularizationService.get_payroll_cycle(target_date)
         print(f"📋 QUOTA_DEBUG: Payroll cycle: {cycle_year}-{cycle_month}")
-        
+
         # Try to get existing quota
-        print(f"📋 QUOTA_DEBUG: Checking for existing quota...")
+        print("📋 QUOTA_DEBUG: Checking for existing quota...")
         result = await self.db.execute(
-            select(RegularizationQuota)
-            .where(
+            select(RegularizationQuota).where(
                 and_(
                     RegularizationQuota.employee_id == employee_id,
                     RegularizationQuota.payroll_cycle_year == cycle_year,
-                    RegularizationQuota.payroll_cycle_month == cycle_month
+                    RegularizationQuota.payroll_cycle_month == cycle_month,
                 )
             )
         )
-        
+
         quota = result.scalar_one_or_none()
         print(f"📋 QUOTA_DEBUG: Existing quota found: {quota is not None}")
-        
+
         if quota is None:
-            print(f"📋 QUOTA_DEBUG: Creating new quota...")
+            print("📋 QUOTA_DEBUG: Creating new quota...")
             # Create new quota for this cycle
             quota = RegularizationQuota(
                 employee_id=employee_id,
                 payroll_cycle_year=cycle_year,
                 payroll_cycle_month=cycle_month,
                 regularizations_used=0,
-                regularizations_limit=5
+                regularizations_limit=5,
             )
             self.db.add(quota)
-            print(f"📋 QUOTA_DEBUG: New quota added to session, committing...")
+            print("📋 QUOTA_DEBUG: New quota added to session, committing...")
             await self.db.commit()
-            print(f"📋 QUOTA_DEBUG: Quota committed, refreshing...")
+            print("📋 QUOTA_DEBUG: Quota committed, refreshing...")
             await self.db.refresh(quota)
             print(f"📋 QUOTA_DEBUG: New quota created successfully with ID: {quota.id}")
-        
-        print(f"📋 QUOTA_DEBUG: Returning quota: {quota.regularizations_used}/{quota.regularizations_limit}")
+
+        print(
+            f"📋 QUOTA_DEBUG: Returning quota: {quota.regularizations_used}/{quota.regularizations_limit}"
+        )
         return quota
-    
-    async def validate_regularization_request(self, employee_id: UUID, regularization_date: date, 
-                                            proposed_punch_in: Optional[time] = None, 
-                                            proposed_punch_out: Optional[time] = None, client_timezone: str = None) -> None:
+
+    async def validate_regularization_request(
+        self,
+        employee_id: UUID,
+        regularization_date: date,
+        proposed_punch_in: Optional[time] = None,
+        proposed_punch_out: Optional[time] = None,
+        client_timezone: str = None,
+    ) -> None:
         """
         Comprehensive validation for regularization request.
         Raises RegularizationError if validation fails.
         """
         # Validate inputs
         employee_id = validate.validate_uuid(employee_id, "Employee ID")
-        
-        print(f"🔍 VALIDATE_DEBUG: Starting validation for employee {employee_id}, date {regularization_date}")
+
+        print(
+            f"🔍 VALIDATE_DEBUG: Starting validation for employee {employee_id}, date {regularization_date}"
+        )
         current_date = RegularizationService.get_current_app_date(client_timezone)
         print(f"🔍 VALIDATE_DEBUG: Current date calculated: {current_date}")
-        
+
         # 1. Check if date is not today or future
         if regularization_date >= current_date:
             raise RegularizationError(
                 "ERR_INVALID_DATE",
                 "Cannot regularize attendance for today or future dates",
-                {"date": regularization_date.isoformat()}
+                {"date": regularization_date.isoformat()},
             )
-        
+
         # 2. Check if date is within the last 15 working days
-        print(f"🔍 VALIDATE_DEBUG: Fetching eligible dates...")
+        print("🔍 VALIDATE_DEBUG: Fetching eligible dates...")
         eligible_dates = await self.get_eligible_dates_for_regularization(
             employee_id, current_date, client_timezone
         )
         print(f"🔍 VALIDATE_DEBUG: Found {len(eligible_dates)} eligible dates")
-        
-        eligible_date_list = [ed['date'] for ed in eligible_dates]
+
+        eligible_date_list = [ed["date"] for ed in eligible_dates]
         if regularization_date not in eligible_date_list:
             raise RegularizationError(
                 "ERR_NOT_ELIGIBLE_DATE",
                 f"Date {regularization_date} is not eligible for regularization. Only the last 15 working days can be regularized.",
                 {
                     "date": regularization_date.isoformat(),
-                    "eligible_dates": [d.isoformat() for d in eligible_date_list]
-                }
+                    "eligible_dates": [d.isoformat() for d in eligible_date_list],
+                },
             )
-        
+
         # 3. Check if there's an incomplete punch for this date
-        print(f"🔍 VALIDATE_DEBUG: Checking for incomplete punches...")
+        print("🔍 VALIDATE_DEBUG: Checking for incomplete punches...")
         incomplete_punch = await self.get_incomplete_punches(employee_id, regularization_date)
         print(f"🔍 VALIDATE_DEBUG: Incomplete punch result: {incomplete_punch is not None}")
-        
+
         # Allow submission even if there's no existing punch record (missing both in/out)
-        target_date_info = next((ed for ed in eligible_dates if ed['date'] == regularization_date), None)
-        if not target_date_info or not target_date_info['missing_fields']:
+        target_date_info = next(
+            (ed for ed in eligible_dates if ed["date"] == regularization_date), None
+        )
+        if not target_date_info or not target_date_info["missing_fields"]:
             raise RegularizationError(
                 "ERR_NO_INCOMPLETE_PUNCH",
                 f"No incomplete punch found for {regularization_date}. Regularization is only allowed for incomplete punch records.",
-                {"date": regularization_date.isoformat()}
+                {"date": regularization_date.isoformat()},
             )
-        
+
         # 4. Check for duplicate active regularization requests
-        print(f"🔍 VALIDATE_DEBUG: Checking for duplicate requests...")
+        print("🔍 VALIDATE_DEBUG: Checking for duplicate requests...")
         existing_request = await self.db.execute(
-            select(RegularizationRequest)
-            .where(
+            select(RegularizationRequest).where(
                 and_(
                     RegularizationRequest.employee_id == employee_id,
                     RegularizationRequest.regularization_date == regularization_date,
-                    RegularizationRequest.status.in_([RegularizationStatus.PENDING])
+                    RegularizationRequest.status.in_([RegularizationStatus.PENDING]),
                 )
             )
         )
-        print(f"🔍 VALIDATE_DEBUG: Duplicate request check completed")
-        
+        print("🔍 VALIDATE_DEBUG: Duplicate request check completed")
+
         if existing_request.scalar_one_or_none():
             raise RegularizationError(
                 "ERR_DUPLICATE_REQUEST",
                 f"A pending regularization request already exists for {regularization_date}",
-                {"date": regularization_date.isoformat()}
+                {"date": regularization_date.isoformat()},
             )
-        
+
         # 5. Check payroll cycle quota
-        print(f"🔍 VALIDATE_DEBUG: Checking quota...")
+        print("🔍 VALIDATE_DEBUG: Checking quota...")
         quota = await self.get_or_create_quota(employee_id, regularization_date)
-        print(f"🔍 VALIDATE_DEBUG: Quota check completed: {quota.regularizations_used}/{quota.regularizations_limit}")
+        print(
+            f"🔍 VALIDATE_DEBUG: Quota check completed: {quota.regularizations_used}/{quota.regularizations_limit}"
+        )
         if quota.is_quota_exhausted:
-            cycle_start, cycle_end = RegularizationService.get_payroll_cycle_dates(quota.payroll_cycle_year, quota.payroll_cycle_month)
+            cycle_start, cycle_end = RegularizationService.get_payroll_cycle_dates(
+                quota.payroll_cycle_year, quota.payroll_cycle_month
+            )
             raise RegularizationError(
                 "ERR_QUOTA_EXCEEDED",
                 f"Regularization quota exceeded for current payroll cycle. Used: {quota.regularizations_used}/{quota.regularizations_limit}",
@@ -415,50 +444,54 @@ class RegularizationService(BaseService[RegularizationRequest]):
                     "used": quota.regularizations_used,
                     "limit": quota.regularizations_limit,
                     "cycle_start": cycle_start.isoformat(),
-                    "cycle_end": cycle_end.isoformat()
-                }
+                    "cycle_end": cycle_end.isoformat(),
+                },
             )
-        
+
         # 6. Validate proposed times if provided
-        print(f"🔍 VALIDATE_DEBUG: Validating proposed times...")
+        print("🔍 VALIDATE_DEBUG: Validating proposed times...")
         if proposed_punch_in and proposed_punch_out:
-            print(f"🔍 VALIDATE_DEBUG: Punch in: {proposed_punch_in}, Punch out: {proposed_punch_out}")
+            print(
+                f"🔍 VALIDATE_DEBUG: Punch in: {proposed_punch_in}, Punch out: {proposed_punch_out}"
+            )
             # Check if punch out is after punch in
             punch_in_datetime = datetime.combine(regularization_date, proposed_punch_in)
             punch_out_datetime = datetime.combine(regularization_date, proposed_punch_out)
-            
+
             # Handle case where punch out is next day (night shift)
             if proposed_punch_out < proposed_punch_in:
-                punch_out_datetime = datetime.combine(regularization_date + timedelta(days=1), proposed_punch_out)
-            
+                punch_out_datetime = datetime.combine(
+                    regularization_date + timedelta(days=1), proposed_punch_out
+                )
+
             total_hours = (punch_out_datetime - punch_in_datetime).total_seconds() / 3600
-            
+
             # Business rule: maximum 16 hours shift
             if total_hours > 16:
                 raise RegularizationError(
                     "ERR_INVALID_SHIFT_DURATION",
                     f"Shift duration cannot exceed 16 hours. Proposed duration: {total_hours:.2f} hours",
-                    {
-                        "proposed_hours": total_hours,
-                        "max_hours": 16
-                    }
+                    {"proposed_hours": total_hours, "max_hours": 16},
                 )
-            
+
             # Business rule: minimum 4 hours shift
             if total_hours < 4:
                 raise RegularizationError(
                     "ERR_INVALID_SHIFT_DURATION",
                     f"Shift duration cannot be less than 4 hours. Proposed duration: {total_hours:.2f} hours",
-                    {
-                        "proposed_hours": total_hours,
-                        "min_hours": 4
-                    }
+                    {"proposed_hours": total_hours, "min_hours": 4},
                 )
-    
-    async def submit_regularization_request(self, employee_id: UUID, regularization_date: date,
-                                          reason_code: RegularizationReason, employee_comment: Optional[str] = None,
-                                          proposed_punch_in: Optional[time] = None, 
-                                          proposed_punch_out: Optional[time] = None, client_timezone: str = None) -> RegularizationRequest:
+
+    async def submit_regularization_request(
+        self,
+        employee_id: UUID,
+        regularization_date: date,
+        reason_code: RegularizationReason,
+        employee_comment: Optional[str] = None,
+        proposed_punch_in: Optional[time] = None,
+        proposed_punch_out: Optional[time] = None,
+        client_timezone: str = None,
+    ) -> RegularizationRequest:
         """
         Submit a new regularization request.
         Validates request, creates approval workflow, and sends notifications.
@@ -466,67 +499,67 @@ class RegularizationService(BaseService[RegularizationRequest]):
         # Validate inputs
         employee_id = validate.validate_uuid(employee_id, "Employee ID")
         if employee_comment:
-            validate.validate_string_length(employee_comment, max_length=500, field_name="Employee Comment")
-        
+            validate.validate_string_length(
+                employee_comment, max_length=500, field_name="Employee Comment"
+            )
+
         print(f"🔍 SUBMIT_DEBUG: Starting regularization submission for employee {employee_id}")
-        
+
         # Get employee details with manager info preloaded
-        print(f"🔍 SUBMIT_DEBUG: Fetching employee details...")
+        print("🔍 SUBMIT_DEBUG: Fetching employee details...")
         from sqlalchemy.orm import selectinload
+
         employee_result = await self.db.execute(
             select(Employee)
             .options(selectinload(Employee.manager_l1))  # Preload manager relationship if exists
             .where(Employee.id == employee_id)
         )
         employee = employee_result.scalar_one_or_none()
-        
+
         if not employee:
-            raise RegularizationError(
-                "ERR_EMPLOYEE_NOT_FOUND",
-                f"Employee {employee_id} not found"
-            )
-        
+            raise RegularizationError("ERR_EMPLOYEE_NOT_FOUND", f"Employee {employee_id} not found")
+
         print(f"🔍 SUBMIT_DEBUG: Employee found: {employee.employee_id}")
-        
+
         # Validate the request
-        print(f"🔍 SUBMIT_DEBUG: Starting validation...")
+        print("🔍 SUBMIT_DEBUG: Starting validation...")
         await self.validate_regularization_request(
             employee_id, regularization_date, proposed_punch_in, proposed_punch_out, client_timezone
         )
-        print(f"🔍 SUBMIT_DEBUG: Validation completed successfully")
-        
+        print("🔍 SUBMIT_DEBUG: Validation completed successfully")
+
         # Get manager for approval
-        print(f"🔍 SUBMIT_DEBUG: Checking manager assignment...")
+        print("🔍 SUBMIT_DEBUG: Checking manager assignment...")
         if not employee.manager_l1_id:
-            print(f"🔍 SUBMIT_DEBUG: ERROR - No manager found for employee")
+            print("🔍 SUBMIT_DEBUG: ERROR - No manager found for employee")
             raise RegularizationError(
                 "ERR_NO_MANAGER",
-                f"No manager (manager_l1_id) found for employee {employee.employee_id}. Cannot route approval request."
+                f"No manager (manager_l1_id) found for employee {employee.employee_id}. Cannot route approval request.",
             )
         print(f"🔍 SUBMIT_DEBUG: Manager found: {employee.manager_l1_id}")
-        
+
         # Get payroll cycle
-        print(f"🔍 SUBMIT_DEBUG: Calculating payroll cycle...")
+        print("🔍 SUBMIT_DEBUG: Calculating payroll cycle...")
         cycle_year, cycle_month = RegularizationService.get_payroll_cycle(regularization_date)
         print(f"🔍 SUBMIT_DEBUG: Payroll cycle: {cycle_year}-{cycle_month}")
-        
+
         # Create approval request first
-        print(f"🔍 SUBMIT_DEBUG: Creating approval request...")
+        print("🔍 SUBMIT_DEBUG: Creating approval request...")
         approval_request = ApprovalRequest(
             workflow_id=1,  # Assuming workflow ID 1 for regularization
             requester_id=employee_id,
             entity_type="regularization",
             entity_id=0,  # Will be updated after creating regularization request
             status=ApprovalStatus.PENDING,
-            request_data='{"type": "regularization"}'
+            request_data='{"type": "regularization"}',
         )
         self.db.add(approval_request)
-        print(f"🔍 SUBMIT_DEBUG: Approval request added to session, flushing...")
+        print("🔍 SUBMIT_DEBUG: Approval request added to session, flushing...")
         await self.db.flush()  # Get the ID
         print(f"🔍 SUBMIT_DEBUG: Approval request flushed successfully, ID: {approval_request.id}")
-        
+
         # Create regularization request
-        print(f"🔍 SUBMIT_DEBUG: Creating regularization request...")
+        print("🔍 SUBMIT_DEBUG: Creating regularization request...")
         regularization_request = RegularizationRequest(
             employee_id=employee_id,
             approver_id=employee.manager_l1_id,
@@ -538,44 +571,53 @@ class RegularizationService(BaseService[RegularizationRequest]):
             status=RegularizationStatus.PENDING,
             approval_request_id=approval_request.id,
             payroll_cycle_year=cycle_year,
-            payroll_cycle_month=cycle_month
+            payroll_cycle_month=cycle_month,
         )
         self.db.add(regularization_request)
-        print(f"🔍 SUBMIT_DEBUG: Regularization request added to session, flushing...")
+        print("🔍 SUBMIT_DEBUG: Regularization request added to session, flushing...")
         await self.db.flush()
-        print(f"🔍 SUBMIT_DEBUG: Regularization request flushed successfully, ID: {regularization_request.id}")
-        
+        print(
+            f"🔍 SUBMIT_DEBUG: Regularization request flushed successfully, ID: {regularization_request.id}"
+        )
+
         # Update approval request with regularization entity_id
         # Convert UUID to integer hash since entity_id expects integer
-        print(f"🔍 SUBMIT_DEBUG: Updating approval request entity_id...")
-        approval_request.entity_id = abs(hash(str(regularization_request.id))) % 2147483647  # Ensure it fits in Integer range
+        print("🔍 SUBMIT_DEBUG: Updating approval request entity_id...")
+        approval_request.entity_id = (
+            abs(hash(str(regularization_request.id))) % 2147483647
+        )  # Ensure it fits in Integer range
         print(f"🔍 SUBMIT_DEBUG: Entity ID set to: {approval_request.entity_id}")
-        
+
         # Send notifications but don't commit yet - let the caller handle commit
-        print(f"🔍 SUBMIT_DEBUG: Starting notification process...")
+        print("🔍 SUBMIT_DEBUG: Starting notification process...")
         await self._send_submission_notifications(regularization_request)
-        print(f"🔍 SUBMIT_DEBUG: Notifications sent, flushing session...")
+        print("🔍 SUBMIT_DEBUG: Notifications sent, flushing session...")
         await self.db.flush()  # Ensure ID is generated but don't commit
-        print(f"🔍 SUBMIT_DEBUG: Session flushed after notifications")
-        
+        print("🔍 SUBMIT_DEBUG: Session flushed after notifications")
+
         # Before returning, refresh the request with preloaded relationships
-        print(f"🔍 SUBMIT_DEBUG: Refreshing request with relationships...")
+        print("🔍 SUBMIT_DEBUG: Refreshing request with relationships...")
         refreshed_result = await self.db.execute(
             select(RegularizationRequest)
             .options(
                 selectinload(RegularizationRequest.employee),
-                selectinload(RegularizationRequest.approver)
+                selectinload(RegularizationRequest.approver),
             )
             .where(RegularizationRequest.id == regularization_request.id)
         )
         final_request = refreshed_result.scalar_one()
-        print(f"🔍 SUBMIT_DEBUG: Request refreshed with relationships loaded")
-        print(f"🔍 SUBMIT_DEBUG: Regularization submission completed successfully!")
+        print("🔍 SUBMIT_DEBUG: Request refreshed with relationships loaded")
+        print("🔍 SUBMIT_DEBUG: Regularization submission completed successfully!")
         return final_request
-    
-    async def approve_regularization_request(self, request_id: UUID, approver_id: UUID,
-                                           decision_reason: str, approved_punch_in: Optional[time] = None,
-                                           approved_punch_out: Optional[time] = None) -> RegularizationRequest:
+
+    async def approve_regularization_request(
+        self,
+        request_id: UUID,
+        approver_id: UUID,
+        decision_reason: str,
+        approved_punch_in: Optional[time] = None,
+        approved_punch_out: Optional[time] = None,
+    ) -> RegularizationRequest:
         """
         Approve a regularization request.
         Creates/updates punch record and increments quota usage.
@@ -590,35 +632,34 @@ class RegularizationService(BaseService[RegularizationRequest]):
             .options(selectinload(RegularizationRequest.employee))
             .where(RegularizationRequest.id == request_id)
         )
-        
+
         request = result.scalar_one_or_none()
         if not request:
             raise RegularizationError(
-                "ERR_REQUEST_NOT_FOUND",
-                f"Regularization request {request_id} not found"
+                "ERR_REQUEST_NOT_FOUND", f"Regularization request {request_id} not found"
             )
-        
+
         if request.status != RegularizationStatus.PENDING:
             raise RegularizationError(
                 "ERR_REQUEST_ALREADY_PROCESSED",
-                f"Request {request_id} is already {request.status.value if hasattr(request.status, 'value') else str(request.status)}"
+                f"Request {request_id} is already {request.status.value if hasattr(request.status, 'value') else str(request.status)}",
             )
-        
+
         if request.approver_id != approver_id:
             raise RegularizationError(
                 "ERR_UNAUTHORIZED_APPROVER",
-                f"User {approver_id} is not authorized to approve this request"
+                f"User {approver_id} is not authorized to approve this request",
             )
-        
+
         # Use approved times or fallback to proposed times
         final_punch_in = approved_punch_in or request.proposed_punch_in
         final_punch_out = approved_punch_out or request.proposed_punch_out
-        
+
         # Create or update punch record
         punch_record = await self._create_or_update_punch_record(
             request.employee_id, request.regularization_date, final_punch_in, final_punch_out
         )
-        
+
         # Update regularization request
         request.status = RegularizationStatus.APPROVED
         request.decision_reason = decision_reason
@@ -626,7 +667,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         request.approved_punch_out = final_punch_out
         request.processed_at = datetime.utcnow()
         request.punch_record_id = punch_record.punch_id
-        
+
         # Update approval request
         if request.approval_request_id:
             approval_result = await self.db.execute(
@@ -636,24 +677,23 @@ class RegularizationService(BaseService[RegularizationRequest]):
             if approval_request:
                 approval_request.status = ApprovalStatus.APPROVED
                 approval_request.completed_at = datetime.utcnow()
-        
+
         # Increment quota usage
-        quota = await self.get_or_create_quota(
-            request.employee_id, request.regularization_date
-        )
+        quota = await self.get_or_create_quota(request.employee_id, request.regularization_date)
         quota.regularizations_used += 1
         quota.updated_at = datetime.utcnow()
-        
+
         # Send notifications before commit
         await self._send_approval_notifications(request)
-        
+
         await self.db.commit()
         await self.db.refresh(request)
-        
+
         return request
-    
-    async def reject_regularization_request(self, request_id: UUID, approver_id: UUID,
-                                          decision_reason: str) -> RegularizationRequest:
+
+    async def reject_regularization_request(
+        self, request_id: UUID, approver_id: UUID, decision_reason: str
+    ) -> RegularizationRequest:
         """Reject a regularization request with mandatory reason"""
         # Validate inputs
         request_id = validate.validate_uuid(request_id, "Request ID")
@@ -665,31 +705,30 @@ class RegularizationService(BaseService[RegularizationRequest]):
             .options(selectinload(RegularizationRequest.employee))
             .where(RegularizationRequest.id == request_id)
         )
-        
+
         request = result.scalar_one_or_none()
         if not request:
             raise RegularizationError(
-                "ERR_REQUEST_NOT_FOUND",
-                f"Regularization request {request_id} not found"
+                "ERR_REQUEST_NOT_FOUND", f"Regularization request {request_id} not found"
             )
-        
+
         if request.status != RegularizationStatus.PENDING:
             raise RegularizationError(
                 "ERR_REQUEST_ALREADY_PROCESSED",
-                f"Request {request_id} is already {request.status.value if hasattr(request.status, 'value') else str(request.status)}"
+                f"Request {request_id} is already {request.status.value if hasattr(request.status, 'value') else str(request.status)}",
             )
-        
+
         if request.approver_id != approver_id:
             raise RegularizationError(
                 "ERR_UNAUTHORIZED_APPROVER",
-                f"User {approver_id} is not authorized to reject this request"
+                f"User {approver_id} is not authorized to reject this request",
             )
-        
+
         # Update regularization request
         request.status = RegularizationStatus.REJECTED
         request.decision_reason = decision_reason
         request.processed_at = datetime.utcnow()
-        
+
         # Update approval request
         if request.approval_request_id:
             approval_result = await self.db.execute(
@@ -699,31 +738,32 @@ class RegularizationService(BaseService[RegularizationRequest]):
             if approval_request:
                 approval_request.status = ApprovalStatus.REJECTED
                 approval_request.completed_at = datetime.utcnow()
-        
+
         # Send notifications before commit
         await self._send_rejection_notifications(request)
-        
+
         await self.db.commit()
         await self.db.refresh(request)
-        
+
         return request
-    
-    async def _create_or_update_punch_record(self, employee_id: UUID, work_date: date,
-                                           punch_in: Optional[time], punch_out: Optional[time]) -> PunchRecord:
+
+    async def _create_or_update_punch_record(
+        self,
+        employee_id: UUID,
+        work_date: date,
+        punch_in: Optional[time],
+        punch_out: Optional[time],
+    ) -> PunchRecord:
         """Create or update punch record with regularized times"""
         # Try to get existing punch record
         result = await self.db.execute(
-            select(PunchRecord)
-            .where(
-                and_(
-                    PunchRecord.employee_id == employee_id,
-                    PunchRecord.date == work_date
-                )
+            select(PunchRecord).where(
+                and_(PunchRecord.employee_id == employee_id, PunchRecord.date == work_date)
             )
         )
-        
+
         punch_record = result.scalar_one_or_none()
-        
+
         if punch_record:
             # Update existing record
             if punch_in:
@@ -734,10 +774,12 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 if punch_out < punch_in:
                     punch_out_date = work_date + timedelta(days=1)
                 punch_record.punch_out = datetime.combine(punch_out_date, punch_out)
-            
+
             # Mark as regularized
             punch_record.punch_status = "REGULARIZED"
-            punch_record.validation_notes = f"Regularized on {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')} UTC"
+            punch_record.validation_notes = (
+                f"Regularized on {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')} UTC"
+            )
             punch_record.updated_at = datetime.utcnow()
         else:
             # Create new record
@@ -748,29 +790,29 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 if punch_in and punch_out < punch_in:
                     punch_out_date = work_date + timedelta(days=1)
                 punch_out_datetime = datetime.combine(punch_out_date, punch_out)
-            
+
             punch_record = PunchRecord(
                 employee_id=employee_id,
                 date=work_date,
                 punch_in=punch_in_datetime,
                 punch_out=punch_out_datetime,
                 punch_status="REGULARIZED",
-                created_by_id=employee_id  # System regularization
+                created_by_id=employee_id,  # System regularization
             )
             self.db.add(punch_record)
-        
+
         # Calculate total hours if both times are available
         if punch_record.punch_in and punch_record.punch_out:
             time_diff = punch_record.punch_out - punch_record.punch_in
             punch_record.total_hours = Decimal(str(time_diff.total_seconds() / 3600))
-        
+
         await self.db.flush()
         return punch_record
-    
+
     async def _send_submission_notifications(self, request: RegularizationRequest):
         """Send notifications when regularization is submitted"""
         print(f"📨 NOTIFY_DEBUG: Starting submission notifications for request {request.id}")
-        
+
         # Get employee and manager details
         print(f"📨 NOTIFY_DEBUG: Fetching employee details for ID: {request.employee_id}")
         employee_result = await self.db.execute(
@@ -778,35 +820,36 @@ class RegularizationService(BaseService[RegularizationRequest]):
         )
         employee = employee_result.scalar_one()
         print(f"📨 NOTIFY_DEBUG: Employee found: {employee.first_name} {employee.last_name}")
-        
+
         print(f"📨 NOTIFY_DEBUG: Fetching manager details for ID: {request.approver_id}")
         manager_result = await self.db.execute(
             select(Employee).where(Employee.id == request.approver_id)
         )
         manager = manager_result.scalar_one()
         print(f"📨 NOTIFY_DEBUG: Manager found: {manager.first_name} {manager.last_name}")
-        
+
         employee_name = f"{employee.first_name} {employee.last_name}"
         manager_name = f"{manager.first_name} {manager.last_name}"
-        print(f"📨 NOTIFY_DEBUG: Names prepared - Employee: {employee_name}, Manager: {manager_name}")
-        
+        print(
+            f"📨 NOTIFY_DEBUG: Names prepared - Employee: {employee_name}, Manager: {manager_name}"
+        )
+
         # Send email notification to manager
-        print(f"📨 NOTIFY_DEBUG: Sending email notification to manager...")
+        print("📨 NOTIFY_DEBUG: Sending email notification to manager...")
         try:
             from src.services.workflow_email_service import WorkflowEmailService
+
             email_service = WorkflowEmailService(self.db)
             await email_service.send_regularization_request_submitted(
-                regularization_request=request,
-                employee=employee,
-                manager=manager
+                regularization_request=request, employee=employee, manager=manager
             )
-            print(f"📨 NOTIFY_DEBUG: Email notification sent to manager successfully")
+            print("📨 NOTIFY_DEBUG: Email notification sent to manager successfully")
         except Exception as e:
             print(f"📨 NOTIFY_DEBUG: Failed to send email notification: {str(e)}")
             # Continue with in-app notifications even if email fails
-        
+
         # Notification to employee (Information tab)
-        print(f"📨 NOTIFY_DEBUG: Creating employee notification...")
+        print("📨 NOTIFY_DEBUG: Creating employee notification...")
         await create_async_notification(
             session=self.db,
             recipient_id=request.employee_id,
@@ -815,13 +858,13 @@ class RegularizationService(BaseService[RegularizationRequest]):
             notification_type="READ",
             category="ATTENDANCE_REGULARIZATION",
             reference_type="regularization_request",
-            reference_id=request.id
+            reference_id=request.id,
         )
-        print(f"📨 NOTIFY_DEBUG: Employee notification created successfully")
-        
+        print("📨 NOTIFY_DEBUG: Employee notification created successfully")
+
         # Notification to manager (Action tab) - simplified to avoid property access issues
-        print(f"📨 NOTIFY_DEBUG: Creating manager notification...")
-        reason_text = str(request.reason_code).replace('_', ' ').title()
+        print("📨 NOTIFY_DEBUG: Creating manager notification...")
+        reason_text = str(request.reason_code).replace("_", " ").title()
         print(f"📨 NOTIFY_DEBUG: Reason text: {reason_text}")
         await create_async_notification(
             session=self.db,
@@ -834,11 +877,11 @@ class RegularizationService(BaseService[RegularizationRequest]):
             action_url=f"/approvals/inbox/{request.approval_request_id}",
             reference_type="regularization_request",
             reference_id=request.id,
-            approval_request_id=request.approval_request_id
+            approval_request_id=request.approval_request_id,
         )
-        print(f"📨 NOTIFY_DEBUG: Manager notification created successfully")
-        print(f"📨 NOTIFY_DEBUG: All submission notifications completed!")
-    
+        print("📨 NOTIFY_DEBUG: Manager notification created successfully")
+        print("📨 NOTIFY_DEBUG: All submission notifications completed!")
+
     async def _send_approval_notifications(self, request: RegularizationRequest):
         """Send notifications when regularization is approved"""
         # Get manager details
@@ -847,7 +890,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         )
         manager = manager_result.scalar_one()
         manager_name = f"{manager.first_name} {manager.last_name}"
-        
+
         # Notification to employee (Information tab)
         await create_async_notification(
             session=self.db,
@@ -857,9 +900,9 @@ class RegularizationService(BaseService[RegularizationRequest]):
             notification_type="READ",
             category="ATTENDANCE_REGULARIZATION",
             reference_type="regularization_request",
-            reference_id=request.id
+            reference_id=request.id,
         )
-    
+
     async def _send_rejection_notifications(self, request: RegularizationRequest):
         """Send notifications when regularization is rejected"""
         # Get manager details
@@ -868,7 +911,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         )
         manager = manager_result.scalar_one()
         manager_name = f"{manager.first_name} {manager.last_name}"
-        
+
         # Notification to employee (Information tab)
         await create_async_notification(
             session=self.db,
@@ -878,11 +921,12 @@ class RegularizationService(BaseService[RegularizationRequest]):
             notification_type="READ",
             category="ATTENDANCE_REGULARIZATION",
             reference_type="regularization_request",
-            reference_id=request.id
+            reference_id=request.id,
         )
-    
-    async def get_regularization_history(self, employee_id: UUID, 
-                                       limit: int = 20, offset: int = 0) -> List[RegularizationRequest]:
+
+    async def get_regularization_history(
+        self, employee_id: UUID, limit: int = 20, offset: int = 0
+    ) -> List[RegularizationRequest]:
         """Get regularization history for an employee"""
         # Validate inputs
         employee_id = validate.validate_uuid(employee_id, "Employee ID")
@@ -894,9 +938,9 @@ class RegularizationService(BaseService[RegularizationRequest]):
             .limit(limit)
             .offset(offset)
         )
-        
+
         return result.scalars().all()
-    
+
     async def get_pending_approvals(self, manager_id: UUID) -> List[RegularizationRequest]:
         """Get pending regularization requests for a manager"""
         # Validate inputs
@@ -907,17 +951,22 @@ class RegularizationService(BaseService[RegularizationRequest]):
             .where(
                 and_(
                     RegularizationRequest.approver_id == manager_id,
-                    RegularizationRequest.status == RegularizationStatus.PENDING
+                    RegularizationRequest.status == RegularizationStatus.PENDING,
                 )
             )
             .order_by(desc(RegularizationRequest.created_at))
         )
-        
+
         return result.scalars().all()
 
+
 # Compatibility function for approval router integration
-async def handle_approval_status_change(session: AsyncSession, approval_request_id: int, 
-                                       new_status: ApprovalStatus, approver_id: UUID = None):
+async def handle_approval_status_change(
+    session: AsyncSession,
+    approval_request_id: int,
+    new_status: ApprovalStatus,
+    approver_id: UUID = None,
+):
     """
     Handle regularization approval status change.
     Called by the approval router when manager approves/rejects.
@@ -925,27 +974,28 @@ async def handle_approval_status_change(session: AsyncSession, approval_request_
     # Validate inputs
     if approver_id:
         approver_id = validate.validate_uuid(approver_id, "Approver ID")
-    
+
     # Get the regularization request by approval_request_id
     result = await session.execute(
-        select(RegularizationRequest)
-        .where(RegularizationRequest.approval_request_id == approval_request_id)
+        select(RegularizationRequest).where(
+            RegularizationRequest.approval_request_id == approval_request_id
+        )
     )
-    
+
     request = result.scalar_one_or_none()
     if not request:
-        raise ValueError(f"No regularization request found for approval_request_id {approval_request_id}")
-    
+        raise ValueError(
+            f"No regularization request found for approval_request_id {approval_request_id}"
+        )
+
     # Create service instance to use the methods
     service = RegularizationService(session)
-    
+
     if new_status == ApprovalStatus.APPROVED:
         await service.approve_regularization_request(
-            request.id, approver_id or request.approver_id, 
-            "Approved via approval system"
+            request.id, approver_id or request.approver_id, "Approved via approval system"
         )
     elif new_status == ApprovalStatus.REJECTED:
         await service.reject_regularization_request(
-            request.id, approver_id or request.approver_id,
-            "Rejected via approval system"
+            request.id, approver_id or request.approver_id, "Rejected via approval system"
         )

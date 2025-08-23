@@ -10,10 +10,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from src.core.config import get_settings
-from src.core.enums import (
-    LocationTypeEnum,
-    ProjectStatusEnum,
-)
+from src.core.enums import LocationTypeEnum, ProjectStatusEnum
 from src.db.database import Base
 from src.models.employee import Employee
 from src.models.location import Location
@@ -60,8 +57,8 @@ class TestDatabaseConnection:
         result = db_session.execute(
             text(
                 """
-            SELECT table_name FROM information_schema.tables 
-            WHERE table_schema = 'public' 
+            SELECT table_name FROM information_schema.tables
+            WHERE table_schema = 'public'
             AND table_name IN ('employees', 'locations', 'projects', 'shifts')
         """
             )
@@ -90,9 +87,7 @@ class TestBasicEmployeeModel:
         db_session.commit()
 
         # Query back
-        retrieved = (
-            db_session.query(Employee).filter(Employee.employee_id == "TEST001").first()
-        )
+        retrieved = db_session.query(Employee).filter(Employee.employee_id == "TEST001").first()
 
         assert retrieved is not None
         assert retrieved.first_name == "Test"
@@ -137,11 +132,7 @@ class TestBasicLocationModel:
         db_session.commit()
 
         # Query back
-        retrieved = (
-            db_session.query(Location)
-            .filter(Location.location_code == "TEST001")
-            .first()
-        )
+        retrieved = db_session.query(Location).filter(Location.location_code == "TEST001").first()
 
         assert retrieved is not None
         assert retrieved.name == "Test Office"
@@ -165,11 +156,7 @@ class TestBasicProjectModel:
         db_session.commit()
 
         # Query back
-        retrieved = (
-            db_session.query(Project)
-            .filter(Project.project_code == "TESTPRJ001")
-            .first()
-        )
+        retrieved = db_session.query(Project).filter(Project.project_code == "TESTPRJ001").first()
 
         assert retrieved is not None
         assert retrieved.name == "Test Project"
@@ -263,9 +250,5 @@ class TestModelInteractions:
         db_session.commit()
 
         # Verify count
-        count = (
-            db_session.query(Employee)
-            .filter(Employee.employee_id.like("BULK%"))
-            .count()
-        )
+        count = db_session.query(Employee).filter(Employee.employee_id.like("BULK%")).count()
         assert count == 10

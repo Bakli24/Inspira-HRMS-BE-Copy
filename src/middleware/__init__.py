@@ -7,9 +7,9 @@ from .csrf_protection import CSRFProtectionMiddleware, CSRFTokenGenerator, get_c
 from .input_sanitization import InputSanitizationMiddleware, RequestSanitizationHelper
 
 __all__ = [
-    'CSRFProtectionMiddleware', 
-    'CSRFTokenGenerator', 
-    'get_csrf_token',
-    'InputSanitizationMiddleware',
-    'RequestSanitizationHelper'
+    "CSRFProtectionMiddleware",
+    "CSRFTokenGenerator",
+    "get_csrf_token",
+    "InputSanitizationMiddleware",
+    "RequestSanitizationHelper",
 ]

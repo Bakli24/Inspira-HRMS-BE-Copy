@@ -14,15 +14,19 @@ from src.models.leave import Holiday, HolidayType
 from src.models.location import Location
 from src.models.roster import RosterStatus
 from src.models.shift import Shift
-from src.schemas.roster_schemas import (
+from src.schemas.roster_schemas import (  # Enhanced schemas; Override schemas
     RosterConflictCheckRequest,
     RosterConflictCheckResponse,
+    RosterEmployeeDiff,
     RosterEntryListQuery,
     RosterEntryListResponse,
     RosterEntryResponse,
     RosterMappingRequest,
-    # Enhanced schemas
     RosterMappingRequestEnhanced,
+    RosterOverrideConfirmRequest,
+    RosterOverrideConfirmResponse,
+    RosterOverrideValidationRequest,
+    RosterOverrideValidationResponse,
     RosterSubmissionListQuery,
     RosterSubmissionListResponse,
     RosterSubmissionResponse,
@@ -32,15 +36,9 @@ from src.schemas.roster_schemas import (
     RosterValidationResponse,
     ValidationError,
     ValidationSummary,
-    # Override schemas
-    RosterOverrideValidationRequest,
-    RosterOverrideValidationResponse,
-    RosterOverrideConfirmRequest,
-    RosterOverrideConfirmResponse,
-    RosterEmployeeDiff,
 )
 from src.services.roster_service import RosterService
-from src.utils.response_handler import handle_service_errors, APIResponse, handle_db_transaction
+from src.utils.response_handler import APIResponse, handle_db_transaction, handle_service_errors
 from src.utils.validators import CommonValidators as validate
 
 router = APIRouter(prefix="/roster", tags=["roster"])
@@ -93,13 +91,13 @@ async def validate_roster_data(
 
     # Get all existing employee IDs for batch validation
     employee_result = await db.execute(
-        select(Employee.employee_id).where(Employee.is_active == True)
+        select(Employee.employee_id).where(Employee.is_active is True)
     )
     existing_employee_ids = set(employee_result.scalars().all())
 
     # Get all valid shift codes
     shift_result = await db.execute(
-        select(Shift.code).where(and_(Shift.is_active == True, Shift.code.isnot(None)))
+        select(Shift.code).where(and_(Shift.is_active is True, Shift.code.isnot(None)))
     )
     valid_shift_codes = set(shift_result.scalars().all())
 
@@ -110,7 +108,7 @@ async def validate_roster_data(
 
     # Get all valid location codes
     location_result = await db.execute(
-        select(Location.location_code).where(Location.is_active == True)
+        select(Location.location_code).where(Location.is_active is True)
     )
     valid_location_codes = set(location_result.scalars().all())
 
@@ -207,16 +205,12 @@ async def validate_roster_data(
                 else:
                     shift_code = str(shift_value).strip()
                     if shift_code not in valid_shift_codes:
-                        shift_errors.append(
-                            f"Invalid shift code '{shift_code}' in {field_name}"
-                        )
+                        shift_errors.append(f"Invalid shift code '{shift_code}' in {field_name}")
                         invalid_shifts.add(shift_code)
-        
+
         # Add errors for empty shift fields
         if empty_shift_fields:
-            shift_errors.append(
-                f"Missing shift assignments in: {', '.join(empty_shift_fields)}"
-            )
+            shift_errors.append(f"Missing shift assignments in: {', '.join(empty_shift_fields)}")
             recommendations.append(
                 f"All day fields must have valid shift assignments. Empty fields found in row {row_index}: {', '.join(empty_shift_fields)}"
             )
@@ -249,49 +243,49 @@ async def validate_roster_data(
 
     # Check for night shift violations
     night_shift_violations = []
-    
+
     # Determine roster dates - use provided dates or infer from roster data
     roster_start_date = request.roster_start_date
     roster_end_date = request.roster_end_date
-    
+
     # If dates not provided, try to infer from the roster data structure
     if not roster_start_date or not roster_end_date:
         # Find the maximum day number in the roster data to determine period length
         max_day = 0
         for row in request.roster_data:
             for key in row.keys():
-                if key.startswith('day_'):
+                if key.startswith("day_"):
                     try:
-                        day_num = int(key.split('_')[1])
+                        day_num = int(key.split("_")[1])
                         max_day = max(max_day, day_num)
                     except (ValueError, IndexError):
                         continue
-        
+
         if max_day > 0:
             # Default to current month start if not provided
             if not roster_start_date:
                 today = date.today()
                 roster_start_date = date(today.year, today.month, 1)
-            
+
             if not roster_end_date:
                 roster_end_date = roster_start_date + timedelta(days=max_day - 1)
-    
+
     # Perform night shift validation if we have valid dates
     if roster_start_date and roster_end_date:
         try:
             from src.schemas.roster_schemas import RosterConflictCheckRequest
-            
+
             # Create conflict check request for night shift validation
             conflict_request = RosterConflictCheckRequest(
                 roster_start_date=roster_start_date,
                 roster_end_date=roster_end_date,
-                roster_data=request.roster_data
+                roster_data=request.roster_data,
             )
-            
+
             # Use roster service to check for night shift violations
             service = RosterService(db)
             night_shift_violations = await service._check_night_shift_violations(conflict_request)
-            
+
             # Add night shift violations to validation errors (one per employee)
             processed_employees = set()
             for violation in night_shift_violations:
@@ -299,14 +293,14 @@ async def validate_roster_data(
                 if violation.employee_id in processed_employees:
                     continue
                 processed_employees.add(violation.employee_id)
-                
+
                 # Find the row number for this employee
                 employee_row_number = None
                 for idx, row in enumerate(request.roster_data):
-                    if row.get('EMP_ID') == violation.employee_id:
+                    if row.get("EMP_ID") == violation.employee_id:
                         employee_row_number = idx + 1  # 1-based row numbering
                         break
-                
+
                 validation_errors.append(
                     ValidationError(
                         row_number=employee_row_number,
@@ -316,12 +310,16 @@ async def validate_roster_data(
                         suggested_value="Reduce consecutive night shifts to maximum 5 days",
                     )
                 )
-        
+
         except Exception as e:
             # If night shift validation fails, add a warning but don't fail the entire validation
-            recommendations.append(f"Warning: Night shift validation could not be completed: {str(e)}")
+            recommendations.append(
+                f"Warning: Night shift validation could not be completed: {str(e)}"
+            )
     else:
-        recommendations.append("Note: Night shift validation skipped - roster dates not provided or could not be inferred")
+        recommendations.append(
+            "Note: Night shift validation skipped - roster dates not provided or could not be inferred"
+        )
 
     # Create validation summary
     summary = ValidationSummary(
@@ -349,34 +347,33 @@ async def check_roster_conflicts(
 ):
     """
     Check for conflicts with existing roster entries before submission.
-    
+
     This endpoint identifies existing roster assignments that would conflict
     with the new roster data being submitted. It helps prevent duplicate
     assignments and shows which entries would be overwritten.
-    
+
     Returns detailed information about:
     - Conflicting employees and dates
     - Existing vs new shift assignments
     - Who submitted the existing entries and when
     - Summary statistics of conflicts
     """
-    
+
     # Check user permissions (HR or Manager only)
     if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied. This feature requires HR or Manager permissions.",
         )
-    
+
     try:
         service = RosterService(db)
         conflict_result = await service.check_roster_conflicts(
-            conflict_request=request,
-            current_user_id=current_user.id
+            conflict_request=request, current_user_id=current_user.id
         )
-        
+
         return conflict_result
-        
+
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -399,11 +396,11 @@ async def submit_roster(
 ):
     """
     Submit validated roster data and create roster submission with entries.
-    
+
     Supports both:
     1. JSON request (backward compatibility)
     2. Multipart form data with optional file upload
-    
+
     This endpoint processes the validated roster data and creates permanent records.
     """
 
@@ -424,9 +421,9 @@ async def submit_roster(
             if not roster_data or not title or not roster_start_date or not roster_end_date:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Missing required form fields: roster_data, title, roster_start_date, roster_end_date"
+                    detail="Missing required form fields: roster_data, title, roster_start_date, roster_end_date",
                 )
-            
+
             # Parse form data
             try:
                 parsed_roster_data = json.loads(roster_data)
@@ -435,42 +432,41 @@ async def submit_roster(
                 end_date = datetime.strptime(roster_end_date, "%Y-%m-%d").date()
             except (json.JSONDecodeError, ValueError) as e:
                 raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Invalid data format: {str(e)}"
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid data format: {str(e)}"
                 )
-            
+
             # Handle file upload if provided
             file_path = None
             file_size = None
             original_filename = None
-            
+
             if file and file.filename:
                 # Validate file type
-                allowed_extensions = ('.xlsx', '.xls', '.csv')
+                allowed_extensions = (".xlsx", ".xls", ".csv")
                 if not file.filename.lower().endswith(allowed_extensions):
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=f"Invalid file type. Allowed types: {', '.join(allowed_extensions)}"
+                        detail=f"Invalid file type. Allowed types: {', '.join(allowed_extensions)}",
                     )
-                
+
                 # Create media directory if it doesn't exist
                 media_dir = "media/rosters"
                 os.makedirs(media_dir, exist_ok=True)
-                
+
                 # Generate unique filename
                 timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
                 file_extension = os.path.splitext(file.filename)[1]
                 unique_filename = f"roster_{timestamp}_{current_user.employee_id}{file_extension}"
                 file_path = os.path.join(media_dir, unique_filename)
-                
+
                 # Save the uploaded file
                 file_content = await file.read()
                 file_size = len(file_content)
                 with open(file_path, "wb") as f:
                     f.write(file_content)
-                    
+
                 original_filename = file.filename
-            
+
             # Create enhanced request object
             enhanced_request = RosterMappingRequestEnhanced(
                 roster_data=parsed_roster_data,
@@ -481,7 +477,7 @@ async def submit_roster(
                 week_off_config=parsed_week_off_config,
                 original_filename=original_filename,
                 file_path=file_path,
-                file_size=file_size
+                file_size=file_size,
             )
 
         service = RosterService(db)
@@ -526,10 +522,10 @@ async def submit_roster(
         raise
     except Exception as e:
         # Clean up the file if there was an error and file was uploaded
-        if 'file_path' in locals() and file_path and os.path.exists(file_path):
+        if "file_path" in locals() and file_path and os.path.exists(file_path):
             try:
                 os.remove(file_path)
-            except:
+            except Exception:
                 pass  # Ignore cleanup errors
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -559,7 +555,7 @@ async def submit_roster_with_file(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied. This feature requires HR or Manager permissions.",
         )
-    
+
     try:
         # Parse JSON data from form fields
         try:
@@ -569,32 +565,31 @@ async def submit_roster_with_file(
             end_date = datetime.strptime(roster_end_date, "%Y-%m-%d").date()
         except (json.JSONDecodeError, ValueError) as e:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Invalid data format: {str(e)}"
+                status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid data format: {str(e)}"
             )
-        
+
         # Validate file type
-        if not file.filename.endswith(('.xlsx', '.xls')):
+        if not file.filename.endswith((".xlsx", ".xls")):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Only Excel files (.xlsx, .xls) are allowed"
+                detail="Only Excel files (.xlsx, .xls) are allowed",
             )
-        
+
         # Create media directory if it doesn't exist
         media_dir = "media/rosters"
         os.makedirs(media_dir, exist_ok=True)
-        
+
         # Generate unique filename
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         file_extension = os.path.splitext(file.filename)[1]
         unique_filename = f"roster_{timestamp}_{current_user.employee_id}{file_extension}"
         file_path = os.path.join(media_dir, unique_filename)
-        
+
         # Save the uploaded file
         file_content = await file.read()
         with open(file_path, "wb") as f:
             f.write(file_content)
-        
+
         # Create enhanced request object with file information
         enhanced_request = RosterMappingRequestEnhanced(
             roster_data=parsed_roster_data,
@@ -605,13 +600,13 @@ async def submit_roster_with_file(
             week_off_config=parsed_week_off_config,
             original_filename=file.filename,
             file_path=file_path,
-            file_size=len(file_content)
+            file_size=len(file_content),
         )
-        
+
         # Process the submission
         service = RosterService(db)
         submission = await service.process_roster_submission(enhanced_request, current_user.id)
-        
+
         return RosterSubmissionResponse(
             id=str(submission.id),
             title=submission.title,
@@ -630,12 +625,12 @@ async def submit_roster_with_file(
             submitted_by=current_user.employee_id,
             submitted_at=submission.created_at,
         )
-        
+
     except HTTPException:
         raise
     except Exception as e:
         # Clean up the file if there was an error
-        if 'file_path' in locals() and os.path.exists(file_path):
+        if "file_path" in locals() and os.path.exists(file_path):
             os.remove(file_path)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -677,9 +672,7 @@ async def map_roster_shifts(
         )
 
         service = RosterService(db)
-        submission = await service.process_roster_submission(
-            enhanced_request, current_user.id
-        )
+        submission = await service.process_roster_submission(enhanced_request, current_user.id)
 
         return {
             "success": True,
@@ -717,7 +710,7 @@ async def get_validation_schema(
 
     # Get valid shift codes
     shift_result = await db.execute(
-        select(Shift.code).where(and_(Shift.is_active == True, Shift.code.isnot(None)))
+        select(Shift.code).where(and_(Shift.is_active is True, Shift.code.isnot(None)))
     )
     shift_codes = list(shift_result.scalars().all())
     shift_codes.extend(
@@ -726,13 +719,13 @@ async def get_validation_schema(
 
     # Get valid locations
     location_result = await db.execute(
-        select(Location.location_code).where(Location.is_active == True)
+        select(Location.location_code).where(Location.is_active is True)
     )
     location_codes = list(location_result.scalars().all())
 
     # Get sample employee IDs (first 10 for reference)
     employee_result = await db.execute(
-        select(Employee.employee_id).where(Employee.is_active == True).limit(10)
+        select(Employee.employee_id).where(Employee.is_active is True).limit(10)
     )
     sample_employee_ids = list(employee_result.scalars().all())
 
@@ -776,7 +769,7 @@ async def get_holidays_for_roster(
         )
 
     # Build query conditions
-    conditions = [Holiday.is_active == True]
+    conditions = [Holiday.is_active is True]
 
     # Default to current year if not specified
     if year is None:
@@ -796,7 +789,7 @@ async def get_holidays_for_roster(
     # Location filtering - temporarily disabled due to model mismatch
     # The Holiday model uses 'state' field instead of 'location_id'
     # For now, show all active holidays
-    conditions.append(Holiday.is_active == True)
+    conditions.append(Holiday.is_active is True)
 
     # Execute query
     query = select(Holiday).where(and_(*conditions)).order_by(Holiday.holiday_date)
@@ -851,12 +844,8 @@ async def get_holidays_for_roster(
             "total_holidays": len(holiday_list),
             "mandatory_holidays": len([h for h in holiday_list if h["is_mandatory"]]),
             "optional_holidays": len([h for h in holiday_list if h["is_optional"]]),
-            "company_wide": len(
-                [h for h in holiday_list if not h["location_specific"]]
-            ),
-            "location_specific": len(
-                [h for h in holiday_list if h["location_specific"]]
-            ),
+            "company_wide": len([h for h in holiday_list if not h["location_specific"]]),
+            "location_specific": len([h for h in holiday_list if h["location_specific"]]),
             "year": year,
             "month": month,
             "location_context": (
@@ -911,9 +900,9 @@ async def validate_roster_override(
         validation_request = RosterValidationRequest(
             roster_data=request.roster_data,
             roster_start_date=request.roster_start_date,
-            roster_end_date=request.roster_end_date
+            roster_end_date=request.roster_end_date,
         )
-        
+
         # Reuse existing validation logic
         validation_errors = []
         recommendations = []
@@ -922,13 +911,13 @@ async def validate_roster_override(
 
         # Get all existing employee IDs for batch validation
         employee_result = await db.execute(
-            select(Employee.employee_id).where(Employee.is_active == True)
+            select(Employee.employee_id).where(Employee.is_active is True)
         )
         existing_employee_ids = set(employee_result.scalars().all())
 
         # Get all valid shift codes
         shift_result = await db.execute(
-            select(Shift.code).where(and_(Shift.is_active == True, Shift.code.isnot(None)))
+            select(Shift.code).where(and_(Shift.is_active is True, Shift.code.isnot(None)))
         )
         valid_shift_codes = set(shift_result.scalars().all())
         valid_shift_codes.update(
@@ -937,7 +926,7 @@ async def validate_roster_override(
 
         # Get all valid location codes
         location_result = await db.execute(
-            select(Location.location_code).where(Location.is_active == True)
+            select(Location.location_code).where(Location.is_active is True)
         )
         valid_location_codes = set(location_result.scalars().all())
 
@@ -1001,13 +990,17 @@ async def validate_roster_override(
                 validation_summary=validation_summary,
                 validation_errors=validation_errors,
                 validation_recommendations=recommendations,
-                roster_comparison={"error": "Basic validation failed, roster comparison not performed"},
-                total_employees_new=len(set(row.get("EMP_ID", "") for row in request.roster_data if row.get("EMP_ID"))),
+                roster_comparison={
+                    "error": "Basic validation failed, roster comparison not performed"
+                },
+                total_employees_new=len(
+                    set(row.get("EMP_ID", "") for row in request.roster_data if row.get("EMP_ID"))
+                ),
                 total_employees_existing=0,
                 total_changes=0,
                 employees_affected=0,
                 validated_at=datetime.utcnow(),
-                existing_submissions_found=[]
+                existing_submissions_found=[],
             )
 
         # Step 2: Compare with existing roster entries
@@ -1016,7 +1009,7 @@ async def validate_roster_override(
             new_roster_data=request.roster_data,
             start_date=request.roster_start_date,
             end_date=request.roster_end_date,
-            location_filter=request.location_filter
+            location_filter=request.location_filter,
         )
 
         return RosterOverrideValidationResponse(
@@ -1035,7 +1028,7 @@ async def validate_roster_override(
             total_changes=comparison_result["total_changes"],
             employees_affected=comparison_result["employees_affected"],
             validated_at=datetime.utcnow(),
-            existing_submissions_found=comparison_result["existing_submissions"]
+            existing_submissions_found=comparison_result["existing_submissions"],
         )
 
     except Exception as e:
@@ -1075,7 +1068,7 @@ async def confirm_roster_override(
         # For now, we'll proceed with processing
 
         service = RosterService(db)
-        
+
         # Process the roster override
         override_result = await service.process_roster_override(
             roster_data=request.roster_data,
@@ -1087,7 +1080,7 @@ async def confirm_roster_override(
             override_reason=request.override_reason,
             notify_employees=request.notify_employees,
             effective_immediately=request.effective_immediately,
-            submitted_by_id=current_user.id
+            submitted_by_id=current_user.id,
         )
 
         return RosterOverrideConfirmResponse(
@@ -1104,7 +1097,7 @@ async def confirm_roster_override(
             processed_by=current_user.employee_id,
             notifications_sent=override_result["notifications_sent"],
             processing_logs=override_result["processing_logs"],
-            audit_log_id=override_result.get("audit_log_id")
+            audit_log_id=override_result.get("audit_log_id"),
         )
 
     except Exception as e:
@@ -1186,19 +1179,13 @@ async def get_roster_submissions(
                 updated_at=submission.updated_at,
                 submitted_by_id=str(submission.submitted_by_id),
                 submitted_by_name=(
-                    submission.submitted_by.full_name
-                    if submission.submitted_by
-                    else None
+                    submission.submitted_by.full_name if submission.submitted_by else None
                 ),
                 processed_by_id=(
-                    str(submission.processed_by_id)
-                    if submission.processed_by_id
-                    else None
+                    str(submission.processed_by_id) if submission.processed_by_id else None
                 ),
                 processed_by_name=(
-                    submission.processed_by.full_name
-                    if submission.processed_by
-                    else None
+                    submission.processed_by.full_name if submission.processed_by else None
                 ),
                 validation_errors=submission.validation_errors,
                 processing_logs=submission.processing_logs,
@@ -1262,15 +1249,9 @@ async def get_roster_submission(
         created_at=submission.created_at,
         updated_at=submission.updated_at,
         submitted_by_id=str(submission.submitted_by_id),
-        submitted_by_name=(
-            submission.submitted_by.full_name if submission.submitted_by else None
-        ),
-        processed_by_id=(
-            str(submission.processed_by_id) if submission.processed_by_id else None
-        ),
-        processed_by_name=(
-            submission.processed_by.full_name if submission.processed_by else None
-        ),
+        submitted_by_name=(submission.submitted_by.full_name if submission.submitted_by else None),
+        processed_by_id=(str(submission.processed_by_id) if submission.processed_by_id else None),
+        processed_by_name=(submission.processed_by.full_name if submission.processed_by else None),
         validation_errors=submission.validation_errors,
         processing_logs=submission.processing_logs,
     )
@@ -1334,7 +1315,9 @@ async def get_roster_entries(
             RosterEntryResponse(
                 id=str(entry.id),
                 roster_submission_id=str(entry.roster_submission_id),
-                employee_id=entry.employee.employee_id if entry.employee else str(entry.employee_id),
+                employee_id=(
+                    entry.employee.employee_id if entry.employee else str(entry.employee_id)
+                ),
                 roster_date=entry.roster_date,
                 shift_code=entry.shift_code,
                 shift_id=str(entry.shift_id) if entry.shift_id else None,
@@ -1355,9 +1338,7 @@ async def get_roster_entries(
             )
         )
 
-    return RosterEntryListResponse(
-        entries=entry_responses, total=total, skip=skip, limit=limit
-    )
+    return RosterEntryListResponse(entries=entry_responses, total=total, skip=skip, limit=limit)
 
 
 @router.get("/statistics", response_model=dict)
@@ -1421,7 +1402,9 @@ async def get_employee_current_shift(
             "id": str(entry.shift_id) if entry.shift_id else None,
             "code": entry.shift_code,
             "name": entry.shift.name if entry.shift else entry.shift_code,
-            "start_time": str(entry.shift.start_time) if entry.shift and entry.shift.start_time else None,
+            "start_time": (
+                str(entry.shift.start_time) if entry.shift and entry.shift.start_time else None
+            ),
             "end_time": str(entry.shift.end_time) if entry.shift and entry.shift.end_time else None,
             "is_week_off": entry.is_week_off,
             "is_holiday": entry.is_holiday,
@@ -1451,29 +1434,28 @@ async def get_roster_submission_entries(
 ):
     """
     Get all roster entries for a specific submission.
-    
+
     This endpoint returns the detailed rows/entries that were submitted
     for a particular roster submission, allowing users to see exactly
     what data was processed.
     """
-    
+
     # Check user permissions
     if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied. This feature requires Manager or HR permissions.",
         )
-    
+
     # First verify the submission exists and user has access
     service = RosterService(db)
     submission = await service.get_roster_submission(UUID(submission_id))
-    
+
     if not submission:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Roster submission not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Roster submission not found"
         )
-    
+
     # Access control: non-HR users can only see their own submissions
     if not (current_user.is_hr or current_user.is_admin):
         if submission.submitted_by_id != current_user.id:
@@ -1481,27 +1463,29 @@ async def get_roster_submission_entries(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Access denied. You can only view entries for your own submissions.",
             )
-    
+
     # Get entries for this submission
     query_params = RosterEntryListQuery(
         roster_submission_id=submission_id,
         skip=skip,
         limit=limit,
     )
-    
+
     entries, total = await service.get_roster_entries(
         query_params,
         current_user_id=current_user.id,
         is_hr_or_admin=current_user.is_hr or current_user.is_admin,
     )
-    
+
     entry_responses = []
     for entry in entries:
         entry_responses.append(
             RosterEntryResponse(
                 id=str(entry.id),
                 roster_submission_id=str(entry.roster_submission_id),
-                employee_id=entry.employee.employee_id if entry.employee else str(entry.employee_id),
+                employee_id=(
+                    entry.employee.employee_id if entry.employee else str(entry.employee_id)
+                ),
                 roster_date=entry.roster_date,
                 shift_code=entry.shift_code,
                 shift_id=str(entry.shift_id) if entry.shift_id else None,
@@ -1521,13 +1505,8 @@ async def get_roster_submission_entries(
                 updated_at=entry.updated_at,
             )
         )
-    
-    return RosterEntryListResponse(
-        entries=entry_responses, 
-        total=total, 
-        skip=skip, 
-        limit=limit
-    )
+
+    return RosterEntryListResponse(entries=entry_responses, total=total, skip=skip, limit=limit)
 
 
 @router.put("/submissions/{submission_id}/entries", response_model=RosterUpdateResponse)
@@ -1539,28 +1518,27 @@ async def update_roster_submission_entries(
 ):
     """
     Update roster entries for a specific submission.
-    
+
     This endpoint allows users to modify roster data for specific dates
     within an existing submission. Each change is tracked and validated.
     """
-    
+
     # Check user permissions
     if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied. This feature requires Manager or HR permissions.",
         )
-    
+
     # Verify the submission exists and user has access
     service = RosterService(db)
     submission = await service.get_roster_submission(UUID(submission_id))
-    
+
     if not submission:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Roster submission not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Roster submission not found"
         )
-    
+
     # Access control: non-HR users can only edit their own submissions
     if not (current_user.is_hr or current_user.is_admin):
         if submission.submitted_by_id != current_user.id:
@@ -1568,26 +1546,21 @@ async def update_roster_submission_entries(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Access denied. You can only edit your own submissions.",
             )
-    
+
     try:
         # Process the roster updates
         results = await service.update_roster_entries(
-            submission_id=UUID(submission_id),
-            update_request=request,
-            updated_by_id=current_user.id
+            submission_id=UUID(submission_id), update_request=request, updated_by_id=current_user.id
         )
-        
+
         return results
-        
+
     except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to update roster entries: {str(e)}"
+            detail=f"Failed to update roster entries: {str(e)}",
         )
 
 
@@ -1682,14 +1655,10 @@ async def get_employee_shift_schedule(
             # Get shift timings if available
             if entry.shift:
                 start_time = (
-                    entry.shift.start_time.strftime("%I:%M %p")
-                    if entry.shift.start_time
-                    else None
+                    entry.shift.start_time.strftime("%I:%M %p") if entry.shift.start_time else None
                 )
                 end_time = (
-                    entry.shift.end_time.strftime("%I:%M %p")
-                    if entry.shift.end_time
-                    else None
+                    entry.shift.end_time.strftime("%I:%M %p") if entry.shift.end_time else None
                 )
                 if start_time and end_time:
                     schedule_day["shift_timings"] = f"{start_time} – {end_time}"

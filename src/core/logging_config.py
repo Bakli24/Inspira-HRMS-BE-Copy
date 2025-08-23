@@ -7,25 +7,26 @@ import logging.handlers
 import sys
 from datetime import datetime
 from pathlib import Path
+
 from src.utils.pii_masker import get_pii_masker
 
 
 class PIIMaskingFilter(logging.Filter):
     """Filter to mask PII in log records"""
-    
+
     def __init__(self):
         super().__init__()
         self.pii_masker = get_pii_masker()
-    
+
     def filter(self, record):
         """Mask PII in log record"""
         try:
             # Mask the main message
-            if hasattr(record, 'msg') and record.msg:
+            if hasattr(record, "msg") and record.msg:
                 record.msg = self.pii_masker.mask_log_message(str(record.msg))
-            
+
             # Mask any arguments
-            if hasattr(record, 'args') and record.args:
+            if hasattr(record, "args") and record.args:
                 masked_args = []
                 for arg in record.args:
                     if isinstance(arg, str):
@@ -35,18 +36,18 @@ class PIIMaskingFilter(logging.Filter):
                     else:
                         masked_args.append(arg)
                 record.args = tuple(masked_args)
-            
+
             # Mask any extra fields that might contain PII
-            if hasattr(record, '__dict__'):
+            if hasattr(record, "__dict__"):
                 for key, value in record.__dict__.items():
                     if isinstance(value, str) and self.pii_masker._is_pii_field(key):
-                        setattr(record, key, '***REDACTED***')
-            
+                        setattr(record, key, "***REDACTED***")
+
         except Exception as e:
             # Don't let masking errors break logging
             # Log the error to stderr and continue
             print(f"PII masking error: {e}", file=sys.stderr)
-        
+
         return True
 
 
@@ -77,7 +78,7 @@ def setup_logging(log_level: str = "INFO", log_dir: str = "logs"):
 
     # Clear existing handlers
     root_logger.handlers.clear()
-    
+
     # Create PII masking filter
     pii_filter = PIIMaskingFilter()
 
@@ -85,18 +86,18 @@ def setup_logging(log_level: str = "INFO", log_dir: str = "logs"):
     console_handler = logging.StreamHandler(sys.stdout)
     console_handler.setLevel(numeric_level)
     console_handler.setFormatter(simple_formatter)
-    
+
     # Add filter to console to exclude verbose SQL logs
     class ConsoleFilter(logging.Filter):
         def filter(self, record):
             # Exclude verbose SQLAlchemy logs from console
-            if record.name.startswith('sqlalchemy.engine'):
+            if record.name.startswith("sqlalchemy.engine"):
                 return record.levelno >= logging.WARNING
-            if record.name.startswith('sqlalchemy.pool'):
+            if record.name.startswith("sqlalchemy.pool"):
                 return record.levelno >= logging.WARNING
             # Allow all other logs based on level
             return record.levelno >= console_handler.level
-    
+
     console_handler.addFilter(ConsoleFilter())
     console_handler.addFilter(pii_filter)  # Add PII masking
     root_logger.addHandler(console_handler)
@@ -140,11 +141,11 @@ def setup_logging(log_level: str = "INFO", log_dir: str = "logs"):
     sqlalchemy_engine_logger = logging.getLogger("sqlalchemy.engine")
     sqlalchemy_engine_logger.setLevel(logging.WARNING)  # Only show warnings/errors in console
     sqlalchemy_engine_logger.addHandler(db_handler)
-    
+
     sqlalchemy_pool_logger = logging.getLogger("sqlalchemy.pool")
     sqlalchemy_pool_logger.setLevel(logging.WARNING)  # Only show warnings/errors in console
     sqlalchemy_pool_logger.addHandler(db_handler)
-    
+
     # General SQLAlchemy logger
     sqlalchemy_logger = logging.getLogger("sqlalchemy")
     sqlalchemy_logger.setLevel(logging.WARNING)  # Only show warnings/errors in console
@@ -160,9 +161,7 @@ def setup_logging(log_level: str = "INFO", log_dir: str = "logs"):
     )
     access_handler.setLevel(logging.INFO)
     access_handler.setFormatter(
-        logging.Formatter(
-            "%(asctime)s | ACCESS | %(message)s", datefmt="%Y-%m-%d %H:%M:%S"
-        )
+        logging.Formatter("%(asctime)s | ACCESS | %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
     )
     access_handler.addFilter(pii_filter)  # Add PII masking for access logs
 
@@ -186,7 +185,9 @@ def setup_logging(log_level: str = "INFO", log_dir: str = "logs"):
         app_logger.info(f"Log Directory: {log_path.absolute()}")
         app_logger.info(f"Python Version: {sys.version}")
         app_logger.info(f"Started at: {datetime.now().isoformat()}")
-        app_logger.info(f"Console SQL Logging: {'ON' if log_level.upper() == 'DEBUG' else 'OFF (Errors only)'}")
+        app_logger.info(
+            f"Console SQL Logging: {'ON' if log_level.upper() == 'DEBUG' else 'OFF (Errors only)'}"
+        )
         app_logger.info("=" * 60)
     else:
         app_logger.info(f"HRMS Logging started | Level: {log_level} | Dir: {log_path.absolute()}")
@@ -212,7 +213,7 @@ def log_exception(logger, exc_info=None, extra_context=None):
 def log_request_response(logger, request_data, response_data=None, duration=None):
     """Log request/response for debugging with PII masking"""
     pii_masker = get_pii_masker()
-    
+
     # Mask PII in request data
     if isinstance(request_data, dict):
         safe_request = pii_masker.mask_dict(request_data)
@@ -220,9 +221,9 @@ def log_request_response(logger, request_data, response_data=None, duration=None
         safe_request = pii_masker.mask_string(request_data)
     else:
         safe_request = str(request_data)
-    
+
     logger.debug(f"Request: {safe_request}")
-    
+
     # Mask PII in response data
     if response_data:
         if isinstance(response_data, dict):
@@ -231,8 +232,8 @@ def log_request_response(logger, request_data, response_data=None, duration=None
             safe_response = pii_masker.mask_string(response_data)
         else:
             safe_response = str(response_data)
-        
+
         logger.debug(f"Response: {safe_response}")
-    
+
     if duration:
         logger.info(f"Request processed in {duration:.3f}s")

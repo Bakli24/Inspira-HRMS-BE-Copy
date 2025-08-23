@@ -119,7 +119,7 @@
                 <div class="info-group">
                     <label>Status</label>
                     <p>
-                        <span class="badge 
+                        <span class="badge
                             {% if project.status == 'PLANNING' %}badge-secondary
                             {% elif project.status == 'ACTIVE' %}badge-success
                             {% elif project.status == 'ON_HOLD' %}badge-warning
@@ -247,15 +247,15 @@
         <div class="d-flex justify-content-between align-items-center">
             <h3 class="card-title">Team Members ({{ stats.total_employees }})</h3>
             <div>
-                <input type="text" 
-                       class="form-control" 
-                       placeholder="Search team members..." 
+                <input type="text"
+                       class="form-control"
+                       placeholder="Search team members..."
                        data-search="#team-table"
                        style="width: 200px;">
             </div>
         </div>
     </div>
-    
+
     <div class="table-container">
         <table class="table" id="team-table">
             <thead>
@@ -291,7 +291,7 @@
                         {% endif %}
                     </td>
                     <td>
-                        <a href="/admin/employees/{{ employee.id }}" 
+                        <a href="/admin/employees/{{ employee.id }}"
                            class="btn btn-sm btn-secondary"
                            title="View Employee">
                             <i class="fas fa-eye"></i>
@@ -386,7 +386,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const searchTerm = this.value.toLowerCase();
             const table = document.querySelector(this.dataset.search);
             const rows = table.querySelectorAll('tbody tr[data-searchable]');
-            
+
             rows.forEach(row => {
                 const text = row.textContent.toLowerCase();
                 row.style.display = text.includes(searchTerm) ? '' : 'none';

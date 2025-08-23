@@ -9,8 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.db.database import get_async_session
 from src.models.employee import Employee
 from src.models.grade import Grade
-from ..dependencies.auth import require_admin
 from src.utils.csrf_helpers import add_csrf_to_context
+
+from ..dependencies.auth import require_admin
 
 router = APIRouter()
 templates = Jinja2Templates(directory="src/admin/templates")
@@ -45,10 +46,10 @@ async def grade_detail(
         query = select(Grade).where(Grade.id == grade_id)
         result = await db.execute(query)
         grade = result.scalar_one_or_none()
-        
+
         if not grade:
             raise HTTPException(status_code=404, detail="Grade not found")
-        
+
         return templates.TemplateResponse(
             "grades/detail.html",
             {
@@ -76,7 +77,7 @@ async def grade_create(
         "active_page": "grades",
     }
     context = add_csrf_to_context(context, request)
-    
+
     return templates.TemplateResponse("grades/create.html", context)
 
 
@@ -93,10 +94,10 @@ async def grade_edit(
         query = select(Grade).where(Grade.id == grade_id)
         result = await db.execute(query)
         grade = result.scalar_one_or_none()
-        
+
         if not grade:
             raise HTTPException(status_code=404, detail="Grade not found")
-        
+
         return templates.TemplateResponse(
             "grades/edit.html",
             {
@@ -110,5 +111,3 @@ async def grade_edit(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error fetching grade: {str(e)}")
-
-

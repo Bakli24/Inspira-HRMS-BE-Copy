@@ -12,17 +12,20 @@ from src.api.v1.dependencies.auth import (
     get_current_active_user,
     get_current_hr_user,
 )
-from src.core.enums import (
-    EmployeeStatusEnum,
-)
-from src.db.database import get_async_session, get_async_read_session
+from src.core.enums import EmployeeStatusEnum
+from src.db.database import get_async_read_session, get_async_session
 from src.models.country import Country
 from src.models.departments import Department
 from src.models.employee import Employee
 from src.models.grade import Grade
 from src.models.location import Location
 from src.models.project import Project
-from src.utils.pagination import create_pagination_params, create_paginated_response, get_offset_limit, PaginationParams
+from src.utils.pagination import (
+    PaginationParams,
+    create_paginated_response,
+    create_pagination_params,
+    get_offset_limit,
+)
 
 router = APIRouter(prefix="/employees", tags=["employees"])
 
@@ -42,11 +45,11 @@ async def list_employees(
         selectinload(Employee.grade),
         selectinload(Employee.base_location),
         selectinload(Employee.manager_l1),
-        selectinload(Employee.manager_l2)
+        selectinload(Employee.manager_l2),
     )
 
     # Apply base filters
-    filters = [Employee.is_active == True]  # Only show active employees
+    filters = [Employee.is_active is True]  # Only show active employees
 
     # Apply permission-based filtering
     if not (current_user.is_admin or current_user.is_hr):
@@ -97,7 +100,7 @@ async def list_employees(
         data=employee_data,
         page=pagination.page,
         page_size=pagination.page_size,
-        total_count=total_count
+        total_count=total_count,
     )
 
 
@@ -112,21 +115,21 @@ async def lookup_employee(
     Get minimal employee details by email or employee ID.
     Returns basic information: UUID, employee_id, name, email.
     """
-    
-    print(f"🔍 LOOKUP_DEBUG: Starting employee lookup")
+
+    print("🔍 LOOKUP_DEBUG: Starting employee lookup")
     print(f"🔍 LOOKUP_DEBUG: Email param: {email}")
     print(f"🔍 LOOKUP_DEBUG: Employee_id param: {employee_id}")
     print(f"🔍 LOOKUP_DEBUG: Current user: {current_user.employee_id} ({current_user.email})")
-    
+
     if not email and not employee_id:
-        print(f"🔍 LOOKUP_DEBUG: ERROR - No search parameters provided")
+        print("🔍 LOOKUP_DEBUG: ERROR - No search parameters provided")
         raise HTTPException(status_code=400, detail="Either email or employee_id must be provided")
-    
+
     # Build query conditions
-    conditions = [Employee.is_active == True]
+    conditions = [Employee.is_active is True]
     search_type = None
     search_term = None
-    
+
     if email:
         search_term = email.strip()
         search_type = "email"
@@ -137,66 +140,88 @@ async def lookup_employee(
         search_type = "employee_id"
         conditions.append(Employee.employee_id.ilike(search_term))
         print(f"🔍 LOOKUP_DEBUG: Searching by employee_id: '{search_term}'")
-    
-    print(f"🔍 LOOKUP_DEBUG: Query conditions: is_active=True AND {search_type}.ilike('{search_term}')")
-    
+
+    print(
+        f"🔍 LOOKUP_DEBUG: Query conditions: is_active=True AND {search_type}.ilike('{search_term}')"
+    )
+
     # Execute query
     try:
-        result = await session.execute(
-            select(Employee).where(and_(*conditions))
-        )
+        result = await session.execute(select(Employee).where(and_(*conditions)))
         employee = result.scalar_one_or_none()
-        
-        print(f"🔍 LOOKUP_DEBUG: Query executed successfully")
+
+        print("🔍 LOOKUP_DEBUG: Query executed successfully")
         print(f"🔍 LOOKUP_DEBUG: Result: {employee}")
-        
+
         if employee:
-            print(f"🔍 LOOKUP_DEBUG: Found employee: {employee.employee_id} - {employee.first_name} {employee.last_name} ({employee.email})")
+            print(
+                f"🔍 LOOKUP_DEBUG: Found employee: {employee.employee_id} - {employee.first_name} {employee.last_name} ({employee.email})"
+            )
             print(f"🔍 LOOKUP_DEBUG: Employee active status: {employee.is_active}")
         else:
-            print(f"🔍 LOOKUP_DEBUG: No employee found matching criteria")
-            
+            print("🔍 LOOKUP_DEBUG: No employee found matching criteria")
+
             # Try to find similar matches for debugging
-            print(f"🔍 LOOKUP_DEBUG: Searching for similar matches...")
+            print("🔍 LOOKUP_DEBUG: Searching for similar matches...")
             if search_type == "email":
                 # Try partial email match
                 similar_result = await session.execute(
-                    select(Employee.employee_id, Employee.email, Employee.first_name, Employee.last_name, Employee.is_active)
+                    select(
+                        Employee.employee_id,
+                        Employee.email,
+                        Employee.first_name,
+                        Employee.last_name,
+                        Employee.is_active,
+                    )
                     .where(Employee.email.ilike(f"%{search_term.split('@')[0]}%"))
                     .limit(3)
                 )
                 similar_employees = similar_result.all()
-                print(f"🔍 LOOKUP_DEBUG: Found {len(similar_employees)} employees with similar email:")
+                print(
+                    f"🔍 LOOKUP_DEBUG: Found {len(similar_employees)} employees with similar email:"
+                )
                 for emp in similar_employees:
-                    print(f"🔍 LOOKUP_DEBUG:   - {emp[0]} | {emp[1]} | {emp[2]} {emp[3]} | Active: {emp[4]}")
-                    
+                    print(
+                        f"🔍 LOOKUP_DEBUG:   - {emp[0]} | {emp[1]} | {emp[2]} {emp[3]} | Active: {emp[4]}"
+                    )
+
             elif search_type == "employee_id":
                 # Try partial ID match
                 similar_result = await session.execute(
-                    select(Employee.employee_id, Employee.email, Employee.first_name, Employee.last_name, Employee.is_active)
+                    select(
+                        Employee.employee_id,
+                        Employee.email,
+                        Employee.first_name,
+                        Employee.last_name,
+                        Employee.is_active,
+                    )
                     .where(Employee.employee_id.ilike(f"%{search_term[-4:]}%"))  # Last 4 chars
                     .limit(3)
                 )
                 similar_employees = similar_result.all()
                 print(f"🔍 LOOKUP_DEBUG: Found {len(similar_employees)} employees with similar ID:")
                 for emp in similar_employees:
-                    print(f"🔍 LOOKUP_DEBUG:   - {emp[0]} | {emp[1]} | {emp[2]} {emp[3]} | Active: {emp[4]}")
-    
+                    print(
+                        f"🔍 LOOKUP_DEBUG:   - {emp[0]} | {emp[1]} | {emp[2]} {emp[3]} | Active: {emp[4]}"
+                    )
+
     except Exception as e:
         print(f"🔍 LOOKUP_DEBUG: Database query failed: {str(e)}")
         raise HTTPException(status_code=500, detail="Database query failed")
-    
+
     if not employee:
         print(f"🔍 LOOKUP_DEBUG: FINAL RESULT - Employee not found - {search_type}: {search_term}")
         raise HTTPException(status_code=404, detail="Employee not found")
-    
+
     # Check access permissions
-    print(f"🔍 LOOKUP_DEBUG: Checking access permissions...")
+    print("🔍 LOOKUP_DEBUG: Checking access permissions...")
     if not check_employee_access(current_user, str(employee.id)):
-        print(f"🔍 LOOKUP_DEBUG: Access denied for user {current_user.employee_id} to employee {employee.employee_id}")
+        print(
+            f"🔍 LOOKUP_DEBUG: Access denied for user {current_user.employee_id} to employee {employee.employee_id}"
+        )
         raise HTTPException(status_code=403, detail="Access denied to employee data")
-    
-    print(f"🔍 LOOKUP_DEBUG: Access granted - returning employee data")
+
+    print("🔍 LOOKUP_DEBUG: Access granted - returning employee data")
     return {
         "id": str(employee.id),  # UUID
         "employee_id": employee.employee_id,  # Display ID like IEIPL2708
@@ -206,7 +231,7 @@ async def lookup_employee(
         "department_id": str(employee.department_id) if employee.department_id else None,
         "is_active": employee.is_active,
         "is_hr": employee.is_hr,
-        "is_manager": employee.is_manager
+        "is_manager": employee.is_manager,
     }
 
 
@@ -227,7 +252,7 @@ async def get_employee(
             selectinload(Employee.work_location),
             selectinload(Employee.manager_l1),
             selectinload(Employee.manager_l2),
-            selectinload(Employee.hr_partner)
+            selectinload(Employee.hr_partner),
         )
         .where(Employee.employee_id == employee_id)
     )
@@ -269,25 +294,15 @@ async def get_employee(
         "job_description": employee.job_description,
         "skills": employee.skills,
         "certifications": employee.certifications,
-        "department_id": (
-            str(employee.department_id) if employee.department_id else None
-        ),
+        "department_id": (str(employee.department_id) if employee.department_id else None),
         "grade_id": str(employee.grade_id) if employee.grade_id else None,
-        "base_location_id": (
-            str(employee.base_location_id) if employee.base_location_id else None
-        ),
+        "base_location_id": (str(employee.base_location_id) if employee.base_location_id else None),
         "current_project_id": (
             str(employee.current_project_id) if employee.current_project_id else None
         ),
-        "manager_l1_id": (
-            str(employee.manager_l1_id) if employee.manager_l1_id else None
-        ),
-        "manager_l2_id": (
-            str(employee.manager_l2_id) if employee.manager_l2_id else None
-        ),
-        "hr_partner_id": (
-            str(employee.hr_partner_id) if employee.hr_partner_id else None
-        ),
+        "manager_l1_id": (str(employee.manager_l1_id) if employee.manager_l1_id else None),
+        "manager_l2_id": (str(employee.manager_l2_id) if employee.manager_l2_id else None),
+        "hr_partner_id": (str(employee.hr_partner_id) if employee.hr_partner_id else None),
         "is_remote_eligible": employee.is_remote_eligible,
         "work_from_home_days": employee.work_from_home_days,
         "years_of_service": employee.years_of_service,
@@ -318,21 +333,19 @@ async def search_employees(
 
     # Define search conditions once for reuse
     search_conditions = and_(
-        Employee.is_active == True,
+        Employee.is_active is True,
         (
             Employee.first_name.ilike(search_filter)
             | Employee.last_name.ilike(search_filter)
             | Employee.email.ilike(search_filter)
             | Employee.employee_id.ilike(search_filter)
-        )
+        ),
     )
-    
+
     # Get total count for pagination
-    count_result = await session.execute(
-        select(func.count(Employee.id)).where(search_conditions)
-    )
+    count_result = await session.execute(select(func.count(Employee.id)).where(search_conditions))
     total_count = count_result.scalar()
-    
+
     # Apply pagination with eager loading
     offset, limit = get_offset_limit(pagination.page, pagination.page_size)
     result = await session.execute(
@@ -344,13 +357,13 @@ async def search_employees(
             selectinload(Employee.work_location),
             selectinload(Employee.manager_l1),
             selectinload(Employee.manager_l2),
-            selectinload(Employee.hr_partner)
+            selectinload(Employee.hr_partner),
         )
         .where(search_conditions)
         .offset(offset)
         .limit(limit)
     )
-    
+
     employees = result.scalars().all()
 
     employee_data = [
@@ -370,7 +383,7 @@ async def search_employees(
         data=employee_data,
         page=pagination.page,
         page_size=pagination.page_size,
-        total_count=total_count
+        total_count=total_count,
     )
 
 
@@ -385,15 +398,15 @@ async def list_countries(
 
     # Get total count
     count_result = await session.execute(
-        select(func.count(Country.id)).where(Country.is_active == True)
+        select(func.count(Country.id)).where(Country.is_active is True)
     )
     total_count = count_result.scalar()
-    
+
     # Apply pagination
     offset, limit = get_offset_limit(pagination.page, pagination.page_size)
     result = await session.execute(
         select(Country)
-        .where(Country.is_active == True)
+        .where(Country.is_active is True)
         .order_by(Country.name)
         .offset(offset)
         .limit(limit)
@@ -417,7 +430,7 @@ async def list_countries(
         data=country_data,
         page=pagination.page,
         page_size=pagination.page_size,
-        total_count=total_count
+        total_count=total_count,
     )
 
 
@@ -431,16 +444,16 @@ async def list_locations(
 
     # Get total count
     count_result = await session.execute(
-        select(func.count(Location.id)).where(Location.is_active == True)
+        select(func.count(Location.id)).where(Location.is_active is True)
     )
     total_count = count_result.scalar()
-    
+
     # Apply pagination with eager loading
     offset, limit = get_offset_limit(pagination.page, pagination.page_size)
     result = await session.execute(
         select(Location)
         .options(selectinload(Location.country))
-        .where(Location.is_active == True)
+        .where(Location.is_active is True)
         .order_by(Location.name)
         .offset(offset)
         .limit(limit)
@@ -466,7 +479,7 @@ async def list_locations(
         data=location_data,
         page=pagination.page,
         page_size=pagination.page_size,
-        total_count=total_count
+        total_count=total_count,
     )
 
 
@@ -480,15 +493,15 @@ async def list_grades(
 
     # Get total count
     count_result = await session.execute(
-        select(func.count(Grade.id)).where(Grade.is_active == True)
+        select(func.count(Grade.id)).where(Grade.is_active is True)
     )
     total_count = count_result.scalar()
-    
+
     # Apply pagination
     offset, limit = get_offset_limit(pagination.page, pagination.page_size)
     result = await session.execute(
         select(Grade)
-        .where(Grade.is_active == True)
+        .where(Grade.is_active is True)
         .order_by(Grade.sort_order, Grade.name)
         .offset(offset)
         .limit(limit)
@@ -511,7 +524,7 @@ async def list_grades(
         data=grade_data,
         page=pagination.page,
         page_size=pagination.page_size,
-        total_count=total_count
+        total_count=total_count,
     )
 
 
@@ -525,15 +538,15 @@ async def list_projects(
 
     # Get total count
     count_result = await session.execute(
-        select(func.count(Project.id)).where(Project.is_active == True)
+        select(func.count(Project.id)).where(Project.is_active is True)
     )
     total_count = count_result.scalar()
-    
+
     # Apply pagination
     offset, limit = get_offset_limit(pagination.page, pagination.page_size)
     result = await session.execute(
         select(Project)
-        .where(Project.is_active == True)
+        .where(Project.is_active is True)
         .order_by(Project.name)
         .offset(offset)
         .limit(limit)
@@ -556,7 +569,7 @@ async def list_projects(
         data=project_data,
         page=pagination.page,
         page_size=pagination.page_size,
-        total_count=total_count
+        total_count=total_count,
     )
 
 
@@ -570,14 +583,14 @@ async def get_employee_stats(
 
     # Get total active employees - USE COUNT, not loading all records
     total_result = await session.execute(
-        select(func.count(Employee.id)).where(Employee.is_active == True)
+        select(func.count(Employee.id)).where(Employee.is_active is True)
     )
     total_employees = total_result.scalar()
 
     # Get employees by status - USE GROUP BY for aggregation
     status_result = await session.execute(
         select(Employee.status, func.count(Employee.id))
-        .where(Employee.is_active == True)
+        .where(Employee.is_active is True)
         .group_by(Employee.status)
     )
     status_counts = dict(status_result.all())
@@ -586,10 +599,7 @@ async def get_employee_stats(
     ninety_days_ago = datetime.now().date() - timedelta(days=90)
     new_hires_result = await session.execute(
         select(func.count(Employee.id)).where(
-            and_(
-                Employee.is_active == True,
-                Employee.date_joined >= ninety_days_ago
-            )
+            and_(Employee.is_active is True, Employee.date_joined >= ninety_days_ago)
         )
     )
     new_hires = new_hires_result.scalar()

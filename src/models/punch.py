@@ -32,9 +32,7 @@ class PunchRecord(Base):
     __tablename__ = "punch_records"
 
     # Primary identification
-    punch_id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    punch_id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     # Employee association
     employee_id: Mapped[UUID] = mapped_column(
@@ -109,9 +107,7 @@ class PunchRecord(Base):
     punch_status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="VALID", index=True
     )  # VALID, INVALID, PENDING, EXCEPTION
-    validation_notes: Mapped[str | None] = mapped_column(
-        Text
-    )  # Validation or exception notes
+    validation_notes: Mapped[str | None] = mapped_column(Text)  # Validation or exception notes
 
     # Overtime and break tracking
     regular_hours: Mapped[Decimal | None] = mapped_column(
@@ -125,18 +121,10 @@ class PunchRecord(Base):
     )  # Break time in hours
 
     # Attendance flags
-    is_late: Mapped[bool] = mapped_column(
-        default=False, index=True
-    )  # Late arrival flag
-    is_early_out: Mapped[bool] = mapped_column(
-        default=False, index=True
-    )  # Early departure flag
-    is_holiday: Mapped[bool] = mapped_column(
-        default=False, index=True
-    )  # Holiday work flag
-    is_weekend: Mapped[bool] = mapped_column(
-        default=False, index=True
-    )  # Weekend work flag
+    is_late: Mapped[bool] = mapped_column(default=False, index=True)  # Late arrival flag
+    is_early_out: Mapped[bool] = mapped_column(default=False, index=True)  # Early departure flag
+    is_holiday: Mapped[bool] = mapped_column(default=False, index=True)  # Holiday work flag
+    is_weekend: Mapped[bool] = mapped_column(default=False, index=True)  # Weekend work flag
 
     # Comprehensive audit logging
     audit_log: Mapped[dict[str, Any] | None] = mapped_column(
@@ -161,30 +149,28 @@ class PunchRecord(Base):
 
     # Relationships
     employee: Mapped["Employee"] = relationship(
-        "Employee", 
-        foreign_keys=[employee_id], 
+        "Employee",
+        foreign_keys=[employee_id],
         back_populates="punch_records",
-        lazy="selectin"  # Often needed for display
+        lazy="selectin",  # Often needed for display
     )
     shift_mapping: Mapped[Optional["EmployeeShiftMapping"]] = relationship(
-        "EmployeeShiftMapping",
-        lazy="select"  # Load on demand
+        "EmployeeShiftMapping", lazy="select"  # Load on demand
     )
     work_location: Mapped[Optional["Location"]] = relationship(
-        "Location",
-        lazy="selectin"  # Often needed for geo-validation
+        "Location", lazy="selectin"  # Often needed for geo-validation
     )
     created_by: Mapped[Optional["Employee"]] = relationship(
-        "Employee", 
+        "Employee",
         foreign_keys=[created_by_id],
         lazy="select",  # Rarely needed
-        overlaps="employee"
+        overlaps="employee",
     )
     regularization_request: Mapped[Optional["RegularizationRequest"]] = relationship(
-        "RegularizationRequest", 
-        back_populates="punch_record", 
+        "RegularizationRequest",
+        back_populates="punch_record",
         uselist=False,
-        lazy="select"  # Load when checking regularization status
+        lazy="select",  # Load when checking regularization status
     )
 
     # Database indexes for performance optimization
@@ -192,9 +178,7 @@ class PunchRecord(Base):
         # Primary search indexes
         Index("ix_punch_records_employee_date", "employee_id", "date"),
         Index("ix_punch_records_date_status", "date", "punch_status"),
-        Index(
-            "ix_punch_records_employee_datetime", "employee_id", "punch_in", "punch_out"
-        ),
+        Index("ix_punch_records_employee_datetime", "employee_id", "punch_in", "punch_out"),
         # Geo-location indexes
         Index("ix_punch_records_location", "lat", "long"),
         Index(
@@ -296,10 +280,7 @@ class PunchRecord(Base):
         # Haversine formula
         dlat = lat2 - lat1
         dlon = lon2 - lon1
-        a = (
-            math.sin(dlat / 2) ** 2
-            + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
-        )
+        a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
         c = 2 * math.asin(math.sqrt(a))
         r = 6371000  # Radius of Earth in meters
 
@@ -329,9 +310,7 @@ class AttendanceRecord(Base):
     __tablename__ = "attendance_records"
 
     # Primary identification
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     # Employee and date association
     employee_id: Mapped[UUID] = mapped_column(
@@ -345,22 +324,14 @@ class AttendanceRecord(Base):
     )
 
     # Attendance summary
-    first_punch_in: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    last_punch_out: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    first_punch_in: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_punch_out: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # Work hours summary
-    total_hours_worked: Mapped[Decimal | None] = mapped_column(
-        Numeric(5, 2), nullable=True
-    )
+    total_hours_worked: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     regular_hours: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     overtime_hours: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
-    break_time_taken: Mapped[Decimal | None] = mapped_column(
-        Numeric(4, 2), nullable=True
-    )
+    break_time_taken: Mapped[Decimal | None] = mapped_column(Numeric(4, 2), nullable=True)
 
     # Attendance status
     attendance_status: Mapped[str] = mapped_column(
@@ -387,15 +358,14 @@ class AttendanceRecord(Base):
 
     # Relationships
     employee: Mapped["Employee"] = relationship(
-        "Employee", 
-        foreign_keys=[employee_id], 
+        "Employee",
+        foreign_keys=[employee_id],
         back_populates="attendance_records",  # Fix missing back_populates
         lazy="selectin",  # Often needed for reporting
-        overlaps="punch_records"
+        overlaps="punch_records",
     )
     shift_mapping: Mapped[Optional["EmployeeShiftMapping"]] = relationship(
-        "EmployeeShiftMapping",
-        lazy="select"  # Load on demand
+        "EmployeeShiftMapping", lazy="select"  # Load on demand
     )
     punch_records: Mapped[list["PunchRecord"]] = relationship(
         "PunchRecord",
@@ -404,14 +374,12 @@ class AttendanceRecord(Base):
         foreign_keys="PunchRecord.employee_id",
         viewonly=True,
         lazy="select",  # Load on demand for detailed analysis
-        overlaps="employee"
+        overlaps="employee",
     )
 
     # Unique constraint: one attendance record per employee per date
     __table_args__ = (
-        Index(
-            "ix_attendance_employee_date", "employee_id", "attendance_date", unique=True
-        ),
+        Index("ix_attendance_employee_date", "employee_id", "attendance_date", unique=True),
         Index("ix_attendance_status_date", "attendance_status", "attendance_date"),
         Index("ix_attendance_hours", "total_hours_worked", "overtime_hours"),
     )

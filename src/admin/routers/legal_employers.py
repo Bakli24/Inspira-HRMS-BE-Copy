@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select, func, or_
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.admin.dependencies.auth import require_admin
@@ -26,50 +26,42 @@ async def legal_employers_list(
     search: str = Query("", description="Search term"),
 ):
     """List all legal employers with employee counts, pagination and search"""
-    
+
     # Create pagination params
     pagination = PaginationParams(page=page, per_page=per_page)
-    
+
     # Build base query
-    base_query = (
-        select(LegalEmployer)
-        .order_by(LegalEmployer.name)
-    )
-    
+    base_query = select(LegalEmployer).order_by(LegalEmployer.name)
+
     # Apply search filter
     if search:
         search_filter = f"%{search.lower()}%"
-        base_query = base_query.where(
-            LegalEmployer.name.ilike(search_filter)
-        )
-    
+        base_query = base_query.where(LegalEmployer.name.ilike(search_filter))
+
     # Get total count
     count_query = select(func.count()).select_from(base_query.subquery())
     total_legal_employers = await db.scalar(count_query)
-    
+
     # Apply pagination
     legal_employers_query = base_query.offset(pagination.offset).limit(pagination.limit)
-    
+
     # Execute query
     legal_employers_result = await db.execute(legal_employers_query)
     legal_employers = legal_employers_result.scalars().all()
-    
+
     # Get employee counts for these legal employers in a single query
     legal_employer_ids = [str(le.id) for le in legal_employers]
     employee_counts_map = {}
     if legal_employer_ids:
         employee_counts_query = (
-            select(
-                Employee.legal_employer_id,
-                func.count(Employee.id).label('employee_count')
-            )
+            select(Employee.legal_employer_id, func.count(Employee.id).label("employee_count"))
             .where(Employee.legal_employer_id.in_(legal_employer_ids))
-            .where(Employee.is_active == True)
+            .where(Employee.is_active is True)
             .group_by(Employee.legal_employer_id)
         )
         employee_counts_result = await db.execute(employee_counts_query)
         employee_counts_map = {str(le_id): count for le_id, count in employee_counts_result}
-    
+
     # Pre-compute legal employers data with employee counts
     legal_employers_data = []
     for legal_employer in legal_employers:
@@ -77,18 +69,15 @@ async def legal_employers_list(
             "id": str(legal_employer.id),
             "name": legal_employer.name,
             "employee_count": employee_counts_map.get(str(legal_employer.id), 0),
-            "created_at": getattr(legal_employer, 'created_at', None),
+            "created_at": getattr(legal_employer, "created_at", None),
         }
         legal_employers_data.append(legal_employer_data)
-    
+
     # Create pagination result
     pagination_result = PaginationResult(
-        items=legal_employers_data,
-        total=total_legal_employers or 0,
-        page=page,
-        per_page=per_page
+        items=legal_employers_data, total=total_legal_employers or 0, page=page, per_page=per_page
     )
-    
+
     return templates.TemplateResponse(
         "legal_employers/list.html",
         {
@@ -113,10 +102,10 @@ async def legal_employer_detail(
     query = select(LegalEmployer).where(LegalEmployer.id == legal_employer_id)
     result = await db.execute(query)
     legal_employer = result.scalar_one_or_none()
-    
+
     if not legal_employer:
         raise HTTPException(status_code=404, detail="Legal employer not found")
-    
+
     return templates.TemplateResponse(
         "legal_employers/detail.html",
         {
@@ -155,10 +144,10 @@ async def legal_employer_edit(
     query = select(LegalEmployer).where(LegalEmployer.id == legal_employer_id)
     result = await db.execute(query)
     legal_employer = result.scalar_one_or_none()
-    
+
     if not legal_employer:
         raise HTTPException(status_code=404, detail="Legal employer not found")
-    
+
     return templates.TemplateResponse(
         "legal_employers/edit.html",
         {

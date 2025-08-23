@@ -16,7 +16,7 @@ from src.db.database import get_async_session
 from src.models.employee import Employee
 from src.models.file_upload import ShiftScheduleUpload, UploadedFile
 from src.utils.file_upload import file_upload_service
-from src.utils.response_handler import handle_db_transaction, APIResponse, handle_service_errors
+from src.utils.response_handler import APIResponse, handle_db_transaction, handle_service_errors
 from src.utils.validators import CommonValidators as validate
 
 router = APIRouter(prefix="/dev", tags=["Developer Tools"])
@@ -51,38 +51,38 @@ async def upload_excel_file(
     # Validate input parameters
     validate.validate_required_field(file, "File")
     validate.validate_required_field(category, "Category")
-    
+
     # Save file using the upload service
     file_info = await file_upload_service.save_file(
         file=file, category=category, user_id=str(current_user.id)
     )
-    
+
     # Create database record for audit tracking
     uploaded_file = UploadedFile(
-            original_filename=file_info["original_filename"],
-            stored_filename=file_info["stored_filename"],
-            file_hash=file_info["file_hash"],
-            file_path=file_info["file_path"],
-            relative_path=file_info["relative_path"],
-            category=file_info["category"],
-            mime_type=file_info["mime_type"],
-            file_extension=file_info["extension"],
-            size_bytes=file_info["size_bytes"],
-            size_mb=file_info["size_mb"],
-            uploaded_by=current_user.id,
-            file_metadata=json.dumps(
-                {
-                    "description": description,
-                    "upload_method": "dev_tools_api",
-                    "client_info": "Developer Upload Utility",
-                }
-            ),
-        )
-    
+        original_filename=file_info["original_filename"],
+        stored_filename=file_info["stored_filename"],
+        file_hash=file_info["file_hash"],
+        file_path=file_info["file_path"],
+        relative_path=file_info["relative_path"],
+        category=file_info["category"],
+        mime_type=file_info["mime_type"],
+        file_extension=file_info["extension"],
+        size_bytes=file_info["size_bytes"],
+        size_mb=file_info["size_mb"],
+        uploaded_by=current_user.id,
+        file_metadata=json.dumps(
+            {
+                "description": description,
+                "upload_method": "dev_tools_api",
+                "client_info": "Developer Upload Utility",
+            }
+        ),
+    )
+
     db.add(uploaded_file)
     await db.commit()
     await db.refresh(uploaded_file)
-    
+
     # If this is a shift schedule, create additional tracking record
     if category == "shifts":
         shift_upload = ShiftScheduleUpload(
@@ -93,7 +93,7 @@ async def upload_excel_file(
         db.add(shift_upload)
         await db.commit()
         await db.refresh(shift_upload)
-        
+
         file_info["shift_upload_id"] = str(shift_upload.id)
 
         # Add database ID to response
@@ -141,22 +141,20 @@ async def list_uploaded_files(
     # Validate pagination parameters
     validate.validate_non_negative_number(limit, "Limit")
     validate.validate_non_negative_number(offset, "Offset")
-    
+
     # Build query
     query = select(UploadedFile).where(UploadedFile.is_active == True)
-    
+
     if category:
         query = query.where(UploadedFile.category == category)
-    
+
     # Add pagination
-    query = (
-        query.offset(offset).limit(limit).order_by(UploadedFile.uploaded_at.desc())
-    )
-    
+    query = query.offset(offset).limit(limit).order_by(UploadedFile.uploaded_at.desc())
+
     # Execute query
     result = await db.execute(query)
     files = result.scalars().all()
-    
+
     # Format response
     files_data = []
     for file in files:
@@ -165,15 +163,15 @@ async def list_uploaded_files(
                 "id": str(file.id),
                 "original_filename": file.original_filename,
                 "stored_filename": file.stored_filename,
-                    "category": file.category,
-                    "size": file.display_size,
-                    "uploaded_at": file.uploaded_at.isoformat(),
-                    "is_processed": file.is_processed,
-                    "processing_status": file.processing_status,
-                    "file_exists": file.file_exists,
-                    "relative_path": file.relative_path,
-                }
-            )
+                "category": file.category,
+                "size": file.display_size,
+                "uploaded_at": file.uploaded_at.isoformat(),
+                "is_processed": file.is_processed,
+                "processing_status": file.processing_status,
+                "file_exists": file.file_exists,
+                "relative_path": file.relative_path,
+            }
+        )
 
     page = (offset // limit) + 1 if limit > 0 else 1
     return APIResponse.paginated(
@@ -181,7 +179,7 @@ async def list_uploaded_files(
         total=len(files_data),
         page=page,
         page_size=limit,
-        message="Uploaded files retrieved successfully"
+        message="Uploaded files retrieved successfully",
     )
 
 
@@ -204,9 +202,7 @@ async def get_file_details(
 
     try:
         # Get file from database
-        result = await db.execute(
-            select(UploadedFile).where(UploadedFile.id == file_id)
-        )
+        result = await db.execute(select(UploadedFile).where(UploadedFile.id == file_id))
         file = result.scalar_one_or_none()
 
         if not file:
@@ -229,9 +225,7 @@ async def get_file_details(
             "is_processed": file.is_processed,
             "processing_status": file.processing_status,
             "processing_error": file.processing_error,
-            "processed_at": (
-                file.processed_at.isoformat() if file.processed_at else None
-            ),
+            "processed_at": (file.processed_at.isoformat() if file.processed_at else None),
             "file_exists": file.file_exists,
             "relative_path": file.relative_path,
             "metadata": json.loads(file.file_metadata) if file.file_metadata else None,
@@ -241,9 +235,7 @@ async def get_file_details(
         # If this is a shift file, get additional details
         if file.category == "shifts":
             shift_result = await db.execute(
-                select(ShiftScheduleUpload).where(
-                    ShiftScheduleUpload.file_id == file.id
-                )
+                select(ShiftScheduleUpload).where(ShiftScheduleUpload.file_id == file.id)
             )
             shift_upload = shift_result.scalar_one_or_none()
 
@@ -272,9 +264,7 @@ async def get_file_details(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(
-            status_code=500, detail=f"Failed to get file details: {str(e)}"
-        )
+        raise HTTPException(status_code=500, detail=f"Failed to get file details: {str(e)}")
 
 
 @router.delete("/uploads/{file_id}")
@@ -298,9 +288,7 @@ async def delete_uploaded_file(
 
     try:
         # Get file from database
-        result = await db.execute(
-            select(UploadedFile).where(UploadedFile.id == file_id)
-        )
+        result = await db.execute(select(UploadedFile).where(UploadedFile.id == file_id))
         file = result.scalar_one_or_none()
 
         if not file:

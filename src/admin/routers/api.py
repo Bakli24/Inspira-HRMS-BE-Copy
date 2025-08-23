@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
-from sqlalchemy import select, func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.admin.dependencies.auth import require_admin
@@ -32,7 +32,7 @@ async def get_grade_levels(
         {"value": "DIRECTOR", "label": "Director"},
         {"value": "VP", "label": "VP"},
     ]
-    
+
     return {"levels": levels}
 
 
@@ -47,13 +47,13 @@ async def get_grades_api(
     is_active: str = Query("", description="Filter by active status"),
 ):
     """Get grades with pagination and filtering for AJAX requests"""
-    
+
     # Create pagination params
     pagination = PaginationParams(page=page, per_page=size)
-    
+
     # Build base query
     base_query = select(Grade).order_by(Grade.name)
-    
+
     # Apply search filter
     if search:
         search_filter = f"%{search.lower()}%"
@@ -64,27 +64,27 @@ async def get_grades_api(
                 Grade.description.ilike(search_filter),
             )
         )
-    
+
     # Apply level filter
     if level:
         base_query = base_query.where(Grade.level == level)
-    
+
     # Apply status filter
     if is_active != "":
         is_active_bool = is_active.lower() == "true"
         base_query = base_query.where(Grade.is_active == is_active_bool)
-    
+
     # Get total count
     count_query = select(func.count()).select_from(base_query.subquery())
     total_grades = await db.scalar(count_query)
-    
+
     # Apply pagination
     grades_query = base_query.offset(pagination.offset).limit(pagination.limit)
-    
+
     # Execute query
     grades_result = await db.execute(grades_query)
     grades = grades_result.scalars().all()
-    
+
     # Convert to dict format for JSON response
     grades_data = []
     for grade in grades:
@@ -100,15 +100,12 @@ async def get_grades_api(
             "created_at": grade.created_at.isoformat() if grade.created_at else None,
         }
         grades_data.append(grade_data)
-    
+
     # Create pagination result
     pagination_result = PaginationResult(
-        items=grades_data,
-        total=total_grades or 0,
-        page=page,
-        per_page=size
+        items=grades_data, total=total_grades or 0, page=page, per_page=size
     )
-    
+
     return {
         "items": pagination_result.items,
         "total": pagination_result.total,
@@ -130,26 +127,26 @@ async def delete_grade_api(
         query = select(Grade).where(Grade.id == grade_id)
         result = await db.execute(query)
         grade = result.scalar_one_or_none()
-        
+
         if not grade:
             raise HTTPException(status_code=404, detail="Grade not found")
-        
+
         # Check if any employees are assigned to this grade
         employee_count_query = select(func.count(Employee.id)).where(Employee.grade_id == grade_id)
         employee_count = await db.scalar(employee_count_query)
-        
+
         if employee_count > 0:
             raise HTTPException(
-                status_code=400, 
-                detail=f"Cannot delete grade. {employee_count} employees are assigned to this grade."
+                status_code=400,
+                detail=f"Cannot delete grade. {employee_count} employees are assigned to this grade.",
             )
-        
+
         # Delete the grade
         await db.delete(grade)
         await db.commit()
-        
+
         return {"message": "Grade deleted successfully"}
-        
+
     except HTTPException:
         raise
     except Exception as e:
@@ -167,49 +164,48 @@ async def get_legal_employers_api(
     search: str = Query("", description="Search term"),
 ):
     """Get legal employers with pagination and filtering for AJAX requests"""
-    
+
     # Create pagination params
     pagination = PaginationParams(page=page, per_page=size)
-    
+
     # Build base query
     base_query = select(LegalEmployer).order_by(LegalEmployer.name)
-    
+
     # Apply search filter
     if search:
         search_filter = f"%{search.lower()}%"
-        base_query = base_query.where(
-            LegalEmployer.name.ilike(search_filter)
-        )
-    
+        base_query = base_query.where(LegalEmployer.name.ilike(search_filter))
+
     # Get total count
     count_query = select(func.count()).select_from(base_query.subquery())
     total_legal_employers = await db.scalar(count_query)
-    
+
     # Apply pagination
     legal_employers_query = base_query.offset(pagination.offset).limit(pagination.limit)
-    
+
     # Execute query
     legal_employers_result = await db.execute(legal_employers_query)
     legal_employers = legal_employers_result.scalars().all()
-    
+
     # Convert to dict format for JSON response
     legal_employers_data = []
     for legal_employer in legal_employers:
         legal_employer_data = {
             "id": str(legal_employer.id),
             "name": legal_employer.name,
-            "created_at": legal_employer.created_at.isoformat() if hasattr(legal_employer, 'created_at') and legal_employer.created_at else None,
+            "created_at": (
+                legal_employer.created_at.isoformat()
+                if hasattr(legal_employer, "created_at") and legal_employer.created_at
+                else None
+            ),
         }
         legal_employers_data.append(legal_employer_data)
-    
+
     # Create pagination result
     pagination_result = PaginationResult(
-        items=legal_employers_data,
-        total=total_legal_employers or 0,
-        page=page,
-        per_page=size
+        items=legal_employers_data, total=total_legal_employers or 0, page=page, per_page=size
     )
-    
+
     return {
         "items": pagination_result.items,
         "total": pagination_result.total,
@@ -231,26 +227,28 @@ async def delete_legal_employer_api(
         query = select(LegalEmployer).where(LegalEmployer.id == legal_employer_id)
         result = await db.execute(query)
         legal_employer = result.scalar_one_or_none()
-        
+
         if not legal_employer:
             raise HTTPException(status_code=404, detail="Legal employer not found")
-        
+
         # Check if any employees are assigned to this legal employer
-        employee_count_query = select(func.count(Employee.id)).where(Employee.legal_employer_id == legal_employer_id)
+        employee_count_query = select(func.count(Employee.id)).where(
+            Employee.legal_employer_id == legal_employer_id
+        )
         employee_count = await db.scalar(employee_count_query)
-        
+
         if employee_count > 0:
             raise HTTPException(
-                status_code=400, 
-                detail=f"Cannot delete legal employer. {employee_count} employees are assigned to this legal employer."
+                status_code=400,
+                detail=f"Cannot delete legal employer. {employee_count} employees are assigned to this legal employer.",
             )
-        
+
         # Delete the legal employer
         await db.delete(legal_employer)
         await db.commit()
-        
+
         return {"message": "Legal employer deleted successfully"}
-        
+
     except HTTPException:
         raise
     except Exception as e:

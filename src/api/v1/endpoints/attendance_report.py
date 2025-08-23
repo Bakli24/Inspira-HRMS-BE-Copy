@@ -10,12 +10,10 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.v1.dependencies.hr_admin_access import require_hr_or_admin_access
 from src.api.v1.dependencies.auth import get_current_user
-from src.db.database import get_async_session, get_async_read_session
+from src.api.v1.dependencies.hr_admin_access import require_hr_or_admin_access
+from src.db.database import get_async_read_session, get_async_session
 from src.models.employee import Employee
-from src.utils.response_handler import handle_db_transaction, APIResponse, handle_service_errors
-from src.utils.validators import CommonValidators as validate
 from src.schemas.attendance_report_schemas import (
     AttendanceReportQuery,
     AttendanceReportResponse,
@@ -30,8 +28,10 @@ from src.schemas.attendance_report_schemas import (
     UpdateRemarksRequest,
     UpdateRemarksResponse,
 )
-from src.services.attendance_report_service import AttendanceReportService
 from src.services.attendance_processing_service import AttendanceProcessingService
+from src.services.attendance_report_service import AttendanceReportService
+from src.utils.response_handler import APIResponse, handle_db_transaction, handle_service_errors
+from src.utils.validators import CommonValidators as validate
 
 router = APIRouter(prefix="/attendance", tags=["Attendance Reporting"])
 
@@ -57,9 +57,9 @@ async def get_attendance_report(
 ):
     """
     Get comprehensive attendance report with advanced filtering and pagination
-    
+
     **Access:** HR and Admin only
-    
+
     **Features:**
     - Payroll period-based reporting (21st to 20th)
     - Advanced filtering by department, employee, attendance type
@@ -68,14 +68,14 @@ async def get_attendance_report(
     - Summary statistics
     - Daily attendance breakdown
     """
-    
+
     try:
         # Use async session with read replica support
         service = AttendanceReportService(session, read_db=session)
-        
+
         # Ensure attendance types are initialized
         await service.initialize_attendance_types()
-        
+
         report_data = await service.get_attendance_report(
             month=month,
             year=year,
@@ -87,21 +87,17 @@ async def get_attendance_report(
             sort_direction=sort_direction,
             page=page,
             limit=limit,
-            current_user=current_user
+            current_user=current_user,
         )
-        
+
         return APIResponse.success(
-            data=report_data,
-            message="Attendance report retrieved successfully"
+            data=report_data, message="Attendance report retrieved successfully"
         )
-            
+
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "code": "VALIDATION_ERROR",
-                "message": str(e)
-            }
+            detail={"code": "VALIDATION_ERROR", "message": str(e)},
         )
     except Exception as e:
         raise HTTPException(
@@ -109,8 +105,8 @@ async def get_attendance_report(
             detail={
                 "code": "INTERNAL_ERROR",
                 "message": "An error occurred while generating the report",
-                "details": str(e)
-            }
+                "details": str(e),
+            },
         )
 
 
@@ -122,34 +118,33 @@ async def get_attendance_types(
 ):
     """
     Get all available attendance type definitions
-    
+
     **Access:** HR and Admin only
-    
+
     **Returns:**
     - Complete list of attendance types with their configurations
     - Business rules (payable, affects present count, fractions)
     - Display information (labels, descriptions, colors)
     """
-    
+
     try:
         service = AttendanceReportService(session)
         await service.initialize_attendance_types()
-        
+
         attendance_types = await service.get_attendance_types()
-        
+
         return APIResponse.success(
-            data=attendance_types,
-                message="Attendance types retrieved successfully"
-            )
-            
+            data=attendance_types, message="Attendance types retrieved successfully"
+        )
+
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail={
                 "code": "INTERNAL_ERROR",
                 "message": "Failed to retrieve attendance types",
-                "details": str(e)
-            }
+                "details": str(e),
+            },
         )
 
 
@@ -161,36 +156,37 @@ async def get_departments_list(
 ):
     """
     Get list of all active departments for filtering
-    
+
     **Access:** HR and Admin only
-    
+
     **Returns:**
     - Sorted list of department names
     - Only active departments
     """
-    
+
     try:
         service = AttendanceReportService(session)
         departments = await service.get_departments_list()
-        
+
         return APIResponse.success(
-            data=departments,
-                message="Departments list retrieved successfully"
-            )
-            
+            data=departments, message="Departments list retrieved successfully"
+        )
+
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail={
                 "code": "INTERNAL_ERROR",
                 "message": "Failed to retrieve departments",
-                "details": str(e)
-            }
+                "details": str(e),
+            },
         )
 
 
 @router.put("/remarks/{empCode}")
-@handle_db_transaction(commit_transaction=True, success_message="Employee remarks updated successfully")
+@handle_db_transaction(
+    commit_transaction=True, success_message="Employee remarks updated successfully"
+)
 @handle_service_errors("Update employee remarks")
 async def update_employee_remarks(
     empCode: str,
@@ -200,41 +196,38 @@ async def update_employee_remarks(
 ):
     """
     Update remarks for a specific employee
-    
+
     **Access:** HR and Admin only
-    
+
     **Features:**
     - Update monthly remarks for any employee
     - Audit trail tracking
     - Validation of employee existence
     """
-    
+
     # Validate input parameters
     validate.validate_required_field(empCode, "Employee code")
     validate.validate_employee_id_format(empCode)
     validate.validate_required_field(request.remarks, "Remarks")
     validate.validate_positive_number(request.month, "Month")
     validate.validate_positive_number(request.year, "Year")
-    
+
     try:
         service = AttendanceReportService(session)
-        
+
         result = await service.update_employee_remarks(
             employee_code=empCode,
             remarks=request.remarks,
             month=request.month,
             year=request.year,
-            modified_by_id=current_user.id
+            modified_by_id=current_user.id,
         )
-        
+
         return result
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail={
-                "code": "EMPLOYEE_NOT_FOUND",
-                "message": str(e)
-            }
+            detail={"code": "EMPLOYEE_NOT_FOUND", "message": str(e)},
         )
     except Exception as e:
         raise HTTPException(
@@ -242,8 +235,8 @@ async def update_employee_remarks(
             detail={
                 "code": "UPDATE_FAILED",
                 "message": "Failed to update remarks",
-                "details": str(e)
-            }
+                "details": str(e),
+            },
         )
 
 
@@ -257,46 +250,43 @@ async def update_single_attendance(
 ):
     """
     Update attendance for a specific employee on a specific date
-    
+
     **Access:** HR and Admin only
-    
+
     **Features:**
     - Update single day attendance
     - Validate attendance type codes
     - Audit trail with reason tracking
     - Automatic calculation of payable/present days
     """
-    
+
     # Validate input parameters
     validate.validate_required_field(request.empCode, "Employee code")
     validate.validate_employee_id_format(request.empCode)
     validate.validate_required_field(request.date, "Date")
     validate.validate_required_field(request.attendance_type, "Attendance type")
     validate.validate_required_field(request.reason, "Reason")
-    
+
     try:
         service = AttendanceReportService(session)
-        
+
         # Parse date
         attendance_date = datetime.strptime(request.date, "%Y-%m-%d").date()
-        
+
         result = await service.update_single_attendance(
             employee_code=request.empCode,
             attendance_date=attendance_date,
             attendance_type=request.attendance_type,
             reason=request.reason,
-            modified_by_id=current_user.id
+            modified_by_id=current_user.id,
         )
-        
+
         return result
-            
+
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "code": "VALIDATION_ERROR",
-                "message": str(e)
-            }
+            detail={"code": "VALIDATION_ERROR", "message": str(e)},
         )
     except Exception as e:
         raise HTTPException(
@@ -304,8 +294,8 @@ async def update_single_attendance(
             detail={
                 "code": "UPDATE_FAILED",
                 "message": "Failed to update attendance",
-                "details": str(e)
-            }
+                "details": str(e),
+            },
         )
 
 
@@ -321,19 +311,19 @@ async def bulk_update_attendance(
 ):
     """
     Update multiple attendance records at once
-    
+
     **Access:** HR and Admin only
-    
+
     **Features:**
     - Process up to 1000 records in a single request
     - Individual success/failure tracking
     - Partial success handling
     - Detailed error reporting
     """
-    
+
     # Validate input parameters
     validate.validate_required_field(bulk_request.updates, "Updates list")
-    
+
     # Validate each update in the list
     for update in bulk_request.updates:
         validate.validate_required_field(update.empCode, "Employee code")
@@ -341,35 +331,36 @@ async def bulk_update_attendance(
         validate.validate_required_field(update.date, "Date")
         validate.validate_required_field(update.attendance_type, "Attendance type")
         validate.validate_required_field(update.reason, "Reason")
-    
+
     try:
         service = AttendanceReportService(session)
-        
+
         # Convert request to service format
         updates = []
         for update in bulk_request.updates:
-            updates.append({
-                "empCode": update.empCode,
-                "date": update.date,
-                "attendance_type": update.attendance_type,
-                "reason": update.reason
-            })
-        
+            updates.append(
+                {
+                    "empCode": update.empCode,
+                    "date": update.date,
+                    "attendance_type": update.attendance_type,
+                    "reason": update.reason,
+                }
+            )
+
         result = await service.bulk_update_attendance(
-            updates=updates,
-            modified_by_id=current_user.id
+            updates=updates, modified_by_id=current_user.id
         )
-        
+
         return result
-            
+
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail={
                 "code": "BULK_UPDATE_FAILED",
                 "message": "Bulk update operation failed",
-                "details": str(e)
-            }
+                "details": str(e),
+            },
         )
 
 
@@ -389,23 +380,23 @@ async def export_attendance_report(
 ):
     """
     Export attendance data in various formats
-    
+
     **Access:** HR and Admin only
-    
+
     **Supported Formats:**
     - CSV: Comma-separated values
     - Excel: Microsoft Excel format (.xlsx)
     - PDF: Portable Document Format
-    
+
     **Features:**
     - Same filtering options as main report
     - Optional summary statistics
     - Proper file headers and formatting
     """
-    
+
     try:
         service = AttendanceReportService(session)
-        
+
         # Get full report data (no pagination for export)
         report_data = await service.get_attendance_report(
             month=month,
@@ -414,38 +405,29 @@ async def export_attendance_report(
             employee_code=employee_code,
             attendance_type=attendance_type,
             search=search,
-            limit=10000  # Large limit for export
+            limit=10000,  # Large limit for export
         )
-        
+
         # Generate export file based on format
         if format == "csv":
-            content, filename, media_type = _generate_csv_export(
-                report_data, include_summary
-            )
+            content, filename, media_type = _generate_csv_export(report_data, include_summary)
         elif format == "excel":
-            content, filename, media_type = _generate_excel_export(
-                report_data, include_summary
-            )
+            content, filename, media_type = _generate_excel_export(report_data, include_summary)
         elif format == "pdf":
-            content, filename, media_type = _generate_pdf_export(
-                report_data, include_summary
-            )
+            content, filename, media_type = _generate_pdf_export(report_data, include_summary)
         else:
             raise ValueError(f"Unsupported export format: {format}")
-        
+
         return StreamingResponse(
             io.BytesIO(content),
             media_type=media_type,
-            headers={"Content-Disposition": f"attachment; filename={filename}"}
+            headers={"Content-Disposition": f"attachment; filename={filename}"},
         )
-            
+
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "code": "EXPORT_ERROR",
-                "message": str(e)
-            }
+            detail={"code": "EXPORT_ERROR", "message": str(e)},
         )
     except Exception as e:
         raise HTTPException(
@@ -453,15 +435,18 @@ async def export_attendance_report(
             detail={
                 "code": "EXPORT_FAILED",
                 "message": "Failed to generate export",
-                "details": str(e)
-            }
+                "details": str(e),
+            },
         )
 
 
 # Utility endpoints
 
+
 @router.post("/generate-from-punch-data")
-@handle_db_transaction(commit_transaction=True, success_message="Attendance data generated successfully")
+@handle_db_transaction(
+    commit_transaction=True, success_message="Attendance data generated successfully"
+)
 @handle_service_errors("Generate attendance from punch data")
 async def generate_attendance_from_punch_data(
     start_date: str = Query(..., description="Start date (YYYY-MM-DD)"),
@@ -471,44 +456,40 @@ async def generate_attendance_from_punch_data(
 ):
     """
     Generate attendance records from existing punch data
-    
+
     **Access:** HR and Admin only
-    
+
     **Features:**
     - Auto-generate attendance from punch records
     - Handle missing punch scenarios
     - Update existing auto-generated records
     - Preserve manual entries
     """
-    
+
     # Validate input parameters
     validate.validate_required_field(start_date, "Start date")
     validate.validate_required_field(end_date, "End date")
-    
+
     try:
         service = AttendanceReportService(session)
-        
+
         # Parse dates
         start_date_obj = datetime.strptime(start_date, "%Y-%m-%d").date()
         end_date_obj = datetime.strptime(end_date, "%Y-%m-%d").date()
-        
+
         # Validate date range
         validate.validate_date_range(start_date_obj, end_date_obj, max_days=365)
-        
+
         result = await service.generate_attendance_from_punch_data(
-            start_date=start_date_obj,
-            end_date=end_date_obj
+            start_date=start_date_obj, end_date=end_date_obj
         )
-        
+
         return result
-            
+
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "code": "DATE_ERROR",
-                "message": "Invalid date format. Use YYYY-MM-DD"
-            }
+            detail={"code": "DATE_ERROR", "message": "Invalid date format. Use YYYY-MM-DD"},
         )
     except Exception as e:
         raise HTTPException(
@@ -516,34 +497,45 @@ async def generate_attendance_from_punch_data(
             detail={
                 "code": "GENERATION_FAILED",
                 "message": "Failed to generate attendance records",
-                "details": str(e)
-            }
+                "details": str(e),
+            },
         )
 
 
 # Export helper functions
 
-def _generate_csv_export(report_data: Dict[str, Any], include_summary: bool) -> tuple[bytes, str, str]:
+
+def _generate_csv_export(
+    report_data: Dict[str, Any], include_summary: bool
+) -> tuple[bytes, str, str]:
     """Generate CSV export"""
     import csv
-    
+
     output = io.StringIO()
     writer = csv.writer(output)
-    
+
     # Write header
     header = [
-        "Serial No", "Employee Code", "Employee Name", "DOJ", "Function", 
-        "Department", "Total Payable Days", "Total Present Days", "Total Absent Days", "Remarks"
+        "Serial No",
+        "Employee Code",
+        "Employee Name",
+        "DOJ",
+        "Function",
+        "Department",
+        "Total Payable Days",
+        "Total Present Days",
+        "Total Absent Days",
+        "Remarks",
     ]
-    
+
     # Add daily columns
     period_info = report_data["period"]
     total_days = period_info["total_days"]
     for day in range(1, total_days + 1):
         header.append(f"Day {day:02d}")
-    
+
     writer.writerow(header)
-    
+
     # Write employee data
     for emp in report_data["employees"]:
         row = [
@@ -556,16 +548,16 @@ def _generate_csv_export(report_data: Dict[str, Any], include_summary: bool) -> 
             emp["totalPayableDays"],
             emp["totalPresentDays"],
             emp["totalAbsentDays"],
-            emp["remarks"]
+            emp["remarks"],
         ]
-        
+
         # Add daily attendance
         for day in range(1, total_days + 1):
             day_key = f"{day:02d}"
             row.append(emp["attendance_data"].get(day_key, "A"))
-        
+
         writer.writerow(row)
-    
+
     # Add summary if requested
     if include_summary:
         writer.writerow([])  # Empty row
@@ -575,28 +567,32 @@ def _generate_csv_export(report_data: Dict[str, Any], include_summary: bool) -> 
         writer.writerow(["Average Present Days", summary["avg_present_days"]])
         writer.writerow(["Average Payable Days", summary["avg_payable_days"]])
         writer.writerow(["Average Absent Days", summary["avg_absent_days"]])
-    
-    content = output.getvalue().encode('utf-8')
+
+    content = output.getvalue().encode("utf-8")
     filename = f"attendance_report_{period_info['month']+1}_{period_info['year']}.csv"
-    
+
     return content, filename, "text/csv"
 
 
-def _generate_excel_export(report_data: Dict[str, Any], include_summary: bool) -> tuple[bytes, str, str]:
+def _generate_excel_export(
+    report_data: Dict[str, Any], include_summary: bool
+) -> tuple[bytes, str, str]:
     """Generate Excel export (placeholder - requires openpyxl)"""
     # For now, return CSV format with Excel media type
     # TODO: Implement actual Excel generation with openpyxl
     content, filename, _ = _generate_csv_export(report_data, include_summary)
-    filename = filename.replace('.csv', '.xlsx')
+    filename = filename.replace(".csv", ".xlsx")
     return content, filename, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
-def _generate_pdf_export(report_data: Dict[str, Any], include_summary: bool) -> tuple[bytes, str, str]:
+def _generate_pdf_export(
+    report_data: Dict[str, Any], include_summary: bool
+) -> tuple[bytes, str, str]:
     """Generate PDF export (placeholder - requires reportlab)"""
     # For now, return a simple text-based PDF
     # TODO: Implement actual PDF generation with reportlab
     content, filename, _ = _generate_csv_export(report_data, include_summary)
-    filename = filename.replace('.csv', '.pdf')
+    filename = filename.replace(".csv", ".pdf")
     return content, filename, "application/pdf"
 
 
@@ -608,9 +604,9 @@ async def get_live_attendance_summary(
 ):
     """
     Get today's live attendance status summary with counts
-    
+
     **Access:** HR and Admin only
-    
+
     **Returns:**
     - Total Staff
     - Punched In
@@ -619,25 +615,24 @@ async def get_live_attendance_summary(
     - Comp Off
     - Absent
     """
-    
+
     try:
         service = AttendanceReportService(session)
-        
+
         summary = await service.get_live_attendance_summary(current_user=current_user)
-        
+
         return APIResponse.success(
-                data=summary,
-                message="Live attendance summary retrieved successfully"
-            )
-            
+            data=summary, message="Live attendance summary retrieved successfully"
+        )
+
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail={
                 "code": "LIVE_SUMMARY_FAILED",
                 "message": "Failed to retrieve live attendance summary",
-                "details": str(e)
-            }
+                "details": str(e),
+            },
         )
 
 
@@ -654,9 +649,9 @@ async def get_attendance_drilldown(
 ):
     """
     Get detailed employee list for a specific attendance status category
-    
+
     **Access:** HR and Admin only
-    
+
     **Status Categories:**
     - total_staff: All employees
     - punched_in: Employees who have punched in today
@@ -665,31 +660,27 @@ async def get_attendance_drilldown(
     - comp_off: Employees on comp-off
     - absent: Employees marked absent
     """
-    
+
     try:
         service = AttendanceReportService(session)
-        
+
         drilldown_data = await service.get_attendance_drilldown(
-                status=status,
-                page=page,
-                limit=limit,
-                department=department,
-                search=search,
-                current_user=current_user
-            )
-        
+            status=status,
+            page=page,
+            limit=limit,
+            department=department,
+            search=search,
+            current_user=current_user,
+        )
+
         return APIResponse.success(
-                data=drilldown_data,
-                message="Attendance drilldown retrieved successfully"
-            )
-            
+            data=drilldown_data, message="Attendance drilldown retrieved successfully"
+        )
+
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "code": "INVALID_STATUS",
-                "message": str(e)
-            }
+            detail={"code": "INVALID_STATUS", "message": str(e)},
         )
     except Exception as e:
         raise HTTPException(
@@ -697,13 +688,15 @@ async def get_attendance_drilldown(
             detail={
                 "code": "DRILLDOWN_FAILED",
                 "message": "Failed to retrieve attendance drilldown",
-                "details": str(e)
-            }
+                "details": str(e),
+            },
         )
 
 
 @router.post("/process-punch-records")
-@handle_db_transaction(commit_transaction=True, success_message="Punch records processed successfully")
+@handle_db_transaction(
+    commit_transaction=True, success_message="Punch records processed successfully"
+)
 @handle_service_errors("Process punch records to attendance")
 async def process_punch_records_to_attendance(
     target_date: str = Query(..., description="Date to process (YYYY-MM-DD format)"),
@@ -712,39 +705,40 @@ async def process_punch_records_to_attendance(
 ):
     """
     Process punch records into attendance summaries for a specific date
-    
+
     **Access:** HR and Admin only
-    
+
     This endpoint converts PunchRecord entries into AttendanceRecord summaries
     for proper attendance tracking and reporting.
     """
-    
+
     # Validate input parameters
     validate.validate_required_field(target_date, "Target date")
-    
+
     try:
         # Parse date
         from datetime import datetime
+
         process_date = datetime.strptime(target_date, "%Y-%m-%d").date()
-        
+
         # Process all employees for this date
         processed_records = await AttendanceProcessingService.process_all_employees_for_date(
             process_date, session
         )
-        
+
         return {
             "date": target_date,
             "processed_count": len(processed_records),
-            "employee_ids": [str(record.employee_id) for record in processed_records]
+            "employee_ids": [str(record.employee_id) for record in processed_records],
         }
-        
+
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid date format. Use YYYY-MM-DD format. Error: {e}"
+            detail=f"Invalid date format. Use YYYY-MM-DD format. Error: {e}",
         )
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to process attendance records: {e}"
+            detail=f"Failed to process attendance records: {e}",
         )

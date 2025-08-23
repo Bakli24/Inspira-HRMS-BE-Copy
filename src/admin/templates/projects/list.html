@@ -29,8 +29,8 @@
         </div>
         <div class="header-controls">
             <form method="get" class="search-form">
-                <input type="text" 
-                       class="search-input" 
+                <input type="text"
+                       class="search-input"
                        name="search"
                        value="{{ current_search }}"
                        placeholder="Search projects...">
@@ -46,7 +46,7 @@
             </form>
         </div>
     </div>
-    
+
     <div class="table-container">
         <table class="data-table" id="projects-table">
             <thead>
@@ -108,7 +108,7 @@
                         </div>
                     </td>
                     <td>
-                        <span class="status-badge 
+                        <span class="status-badge
                             {% if project.status == 'PLANNING' %}secondary
                             {% elif project.status == 'ACTIVE' %}active
                             {% elif project.status == 'ON_HOLD' %}warning
@@ -135,17 +135,17 @@
                     </td>
                     <td>
                         <div class="action-buttons">
-                            <a href="/admin/projects/{{ project.id }}" 
+                            <a href="/admin/projects/{{ project.id }}"
                                class="table-action view"
                                title="View Details">
                                 <i class="fas fa-eye"></i>
                             </a>
-                            <a href="/admin/projects/{{ project.id }}/edit" 
+                            <a href="/admin/projects/{{ project.id }}/edit"
                                class="table-action edit"
                                title="Edit">
                                 <i class="fas fa-edit"></i>
                             </a>
-                            <button class="table-action delete" 
+                            <button class="table-action delete"
                                     onclick="deleteProject('{{ project.id }}')"
                                     title="Delete">
                                 <i class="fas fa-trash"></i>
@@ -171,7 +171,7 @@
             </tbody>
         </table>
     </div>
-    
+
     <!-- Pagination -->
     {% set item_type = "projects" %}
     {% include "components/pagination.html" %}
@@ -203,10 +203,10 @@ function deleteProject(projectId) {
 document.addEventListener('DOMContentLoaded', function() {
     const searchInput = document.querySelector('input[name="search"]');
     const searchForm = document.querySelector('.search-form');
-    
+
     if (searchInput && searchForm) {
         let searchTimeout;
-        
+
         searchInput.addEventListener('input', function() {
             clearTimeout(searchTimeout);
             searchTimeout = setTimeout(() => {

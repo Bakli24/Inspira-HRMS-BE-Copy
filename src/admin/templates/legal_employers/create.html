@@ -32,20 +32,20 @@
                 Legal Employer Information
             </h3>
         </div>
-        
+
         {% if error %}
         <div class="alert alert-error">
             <i class="fas fa-exclamation-triangle"></i>
             {{ error }}
         </div>
         {% endif %}
-        
+
         <form method="post" class="form-content">
             <div class="form-group">
                 <label for="name" class="form-label">Legal Employer Name *</label>
-                <input type="text" 
-                       id="name" 
-                       name="name" 
+                <input type="text"
+                       id="name"
+                       name="name"
                        class="form-input"
                        value="{{ form_data.name if form_data else '' }}"
                        placeholder="Enter legal employer name"
@@ -54,7 +54,7 @@
                     The official legal name of the employing entity
                 </div>
             </div>
-            
+
             <div class="form-actions">
                 <button type="submit" class="action-btn primary">
                     <i class="fas fa-save"></i>
@@ -267,15 +267,15 @@
         grid-template-columns: 1fr;
         gap: 1rem;
     }
-    
+
     .header-actions {
         justify-content: flex-start;
     }
-    
+
     .form-actions {
         flex-direction: column;
     }
-    
+
     .form-actions .action-btn {
         justify-content: center;
     }

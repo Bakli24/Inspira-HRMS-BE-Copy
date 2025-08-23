@@ -8,7 +8,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "USA",
         "phone_code": "+1",
         "currency_code": "USD",
-        "currency_symbol": "$"
+        "currency_symbol": "$",
     },
     {
         "name": "India",
@@ -16,7 +16,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "IND",
         "phone_code": "+91",
         "currency_code": "INR",
-        "currency_symbol": "₹"
+        "currency_symbol": "₹",
     },
     {
         "name": "United Kingdom",
@@ -24,7 +24,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "GBR",
         "phone_code": "+44",
         "currency_code": "GBP",
-        "currency_symbol": "£"
+        "currency_symbol": "£",
     },
     {
         "name": "Canada",
@@ -32,7 +32,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "CAN",
         "phone_code": "+1",
         "currency_code": "CAD",
-        "currency_symbol": "C$"
+        "currency_symbol": "C$",
     },
     {
         "name": "Australia",
@@ -40,7 +40,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "AUS",
         "phone_code": "+61",
         "currency_code": "AUD",
-        "currency_symbol": "A$"
+        "currency_symbol": "A$",
     },
     {
         "name": "Germany",
@@ -48,7 +48,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "DEU",
         "phone_code": "+49",
         "currency_code": "EUR",
-        "currency_symbol": "€"
+        "currency_symbol": "€",
     },
     {
         "name": "France",
@@ -56,7 +56,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "FRA",
         "phone_code": "+33",
         "currency_code": "EUR",
-        "currency_symbol": "€"
+        "currency_symbol": "€",
     },
     {
         "name": "Japan",
@@ -64,7 +64,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "JPN",
         "phone_code": "+81",
         "currency_code": "JPY",
-        "currency_symbol": "¥"
+        "currency_symbol": "¥",
     },
     {
         "name": "China",
@@ -72,7 +72,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "CHN",
         "phone_code": "+86",
         "currency_code": "CNY",
-        "currency_symbol": "¥"
+        "currency_symbol": "¥",
     },
     {
         "name": "Brazil",
@@ -80,7 +80,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "BRA",
         "phone_code": "+55",
         "currency_code": "BRL",
-        "currency_symbol": "R$"
+        "currency_symbol": "R$",
     },
     {
         "name": "Mexico",
@@ -88,7 +88,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "MEX",
         "phone_code": "+52",
         "currency_code": "MXN",
-        "currency_symbol": "$"
+        "currency_symbol": "$",
     },
     {
         "name": "South Korea",
@@ -96,7 +96,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "KOR",
         "phone_code": "+82",
         "currency_code": "KRW",
-        "currency_symbol": "₩"
+        "currency_symbol": "₩",
     },
     {
         "name": "Singapore",
@@ -104,7 +104,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "SGP",
         "phone_code": "+65",
         "currency_code": "SGD",
-        "currency_symbol": "S$"
+        "currency_symbol": "S$",
     },
     {
         "name": "Netherlands",
@@ -112,7 +112,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "NLD",
         "phone_code": "+31",
         "currency_code": "EUR",
-        "currency_symbol": "€"
+        "currency_symbol": "€",
     },
     {
         "name": "Switzerland",
@@ -120,7 +120,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "CHE",
         "phone_code": "+41",
         "currency_code": "CHF",
-        "currency_symbol": "CHF"
+        "currency_symbol": "CHF",
     },
     {
         "name": "Sweden",
@@ -128,7 +128,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "SWE",
         "phone_code": "+46",
         "currency_code": "SEK",
-        "currency_symbol": "kr"
+        "currency_symbol": "kr",
     },
     {
         "name": "Norway",
@@ -136,7 +136,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "NOR",
         "phone_code": "+47",
         "currency_code": "NOK",
-        "currency_symbol": "kr"
+        "currency_symbol": "kr",
     },
     {
         "name": "Denmark",
@@ -144,7 +144,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "DNK",
         "phone_code": "+45",
         "currency_code": "DKK",
-        "currency_symbol": "kr"
+        "currency_symbol": "kr",
     },
     {
         "name": "Finland",
@@ -152,7 +152,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "FIN",
         "phone_code": "+358",
         "currency_code": "EUR",
-        "currency_symbol": "€"
+        "currency_symbol": "€",
     },
     {
         "name": "Italy",
@@ -160,7 +160,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "ITA",
         "phone_code": "+39",
         "currency_code": "EUR",
-        "currency_symbol": "€"
+        "currency_symbol": "€",
     },
     {
         "name": "Spain",
@@ -168,7 +168,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "ESP",
         "phone_code": "+34",
         "currency_code": "EUR",
-        "currency_symbol": "€"
+        "currency_symbol": "€",
     },
     {
         "name": "Portugal",
@@ -176,7 +176,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "PRT",
         "phone_code": "+351",
         "currency_code": "EUR",
-        "currency_symbol": "€"
+        "currency_symbol": "€",
     },
     {
         "name": "Belgium",
@@ -184,7 +184,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "BEL",
         "phone_code": "+32",
         "currency_code": "EUR",
-        "currency_symbol": "€"
+        "currency_symbol": "€",
     },
     {
         "name": "Austria",
@@ -192,7 +192,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "AUT",
         "phone_code": "+43",
         "currency_code": "EUR",
-        "currency_symbol": "€"
+        "currency_symbol": "€",
     },
     {
         "name": "Ireland",
@@ -200,7 +200,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "IRL",
         "phone_code": "+353",
         "currency_code": "EUR",
-        "currency_symbol": "€"
+        "currency_symbol": "€",
     },
     {
         "name": "Poland",
@@ -208,7 +208,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "POL",
         "phone_code": "+48",
         "currency_code": "PLN",
-        "currency_symbol": "zł"
+        "currency_symbol": "zł",
     },
     {
         "name": "Czech Republic",
@@ -216,7 +216,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "CZE",
         "phone_code": "+420",
         "currency_code": "CZK",
-        "currency_symbol": "Kč"
+        "currency_symbol": "Kč",
     },
     {
         "name": "Hungary",
@@ -224,7 +224,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "HUN",
         "phone_code": "+36",
         "currency_code": "HUF",
-        "currency_symbol": "Ft"
+        "currency_symbol": "Ft",
     },
     {
         "name": "Greece",
@@ -232,7 +232,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "GRC",
         "phone_code": "+30",
         "currency_code": "EUR",
-        "currency_symbol": "€"
+        "currency_symbol": "€",
     },
     {
         "name": "Turkey",
@@ -240,7 +240,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "TUR",
         "phone_code": "+90",
         "currency_code": "TRY",
-        "currency_symbol": "₺"
+        "currency_symbol": "₺",
     },
     {
         "name": "Russia",
@@ -248,7 +248,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "RUS",
         "phone_code": "+7",
         "currency_code": "RUB",
-        "currency_symbol": "₽"
+        "currency_symbol": "₽",
     },
     {
         "name": "Ukraine",
@@ -256,7 +256,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "UKR",
         "phone_code": "+380",
         "currency_code": "UAH",
-        "currency_symbol": "₴"
+        "currency_symbol": "₴",
     },
     {
         "name": "Israel",
@@ -264,7 +264,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "ISR",
         "phone_code": "+972",
         "currency_code": "ILS",
-        "currency_symbol": "₪"
+        "currency_symbol": "₪",
     },
     {
         "name": "United Arab Emirates",
@@ -272,7 +272,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "ARE",
         "phone_code": "+971",
         "currency_code": "AED",
-        "currency_symbol": "د.إ"
+        "currency_symbol": "د.إ",
     },
     {
         "name": "Saudi Arabia",
@@ -280,7 +280,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "SAU",
         "phone_code": "+966",
         "currency_code": "SAR",
-        "currency_symbol": "ر.س"
+        "currency_symbol": "ر.س",
     },
     {
         "name": "Egypt",
@@ -288,7 +288,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "EGY",
         "phone_code": "+20",
         "currency_code": "EGP",
-        "currency_symbol": "£"
+        "currency_symbol": "£",
     },
     {
         "name": "South Africa",
@@ -296,7 +296,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "ZAF",
         "phone_code": "+27",
         "currency_code": "ZAR",
-        "currency_symbol": "R"
+        "currency_symbol": "R",
     },
     {
         "name": "Nigeria",
@@ -304,7 +304,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "NGA",
         "phone_code": "+234",
         "currency_code": "NGN",
-        "currency_symbol": "₦"
+        "currency_symbol": "₦",
     },
     {
         "name": "Kenya",
@@ -312,7 +312,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "KEN",
         "phone_code": "+254",
         "currency_code": "KES",
-        "currency_symbol": "KSh"
+        "currency_symbol": "KSh",
     },
     {
         "name": "Morocco",
@@ -320,7 +320,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "MAR",
         "phone_code": "+212",
         "currency_code": "MAD",
-        "currency_symbol": "د.م."
+        "currency_symbol": "د.م.",
     },
     {
         "name": "Argentina",
@@ -328,7 +328,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "ARG",
         "phone_code": "+54",
         "currency_code": "ARS",
-        "currency_symbol": "$"
+        "currency_symbol": "$",
     },
     {
         "name": "Chile",
@@ -336,7 +336,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "CHL",
         "phone_code": "+56",
         "currency_code": "CLP",
-        "currency_symbol": "$"
+        "currency_symbol": "$",
     },
     {
         "name": "Colombia",
@@ -344,7 +344,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "COL",
         "phone_code": "+57",
         "currency_code": "COP",
-        "currency_symbol": "$"
+        "currency_symbol": "$",
     },
     {
         "name": "Peru",
@@ -352,7 +352,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "PER",
         "phone_code": "+51",
         "currency_code": "PEN",
-        "currency_symbol": "S/"
+        "currency_symbol": "S/",
     },
     {
         "name": "Venezuela",
@@ -360,7 +360,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "VEN",
         "phone_code": "+58",
         "currency_code": "VES",
-        "currency_symbol": "Bs.S"
+        "currency_symbol": "Bs.S",
     },
     {
         "name": "Thailand",
@@ -368,7 +368,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "THA",
         "phone_code": "+66",
         "currency_code": "THB",
-        "currency_symbol": "฿"
+        "currency_symbol": "฿",
     },
     {
         "name": "Vietnam",
@@ -376,7 +376,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "VNM",
         "phone_code": "+84",
         "currency_code": "VND",
-        "currency_symbol": "₫"
+        "currency_symbol": "₫",
     },
     {
         "name": "Malaysia",
@@ -384,7 +384,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "MYS",
         "phone_code": "+60",
         "currency_code": "MYR",
-        "currency_symbol": "RM"
+        "currency_symbol": "RM",
     },
     {
         "name": "Indonesia",
@@ -392,7 +392,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "IDN",
         "phone_code": "+62",
         "currency_code": "IDR",
-        "currency_symbol": "Rp"
+        "currency_symbol": "Rp",
     },
     {
         "name": "Philippines",
@@ -400,7 +400,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "PHL",
         "phone_code": "+63",
         "currency_code": "PHP",
-        "currency_symbol": "₱"
+        "currency_symbol": "₱",
     },
     {
         "name": "Bangladesh",
@@ -408,7 +408,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "BGD",
         "phone_code": "+880",
         "currency_code": "BDT",
-        "currency_symbol": "৳"
+        "currency_symbol": "৳",
     },
     {
         "name": "Pakistan",
@@ -416,7 +416,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "PAK",
         "phone_code": "+92",
         "currency_code": "PKR",
-        "currency_symbol": "₨"
+        "currency_symbol": "₨",
     },
     {
         "name": "Sri Lanka",
@@ -424,7 +424,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "LKA",
         "phone_code": "+94",
         "currency_code": "LKR",
-        "currency_symbol": "Rs"
+        "currency_symbol": "Rs",
     },
     {
         "name": "Nepal",
@@ -432,7 +432,7 @@ COUNTRIES_DATA = [
         "iso_code_3": "NPL",
         "phone_code": "+977",
         "currency_code": "NPR",
-        "currency_symbol": "₨"
+        "currency_symbol": "₨",
     },
     {
         "name": "New Zealand",
@@ -440,6 +440,6 @@ COUNTRIES_DATA = [
         "iso_code_3": "NZL",
         "phone_code": "+64",
         "currency_code": "NZD",
-        "currency_symbol": "NZ$"
-    }
+        "currency_symbol": "NZ$",
+    },
 ]

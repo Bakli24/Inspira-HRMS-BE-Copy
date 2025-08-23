@@ -3,16 +3,21 @@ Simple script to create file upload tables directly
 """
 
 import asyncio
+
 from sqlalchemy import text
+
 from src.db.database import get_async_session
+
 
 async def create_file_tables():
     async for session in get_async_session():
         try:
-            print('Creating file upload tables...')
-            
+            print("Creating file upload tables...")
+
             # Create uploaded_files table
-            await session.execute(text("""
+            await session.execute(
+                text(
+                    """
                 CREATE TABLE IF NOT EXISTS uploaded_files (
                     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
                     original_filename VARCHAR(255) NOT NULL,
@@ -41,8 +46,10 @@ async def create_file_tables():
                     updated_at TIMESTAMP DEFAULT NOW(),
                     file_metadata TEXT
                 )
-            """))
-            
+            """
+                )
+            )
+
             # Create indexes for uploaded_files
             indexes = [
                 "CREATE INDEX IF NOT EXISTS ix_uploaded_files_hash ON uploaded_files(file_hash)",
@@ -50,14 +57,16 @@ async def create_file_tables():
                 "CREATE INDEX IF NOT EXISTS ix_uploaded_files_category_active ON uploaded_files(category, is_active)",
                 "CREATE INDEX IF NOT EXISTS ix_uploaded_files_uploaded_by_date ON uploaded_files(uploaded_by, uploaded_at)",
                 "CREATE INDEX IF NOT EXISTS ix_uploaded_files_processing_status ON uploaded_files(processing_status)",
-                "CREATE INDEX IF NOT EXISTS ix_uploaded_files_hash_category ON uploaded_files(file_hash, category)"
+                "CREATE INDEX IF NOT EXISTS ix_uploaded_files_hash_category ON uploaded_files(file_hash, category)",
             ]
-            
+
             for index_sql in indexes:
                 await session.execute(text(index_sql))
-            
+
             # Create shift_schedule_uploads table
-            await session.execute(text("""
+            await session.execute(
+                text(
+                    """
                 CREATE TABLE IF NOT EXISTS shift_schedule_uploads (
                     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
                     file_id UUID NOT NULL REFERENCES uploaded_files(id),
@@ -79,26 +88,29 @@ async def create_file_tables():
                     created_at TIMESTAMP DEFAULT NOW(),
                     updated_at TIMESTAMP DEFAULT NOW()
                 )
-            """))
-            
+            """
+                )
+            )
+
             # Create indexes for shift_schedule_uploads
             shift_indexes = [
                 "CREATE INDEX IF NOT EXISTS ix_shift_uploads_period ON shift_schedule_uploads(schedule_year, schedule_month)",
                 "CREATE INDEX IF NOT EXISTS ix_shift_uploads_status ON shift_schedule_uploads(import_status)",
-                "CREATE INDEX IF NOT EXISTS ix_shift_uploads_user_date ON shift_schedule_uploads(uploaded_by, created_at)"
+                "CREATE INDEX IF NOT EXISTS ix_shift_uploads_user_date ON shift_schedule_uploads(uploaded_by, created_at)",
             ]
-            
+
             for index_sql in shift_indexes:
                 await session.execute(text(index_sql))
-            
+
             await session.commit()
-            print('✅ File upload tables created successfully!')
-            
+            print("✅ File upload tables created successfully!")
+
         except Exception as e:
-            print(f'❌ Error creating tables: {e}')
+            print(f"❌ Error creating tables: {e}")
             await session.rollback()
         finally:
             await session.close()
+
 
 if __name__ == "__main__":
     asyncio.run(create_file_tables())

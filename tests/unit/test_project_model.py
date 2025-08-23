@@ -257,9 +257,7 @@ class TestProjectModel:
         # Verify financial information is stored correctly
         for i, (expected_value, expected_currency, _) in enumerate(financial_tests):
             project = (
-                db_session.query(Project)
-                .filter(Project.project_code == f"FIN{i:03d}")
-                .first()
+                db_session.query(Project).filter(Project.project_code == f"FIN{i:03d}").first()
             )
             assert project.contract_value == expected_value
             assert project.currency == expected_currency
@@ -286,9 +284,7 @@ class TestProjectModel:
             assert project.current_team_size == size
 
         # Test team size validations (business logic)
-        assert (
-            project.current_team_size <= project.planned_team_size + 5
-        )  # Allow 5 person buffer
+        assert project.current_team_size <= project.planned_team_size + 5  # Allow 5 person buffer
 
     def test_project_timeline_validation(self, db_session: Session):
         """Test project timeline and date validations"""
@@ -355,9 +351,7 @@ class TestProjectModel:
         # Verify domains are stored correctly
         for i, expected_domain in enumerate(domains):
             project = (
-                db_session.query(Project)
-                .filter(Project.project_code == f"DOM{i:03d}")
-                .first()
+                db_session.query(Project).filter(Project.project_code == f"DOM{i:03d}").first()
             )
             assert project.domain == expected_domain
 
@@ -402,9 +396,7 @@ class TestProjectModel:
         # Verify client information is stored correctly
         for i, expected_client in enumerate(client_tests):
             project = (
-                db_session.query(Project)
-                .filter(Project.project_code == f"CLI{i:03d}")
-                .first()
+                db_session.query(Project).filter(Project.project_code == f"CLI{i:03d}").first()
             )
             assert project.client_name == expected_client["name"]
             assert project.client_contact_email == expected_client["email"]
@@ -435,9 +427,7 @@ class TestProjectModel:
         # Verify document URLs are stored correctly
         for i, expected_url in enumerate(document_tests):
             project = (
-                db_session.query(Project)
-                .filter(Project.project_code == f"DOC{i:03d}")
-                .first()
+                db_session.query(Project).filter(Project.project_code == f"DOC{i:03d}").first()
             )
             assert project.sow_document_url == expected_url
 
@@ -474,9 +464,7 @@ class TestProjectModel:
             status_combinations
         ):
             project = (
-                db_session.query(Project)
-                .filter(Project.project_code == f"STA{i:03d}")
-                .first()
+                db_session.query(Project).filter(Project.project_code == f"STA{i:03d}").first()
             )
             assert project.status == expected_status
             assert project.is_active == expected_active
@@ -582,9 +570,7 @@ class TestProjectModel:
         db_session.commit()
 
         # Verify all projects were created
-        count = (
-            db_session.query(Project).filter(Project.project_code.like("BLK%")).count()
-        )
+        count = db_session.query(Project).filter(Project.project_code.like("BLK%")).count()
         assert count == 100
 
         # Test bulk status update

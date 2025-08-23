@@ -11,7 +11,7 @@
         gap: 1.5rem;
         margin-bottom: 2rem;
     }
-    
+
     .metric-card {
         background: var(--card-bg);
         padding: 1.5rem;
@@ -20,7 +20,7 @@
         position: relative;
         overflow: hidden;
     }
-    
+
     .metric-card::before {
         content: '';
         position: absolute;
@@ -30,7 +30,7 @@
         height: 4px;
         background: linear-gradient(90deg, var(--primary-color), var(--accent-primary));
     }
-    
+
     .metric-number {
         font-size: 2.5rem;
         font-weight: 700;
@@ -38,14 +38,14 @@
         margin: 0;
         line-height: 1;
     }
-    
+
     .metric-label {
         color: var(--text-secondary);
         font-size: 0.875rem;
         margin: 0.5rem 0;
         font-weight: 500;
     }
-    
+
     .metric-change {
         display: flex;
         align-items: center;
@@ -53,11 +53,11 @@
         font-size: 0.75rem;
         margin-top: 0.5rem;
     }
-    
+
     .trend-up { color: var(--success); }
     .trend-down { color: var(--danger); }
     .trend-neutral { color: var(--text-secondary); }
-    
+
     .chart-container {
         background: var(--card-bg);
         padding: 1.5rem;
@@ -67,17 +67,17 @@
         position: relative;
         height: 400px;
     }
-    
+
     .chart-container canvas {
         max-height: 350px !important;
     }
-    
+
     .chart-container h5 {
         margin-bottom: 1rem;
         color: var(--text-primary);
         font-weight: 600;
     }
-    
+
     .filters-card {
         background: var(--card-bg);
         padding: 1.5rem;
@@ -85,7 +85,7 @@
         margin-bottom: 1.5rem;
         border: 1px solid var(--border-color);
     }
-    
+
     .insight-card {
         background: linear-gradient(135deg, #f8f9fa, #e9ecef);
         border: 1px solid var(--border-color);
@@ -93,18 +93,18 @@
         padding: 1.5rem;
         margin-bottom: 1.5rem;
     }
-    
+
     .insight-card h5 {
         color: var(--primary-color);
         margin-bottom: 1rem;
     }
-    
+
     .insight-list {
         list-style: none;
         padding: 0;
         margin: 0;
     }
-    
+
     .insight-list li {
         padding: 0.5rem 0;
         border-bottom: 1px solid var(--border-color);
@@ -112,11 +112,11 @@
         align-items: center;
         gap: 0.75rem;
     }
-    
+
     .insight-list li:last-child {
         border-bottom: none;
     }
-    
+
     .insight-icon {
         width: 2rem;
         height: 2rem;
@@ -126,49 +126,49 @@
         justify-content: center;
         font-size: 0.875rem;
     }
-    
+
     .insight-icon.info { background: #e3f2fd; color: #1565c0; }
     .insight-icon.warning { background: #fff3e0; color: #ef6c00; }
     .insight-icon.success { background: #e8f5e8; color: #2e7d32; }
     .insight-icon.danger { background: #ffebee; color: #c62828; }
-    
+
     .department-performance {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
         gap: 1rem;
         margin-top: 1rem;
     }
-    
+
     .dept-card {
         background: var(--bg-light);
         padding: 1rem;
         border-radius: 8px;
         border-left: 4px solid var(--primary-color);
     }
-    
+
     .dept-card h6 {
         margin-bottom: 0.5rem;
         color: var(--text-primary);
     }
-    
+
     .dept-metrics {
         display: flex;
         justify-content: space-between;
         font-size: 0.875rem;
     }
-    
+
     .export-options {
         display: flex;
         gap: 0.5rem;
         flex-wrap: wrap;
     }
-    
+
     .time-range-selector {
         display: flex;
         gap: 0.5rem;
         margin-bottom: 1rem;
     }
-    
+
     .time-range-btn {
         padding: 0.5rem 1rem;
         border: 1px solid var(--border-color);
@@ -177,13 +177,13 @@
         cursor: pointer;
         transition: all 0.2s ease;
     }
-    
+
     .time-range-btn.active {
         background: var(--primary-color);
         color: white;
         border-color: var(--primary-color);
     }
-    
+
     .performance-indicator {
         display: inline-flex;
         align-items: center;
@@ -193,7 +193,7 @@
         font-size: 0.75rem;
         font-weight: 500;
     }
-    
+
     .perf-excellent { background: #e8f5e8; color: #2e7d32; }
     .perf-good { background: #e3f2fd; color: #1565c0; }
     .perf-average { background: #fff3e0; color: #ef6c00; }
@@ -233,7 +233,7 @@
             <button class="time-range-btn {% if time_range == '1y' %}active{% endif %}" onclick="changeTimeRange('1y')">1 Year</button>
         </div>
     </div>
-    
+
     <div class="row g-3">
         <div class="col-md-3">
             <label class="form-label">Department</label>
@@ -283,7 +283,7 @@
             </span>
         </div>
     </div>
-    
+
     <div class="metric-card">
         <h3 class="metric-number">{{ metrics.avg_approval_time }}</h3>
         <p class="metric-label">Avg Approval Time (hours)</p>
@@ -294,7 +294,7 @@
             </span>
         </div>
     </div>
-    
+
     <div class="metric-card">
         <h3 class="metric-number">{{ metrics.approval_rate }}%</h3>
         <p class="metric-label">Approval Rate</p>
@@ -305,7 +305,7 @@
             </span>
         </div>
     </div>
-    
+
     <div class="metric-card">
         <h3 class="metric-number">{{ metrics.escalation_rate }}%</h3>
         <p class="metric-label">Escalation Rate</p>
@@ -316,7 +316,7 @@
             </span>
         </div>
     </div>
-    
+
     <div class="metric-card">
         <h3 class="metric-number">{{ metrics.sla_compliance }}%</h3>
         <p class="metric-label">SLA Compliance</p>
@@ -327,7 +327,7 @@
             </span>
         </div>
     </div>
-    
+
     <div class="metric-card">
         <h3 class="metric-number">{{ metrics.user_satisfaction }}%</h3>
         <p class="metric-label">User Satisfaction</p>
@@ -523,7 +523,7 @@ const statusChart = new Chart(statusCtx, {
         datasets: [{
             data: {{ status_chart.data | tojson }},
             backgroundColor: [
-                '#28a745', '#ffc107', '#17a2b8', 
+                '#28a745', '#ffc107', '#17a2b8',
                 '#dc3545', '#6c757d', '#e83e8c'
             ]
         }]
@@ -631,17 +631,17 @@ function applyFilters() {
     const department = document.getElementById('departmentFilter').value;
     const workflowType = document.getElementById('workflowTypeFilter').value;
     const status = document.getElementById('statusFilter').value;
-    
+
     const url = new URL(window.location);
     if (department) url.searchParams.set('department', department);
     else url.searchParams.delete('department');
-    
+
     if (workflowType) url.searchParams.set('workflow_type', workflowType);
     else url.searchParams.delete('workflow_type');
-    
+
     if (status) url.searchParams.set('status', status);
     else url.searchParams.delete('status');
-    
+
     window.location.href = url.toString();
 }
 
@@ -695,7 +695,7 @@ function showAlert(message, type) {
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     `;
     alertsContainer.appendChild(alert);
-    
+
     setTimeout(() => {
         alert.remove();
     }, 5000);

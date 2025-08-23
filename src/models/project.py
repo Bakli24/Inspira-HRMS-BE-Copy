@@ -14,71 +14,65 @@ class Project(Base):
 
     __tablename__ = "projects"
 
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    name: Mapped[str] = mapped_column(String(255), nullable=False, index=True) #ProjectName
-    project_code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False) #Project Number
-    description: Mapped[str | None] = mapped_column(Text) #ProjectDescription
-    oracle_project_id: Mapped[str | None] = mapped_column(String(100), unique=True)  # New column for Oracle project ID
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)  # ProjectName
+    project_code: Mapped[str] = mapped_column(
+        String(50), unique=True, nullable=False
+    )  # Project Number
+    description: Mapped[str | None] = mapped_column(Text)  # ProjectDescription
+    oracle_project_id: Mapped[str | None] = mapped_column(
+        String(100), unique=True
+    )  # New column for Oracle project ID
     # Client information
-    client_name: Mapped[str] = mapped_column(String(255), nullable=False) #PartyName
+    client_name: Mapped[str] = mapped_column(String(255), nullable=False)  # PartyName
     client_contact_email: Mapped[str | None] = mapped_column(String(255))
     client_contact_phone: Mapped[str | None] = mapped_column(String(20))
     domain: Mapped[str | None] = mapped_column(String(100))  # Technology domain
 
     # Project timeline
-    start_date: Mapped[date] = mapped_column(Date, nullable=False) #rojectStartDate
-    planned_end_date: Mapped[date | None] = mapped_column(Date)#ProjectEndDate
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)  # rojectStartDate
+    planned_end_date: Mapped[date | None] = mapped_column(Date)  # ProjectEndDate
     actual_end_date: Mapped[date | None] = mapped_column(Date)
 
     # Project team
     project_manager_id: Mapped[UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("employees.id")
-    )#"ProjectRole": "Project Manager" , "PersonId"
+    )  # "ProjectRole": "Project Manager" , "PersonId"
     technical_lead_id: Mapped[UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("employees.id")
     )
-    presales_id: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("employees.id")
-    )
-    sales_id: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("employees.id")
-    )
+    presales_id: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"))
+    sales_id: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"))
     delivery_head_id: Mapped[UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("employees.id")
-    )#"ProjectRole": "Delivery Head", "PersonId"
+    )  # "ProjectRole": "Delivery Head", "PersonId"
 
     # Location and status
-    location_id: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("locations.id")
-    )
+    location_id: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("locations.id"))
     status: Mapped[ProjectStatusEnum] = mapped_column(
         Enum(ProjectStatusEnum), default=ProjectStatusEnum.PLANNING
-    )#ProjectStatus
+    )  # ProjectStatus
 
     # Contract details
-    sow_document_url: Mapped[str | None] = mapped_column(
-        String(500)
-    )  # Statement of Work
+    sow_document_url: Mapped[str | None] = mapped_column(String(500))  # Statement of Work
     contract_value: Mapped[float | None] = mapped_column(Numeric(15, 2))
-    currency: Mapped[str] = mapped_column(String(3), default="USD") #ProjectCurrencyCode
+    currency: Mapped[str] = mapped_column(String(3), default="USD")  # ProjectCurrencyCode
 
     # Team size and effort
     planned_team_size: Mapped[int | None] = mapped_column()
     current_team_size: Mapped[int] = mapped_column(default=0)
 
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    is_billable: Mapped[bool] = mapped_column(Boolean, default=True)#"AssignmentType"
+    is_billable: Mapped[bool] = mapped_column(Boolean, default=True)  # "AssignmentType"
 
     # Audit fields
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow) #CreationDate
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)  # CreationDate
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
     created_by: Mapped[UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("employees.id")
-    )#"CreatedBy" string
+    )  # "CreatedBy" string
 
     # Relationships
     project_manager = relationship("Employee", foreign_keys=[project_manager_id])

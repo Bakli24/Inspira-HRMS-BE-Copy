@@ -1,10 +1,9 @@
 """Leave management routes for admin portal"""
 
-from uuid import UUID
-from fastapi import APIRouter, Depends, Query, Request, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select, func, or_, and_
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -12,7 +11,7 @@ from src.admin.dependencies.auth import require_admin
 from src.admin.services.pagination import PaginationParams, PaginationResult
 from src.db.database import get_async_session
 from src.models.employee import Employee
-from src.models.leave import LeaveApplication, LeaveType, LeaveStatus
+from src.models.leave import LeaveApplication, LeaveStatus, LeaveType
 
 router = APIRouter()
 templates = Jinja2Templates(directory="src/admin/templates")
@@ -30,10 +29,10 @@ async def leaves_list(
     leave_type: str = Query("", description="Filter by leave type"),
 ):
     """List all leave applications with pagination and search"""
-    
+
     # Create pagination params
     pagination = PaginationParams(page=page, per_page=per_page)
-    
+
     # Build base query with related data
     base_query = (
         select(LeaveApplication)
@@ -43,7 +42,7 @@ async def leaves_list(
         )
         .order_by(LeaveApplication.applied_on.desc())
     )
-    
+
     # Apply search filter
     if search:
         search_filter = f"%{search.lower()}%"
@@ -56,7 +55,7 @@ async def leaves_list(
                 LeaveApplication.reason.ilike(search_filter),
             )
         )
-    
+
     # Apply status filter
     if status:
         try:
@@ -64,30 +63,26 @@ async def leaves_list(
             base_query = base_query.where(LeaveApplication.status == status_enum)
         except ValueError:
             pass  # Invalid status, ignore filter
-    
+
     # Apply leave type filter
     if leave_type:
-        base_query = base_query.join(LeaveType).where(
-            LeaveType.id == leave_type
-        )
-    
+        base_query = base_query.join(LeaveType).where(LeaveType.id == leave_type)
+
     # Get total count
     count_query = select(func.count()).select_from(base_query.subquery())
     total_leaves = await db.scalar(count_query)
-    
+
     # Apply pagination
     leaves_query = base_query.offset(pagination.offset).limit(pagination.limit)
-    
+
     # Execute query
     leaves_result = await db.execute(leaves_query)
     leaves = leaves_result.scalars().all()
-    
+
     # Get leave types for filter dropdown
-    leave_types_result = await db.execute(
-        select(LeaveType).order_by(LeaveType.name)
-    )
+    leave_types_result = await db.execute(select(LeaveType).order_by(LeaveType.name))
     leave_types = leave_types_result.scalars().all()
-    
+
     # Prepare leave data
     leaves_data = []
     for leave in leaves:
@@ -107,13 +102,10 @@ async def leaves_list(
             "approver_comments": leave.reviewer_comments,
         }
         leaves_data.append(leave_data)
-    
+
     # Create pagination result
     pagination_result = PaginationResult(
-        items=leaves_data,
-        total=total_leaves or 0,
-        page=page,
-        per_page=per_page
+        items=leaves_data, total=total_leaves or 0, page=page, per_page=per_page
     )
 
     return templates.TemplateResponse(
@@ -141,7 +133,7 @@ async def leave_detail(
     db: AsyncSession = Depends(get_async_session),
 ):
     """View detailed information about a specific leave application"""
-    
+
     # Get the leave application
     leave_result = await db.execute(
         select(LeaveApplication)
@@ -166,8 +158,16 @@ async def leave_detail(
             "name": leave.employee.full_name if leave.employee else "Unknown",
             "employee_id": leave.employee.employee_id if leave.employee else "N/A",
             "email": leave.employee.email if leave.employee else "N/A",
-            "department": leave.employee.department.name if leave.employee and leave.employee.department else "Unknown",
-            "manager": leave.employee.manager_l1.full_name if leave.employee and leave.employee.manager_l1 else "No manager",
+            "department": (
+                leave.employee.department.name
+                if leave.employee and leave.employee.department
+                else "Unknown"
+            ),
+            "manager": (
+                leave.employee.manager_l1.full_name
+                if leave.employee and leave.employee.manager_l1
+                else "No manager"
+            ),
         },
         "leave_type": {
             "id": str(leave.leave_type_obj.id) if leave.leave_type_obj else None,
@@ -205,16 +205,14 @@ async def approve_leave(
     db: AsyncSession = Depends(get_async_session),
 ):
     """Approve a leave application"""
-    
+
     # Get the leave application
-    leave_result = await db.execute(
-        select(LeaveApplication).where(LeaveApplication.id == leave_id)
-    )
+    leave_result = await db.execute(select(LeaveApplication).where(LeaveApplication.id == leave_id))
     leave = leave_result.scalar_one_or_none()
 
     if not leave:
         raise HTTPException(status_code=404, detail="Leave application not found")
-    
+
     if leave.status != LeaveStatus.PENDING:
         raise HTTPException(status_code=400, detail="Only pending leaves can be approved")
 
@@ -223,9 +221,9 @@ async def approve_leave(
     leave.reviewed_on = leave.applied_on
     leave.reviewed_by_id = current_user.id
     leave.reviewer_comments = "Approved by admin"
-    
+
     await db.commit()
-    
+
     return templates.TemplateResponse(
         "leaves/detail.html",
         {
@@ -246,16 +244,14 @@ async def reject_leave(
     db: AsyncSession = Depends(get_async_session),
 ):
     """Reject a leave application"""
-    
+
     # Get the leave application
-    leave_result = await db.execute(
-        select(LeaveApplication).where(LeaveApplication.id == leave_id)
-    )
+    leave_result = await db.execute(select(LeaveApplication).where(LeaveApplication.id == leave_id))
     leave = leave_result.scalar_one_or_none()
 
     if not leave:
         raise HTTPException(status_code=404, detail="Leave application not found")
-    
+
     if leave.status != LeaveStatus.PENDING:
         raise HTTPException(status_code=400, detail="Only pending leaves can be rejected")
 
@@ -263,9 +259,9 @@ async def reject_leave(
     leave.status = LeaveStatus.REJECTED
     leave.reviewed_by_id = current_user.id
     leave.reviewer_comments = "Rejected by admin"
-    
+
     await db.commit()
-    
+
     return templates.TemplateResponse(
         "leaves/detail.html",
         {

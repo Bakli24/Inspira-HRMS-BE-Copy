@@ -1,19 +1,20 @@
 """Authentication routes for admin portal"""
 
-import bcrypt
 from datetime import datetime, timedelta
-from fastapi import APIRouter, Depends, Form, Request, status
+
+import bcrypt
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.admin.dependencies.auth import get_current_admin_user, require_admin
 from src.core.enums import AuditActionEnum
 from src.core.security import create_access_token
 from src.db.database import get_async_session
 from src.models.employee import Employee
 from src.models.rbac import AuditLog
-from src.admin.dependencies.auth import get_current_admin_user, require_admin
 
 router = APIRouter()
 templates = Jinja2Templates(directory="src/admin/templates")
@@ -22,9 +23,7 @@ templates = Jinja2Templates(directory="src/admin/templates")
 @router.get("/login", response_class=HTMLResponse)
 async def login_page(request: Request, error: str | None = None):
     """Admin login page"""
-    return templates.TemplateResponse(
-        "login.html", {"request": request, "error": error}
-    )
+    return templates.TemplateResponse("login.html", {"request": request, "error": error})
 
 
 @router.post("/login")
@@ -41,9 +40,9 @@ async def login_submit(
             select(Employee).where(
                 and_(
                     Employee.email == email,
-                    Employee.is_admin == True,
-                    Employee.is_system_user == True,
-                    Employee.is_active == True,
+                    Employee.is_admin is True,
+                    Employee.is_system_user is True,
+                    Employee.is_active is True,
                 )
             )
         )
@@ -82,9 +81,7 @@ async def login_submit(
             db.add(audit_log)
             await db.commit()
 
-            return RedirectResponse(
-                url="/admin/login?error=Invalid password", status_code=302
-            )
+            return RedirectResponse(url="/admin/login?error=Invalid password", status_code=302)
 
         # Create token
         token = create_access_token(subject=str(user.id))
@@ -112,9 +109,7 @@ async def login_submit(
         return response
 
     except Exception as e:
-        return RedirectResponse(
-            url=f"/admin/login?error=Login failed: {str(e)}", status_code=302
-        )
+        return RedirectResponse(url=f"/admin/login?error=Login failed: {str(e)}", status_code=302)
 
 
 @router.get("/logout")
@@ -135,7 +130,7 @@ async def logout(request: Request, db: AsyncSession = Depends(get_async_session)
             )
             db.add(audit_log)
             await db.commit()
-    except:
+    except Exception:
         pass  # Still allow logout even if we can't log it
 
     response = RedirectResponse(url="/admin/login", status_code=302)
@@ -145,9 +140,7 @@ async def logout(request: Request, db: AsyncSession = Depends(get_async_session)
 
 # JWT Token Generation Endpoints
 @router.get("/jwt-generator", response_class=HTMLResponse)
-async def jwt_generator_page(
-    request: Request, current_user: Employee = Depends(require_admin)
-):
+async def jwt_generator_page(request: Request, current_user: Employee = Depends(require_admin)):
     """JWT Token generator page"""
     return templates.TemplateResponse(
         "jwt-generator.html",
@@ -226,16 +219,12 @@ async def generate_jwt_token_by_credentials(
     try:
         # Find and authenticate the target user
         result = await db.execute(
-            select(Employee).where(
-                and_(Employee.email == email, Employee.is_active == True)
-            )
+            select(Employee).where(and_(Employee.email == email, Employee.is_active is True))
         )
         target_user = result.scalar_one_or_none()
 
         if not target_user:
-            return JSONResponse(
-                content={"error": "User not found or inactive"}, status_code=404
-            )
+            return JSONResponse(content={"error": "User not found or inactive"}, status_code=404)
 
         # Verify password
         if not target_user.password_hash or not bcrypt.checkpw(
@@ -289,9 +278,7 @@ async def get_users_for_jwt(
     """Get list of users for JWT token generation"""
     try:
         result = await db.execute(
-            select(Employee)
-            .where(Employee.is_active == True)
-            .order_by(Employee.full_name)
+            select(Employee).where(Employee.is_active is True).order_by(Employee.full_name)
         )
         users = result.scalars().all()
 
@@ -309,6 +296,4 @@ async def get_users_for_jwt(
         return JSONResponse(content={"users": users_data})
 
     except Exception as e:
-        return JSONResponse(
-            content={"error": f"Failed to fetch users: {str(e)}"}, status_code=500
-        )
+        return JSONResponse(content={"error": f"Failed to fetch users: {str(e)}"}, status_code=500)

@@ -6,35 +6,38 @@ All users have password: Inspira@123
 """
 
 import asyncio
-import sys
 import os
-import bcrypt
-from datetime import datetime, date
+import sys
+from datetime import date, datetime
 from uuid import uuid4
 
-# Add project root to path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '.'))
+import bcrypt
 
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
-from sqlalchemy.orm import sessionmaker
+# Add project root to path
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "."))
+
 from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.orm import sessionmaker
+
 from src.core.config import get_settings
+from src.core.enums import EmployeeStatusEnum, EmploymentTypeEnum, GenderEnum, MaritalStatusEnum
 from src.models.employee import Employee, EmployeeRole
 from src.models.rbac import Role
-from src.core.enums import EmployeeStatusEnum, EmploymentTypeEnum, GenderEnum, MaritalStatusEnum
 
 settings = get_settings()
+
 
 async def create_demo_users():
     """Create 15 diverse demo users for testing"""
     async_db_url = settings.database_url.replace("postgresql://", "postgresql+asyncpg://")
     engine = create_async_engine(async_db_url)
     AsyncSessionLocal = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    
+
     # Standard password for all demo users
     demo_password = "Inspira@123"
     password_hash = bcrypt.hashpw(demo_password.encode(), bcrypt.gensalt()).decode()
-    
+
     # Demo users data with international diversity
     demo_users_data = [
         # HR Team
@@ -58,7 +61,7 @@ async def create_demo_users():
             "nationality": "American",
             "employment_type": EmploymentTypeEnum.FULL_TIME,
             "role_name": "hr_manager",
-            "department": "Human Resources"
+            "department": "Human Resources",
         },
         {
             "employee_id": "HR002",
@@ -80,7 +83,7 @@ async def create_demo_users():
             "nationality": "Indian",
             "employment_type": EmploymentTypeEnum.FULL_TIME,
             "role_name": "hr_coordinator",
-            "department": "Human Resources"
+            "department": "Human Resources",
         },
         # Management Team
         {
@@ -103,7 +106,7 @@ async def create_demo_users():
             "nationality": "Spanish",
             "employment_type": EmploymentTypeEnum.FULL_TIME,
             "role_name": "department_manager",
-            "department": "Operations"
+            "department": "Operations",
         },
         {
             "employee_id": "MGR002",
@@ -125,7 +128,7 @@ async def create_demo_users():
             "nationality": "British",
             "employment_type": EmploymentTypeEnum.FULL_TIME,
             "role_name": "department_manager",
-            "department": "Technology"
+            "department": "Technology",
         },
         # Team Leads
         {
@@ -148,7 +151,7 @@ async def create_demo_users():
             "nationality": "Japanese",
             "employment_type": EmploymentTypeEnum.FULL_TIME,
             "role_name": "team_lead",
-            "department": "Development"
+            "department": "Development",
         },
         {
             "employee_id": "TL002",
@@ -170,7 +173,7 @@ async def create_demo_users():
             "nationality": "German",
             "employment_type": EmploymentTypeEnum.FULL_TIME,
             "role_name": "team_lead",
-            "department": "Engineering"
+            "department": "Engineering",
         },
         # Employees - International Mix
         {
@@ -193,7 +196,7 @@ async def create_demo_users():
             "nationality": "Emirati",
             "employment_type": EmploymentTypeEnum.FULL_TIME,
             "role_name": "employee",
-            "department": "Marketing"
+            "department": "Marketing",
         },
         {
             "employee_id": "EMP002",
@@ -215,7 +218,7 @@ async def create_demo_users():
             "nationality": "Australian",
             "employment_type": EmploymentTypeEnum.FULL_TIME,
             "role_name": "employee",
-            "department": "Sales"
+            "department": "Sales",
         },
         {
             "employee_id": "EMP003",
@@ -237,7 +240,7 @@ async def create_demo_users():
             "nationality": "Indian",
             "employment_type": EmploymentTypeEnum.FULL_TIME,
             "role_name": "employee",
-            "department": "Finance"
+            "department": "Finance",
         },
         {
             "employee_id": "EMP004",
@@ -259,7 +262,7 @@ async def create_demo_users():
             "nationality": "French",
             "employment_type": EmploymentTypeEnum.FULL_TIME,
             "role_name": "employee",
-            "department": "Design"
+            "department": "Design",
         },
         {
             "employee_id": "EMP005",
@@ -281,7 +284,7 @@ async def create_demo_users():
             "nationality": "Chinese",
             "employment_type": EmploymentTypeEnum.FULL_TIME,
             "role_name": "employee",
-            "department": "Research"
+            "department": "Research",
         },
         {
             "employee_id": "EMP006",
@@ -303,7 +306,7 @@ async def create_demo_users():
             "nationality": "Italian",
             "employment_type": EmploymentTypeEnum.PART_TIME,
             "role_name": "employee",
-            "department": "Content"
+            "department": "Content",
         },
         {
             "employee_id": "EMP007",
@@ -325,7 +328,7 @@ async def create_demo_users():
             "nationality": "Egyptian",
             "employment_type": EmploymentTypeEnum.FULL_TIME,
             "role_name": "employee",
-            "department": "Support"
+            "department": "Support",
         },
         {
             "employee_id": "EMP008",
@@ -347,7 +350,7 @@ async def create_demo_users():
             "nationality": "Polish",
             "employment_type": EmploymentTypeEnum.CONTRACT,
             "role_name": "employee",
-            "department": "Quality"
+            "department": "Quality",
         },
         {
             "employee_id": "EMP009",
@@ -369,30 +372,30 @@ async def create_demo_users():
             "nationality": "Mexican",
             "employment_type": EmploymentTypeEnum.FULL_TIME,
             "role_name": "employee",
-            "department": "Operations"
-        }
+            "department": "Operations",
+        },
     ]
-    
+
     async with AsyncSessionLocal() as session:
         print("👥 Creating Demo Users for HRMS Testing")
         print("=" * 50)
         print(f"🔐 All users will have password: {demo_password}")
         print("")
-        
+
         # Get available roles
         roles_result = await session.execute(select(Role).where(Role.is_active == True))
         available_roles = {role.name: role for role in roles_result.scalars().all()}
-        
+
         print(f"📋 Available roles: {', '.join(available_roles.keys())}")
         print("")
-        
+
         created_users = []
         role_assignments = []
-        
+
         for i, user_data in enumerate(demo_users_data, 1):
             role_name = user_data.pop("role_name")
             department = user_data.pop("department")
-            
+
             # Clean up data to match Employee model before creation
             # These fields are in the source data but not in the model
             country = user_data.pop("country", "N/A")
@@ -407,7 +410,7 @@ async def create_demo_users():
             if existing_user.scalar_one_or_none():
                 print(f"  ⏭️  User {user_data['email']} already exists")
                 continue
-            
+
             try:
                 # Create employee
                 employee = Employee(
@@ -419,22 +422,24 @@ async def create_demo_users():
                     status=EmployeeStatusEnum.ACTIVE,
                     date_joined=date.today(),
                     emergency_contact_name=f"{user_data['first_name']} Emergency Contact",
-                    emergency_contact_phone=user_data['phone'],
-                    emergency_contact_relation="Family"
+                    emergency_contact_phone=user_data["phone"],
+                    emergency_contact_relation="Family",
                 )
-                
+
                 session.add(employee)
                 await session.flush()  # Get the ID
-                
+
                 # Assign role if available
                 if role_name in available_roles:
                     role = available_roles[role_name]
                     # Use raw SQL to bypass the model mismatch for EmployeeRole
                     await session.execute(
-                        text("""
+                        text(
+                            """
                             INSERT INTO employee_roles (id, employee_id, role_id, is_active, effective_from, assigned_at)
                             VALUES (:id, :employee_id, :role_id, :is_active, :effective_from, :assigned_at)
-                        """),
+                        """
+                        ),
                         {
                             "id": uuid4(),
                             "employee_id": employee.id,
@@ -442,62 +447,72 @@ async def create_demo_users():
                             "is_active": True,
                             "effective_from": datetime.utcnow(),
                             "assigned_at": datetime.utcnow(),
-                        }
+                        },
                     )
-                    role_assignments.append((user_data['first_name'], user_data['last_name'], role.display_name))
-                
-                created_users.append((user_data['first_name'], user_data['last_name'], country, department))
-                
-                print(f"  ✅ Created: {user_data['first_name']} {user_data['last_name']} ({country}) - {role_name}")
-                
+                    role_assignments.append(
+                        (user_data["first_name"], user_data["last_name"], role.display_name)
+                    )
+
+                created_users.append(
+                    (user_data["first_name"], user_data["last_name"], country, department)
+                )
+
+                print(
+                    f"  ✅ Created: {user_data['first_name']} {user_data['last_name']} ({country}) - {role_name}"
+                )
+
             except Exception as e:
-                print(f"  ❌ Failed to create {user_data['first_name']} {user_data['last_name']}: {str(e)[:100]}...")
-        
+                print(
+                    f"  ❌ Failed to create {user_data['first_name']} {user_data['last_name']}: {str(e)[:100]}..."
+                )
+
         await session.commit()
-        
+
         # Final summary
         from sqlalchemy import func
+
         total_employees = await session.scalar(select(func.count(Employee.id)))
-        
+
         print(f"\n🎉 Demo Users Creation Complete!")
         print(f"📊 Summary:")
         print(f"   - Created {len(created_users)} new demo users")
         print(f"   - Assigned {len(role_assignments)} role assignments")
         print(f"   - Total employees in system: {total_employees}")
-        
+
         print(f"\n🌍 Users by Country:")
         countries = {}
         for first_name, last_name, country, dept in created_users:
             if country not in countries:
                 countries[country] = []
             countries[country].append(f"{first_name} {last_name}")
-        
+
         for country, users in countries.items():
             print(f"   🏳️  {country}: {len(users)} users")
             for user in users:
                 print(f"      - {user}")
-        
+
         print(f"\n🔑 Role Assignments:")
         role_counts = {}
         for first_name, last_name, role_name in role_assignments:
             if role_name not in role_counts:
                 role_counts[role_name] = []
             role_counts[role_name].append(f"{first_name} {last_name}")
-        
+
         for role, users in role_counts.items():
             print(f"   👤 {role}: {len(users)} users")
             for user in users:
                 print(f"      - {user}")
-        
+
         print(f"\n🔐 Login Information:")
         print(f"   Username: [any username from the list above]")
         print(f"   Password: {demo_password}")
         print(f"   Email: [any email from the list above]")
-        
+
         print(f"\n🔗 You can now test different role access at:")
         print(f"   - Login: http://localhost:8000/admin/login")
         print(f"   - Roles: http://localhost:8000/admin/roles")
         print(f"   - API: http://localhost:8000/docs")
+
 
 if __name__ == "__main__":
     asyncio.run(create_demo_users())

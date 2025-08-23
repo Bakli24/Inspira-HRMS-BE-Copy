@@ -48,9 +48,7 @@ class TestProductionReadiness:
 
             # Verify rollback worked - no employees should exist
             count = (
-                db_session.query(Employee)
-                .filter(Employee.employee_id.like("RESILIENCE%"))
-                .count()
+                db_session.query(Employee).filter(Employee.employee_id.like("RESILIENCE%")).count()
             )
             assert count == 0
 
@@ -332,7 +330,7 @@ class TestProductionReadiness:
             .join(Location, Employee.base_location_id == Location.id)
             .join(Project, Employee.current_project_id == Project.id)
             .filter(
-                Employee.is_manager == True,
+                Employee.is_manager is True,
                 Location.location_type == LocationTypeEnum.OFFICE,
                 Project.status == ProjectStatusEnum.ACTIVE,
             )
@@ -479,9 +477,7 @@ class TestProductionReadiness:
 
         # Verify data was stored as literal strings
         security_employees = (
-            db_session.query(Employee)
-            .filter(Employee.employee_id.like("SECURE%"))
-            .all()
+            db_session.query(Employee).filter(Employee.employee_id.like("SECURE%")).all()
         )
 
         assert len(security_employees) == len(malicious_inputs)
@@ -548,16 +544,12 @@ class TestProductionReadiness:
 
         # Verify all employees are properly linked
         project_employees = (
-            db_session.query(Employee)
-            .filter(Employee.current_project_id == project.id)
-            .all()
+            db_session.query(Employee).filter(Employee.current_project_id == project.id).all()
         )
         assert len(project_employees) == 5
 
         location_employees = (
-            db_session.query(Employee)
-            .filter(Employee.base_location_id == location.id)
-            .all()
+            db_session.query(Employee).filter(Employee.base_location_id == location.id).all()
         )
         assert len(location_employees) == 5
 
@@ -587,16 +579,12 @@ class TestProductionReadiness:
 
         # Verify consistency after move
         old_project_employees = (
-            db_session.query(Employee)
-            .filter(Employee.current_project_id == project.id)
-            .count()
+            db_session.query(Employee).filter(Employee.current_project_id == project.id).count()
         )
         assert old_project_employees == 0
 
         new_project_employees = (
-            db_session.query(Employee)
-            .filter(Employee.current_project_id == new_project.id)
-            .count()
+            db_session.query(Employee).filter(Employee.current_project_id == new_project.id).count()
         )
         assert new_project_employees == 5
 
@@ -649,11 +637,7 @@ class TestPerformanceBenchmarks:
                 username=f"query.perf{i}",
                 date_joined=date.today(),
                 is_manager=(i % 50 == 0),
-                status=(
-                    EmployeeStatusEnum.ACTIVE
-                    if i % 10 != 0
-                    else EmployeeStatusEnum.INACTIVE
-                ),
+                status=(EmployeeStatusEnum.ACTIVE if i % 10 != 0 else EmployeeStatusEnum.INACTIVE),
             )
             employees.append(employee)
 
@@ -664,9 +648,7 @@ class TestPerformanceBenchmarks:
         query_tests = [
             (
                 "Simple filter",
-                lambda: db_session.query(Employee)
-                .filter(Employee.is_manager == True)
-                .all(),
+                lambda: db_session.query(Employee).filter(Employee.is_manager is True).all(),
             ),
             (
                 "Count query",
@@ -686,10 +668,7 @@ class TestPerformanceBenchmarks:
             ),
             (
                 "Order by",
-                lambda: db_session.query(Employee)
-                .order_by(Employee.first_name)
-                .limit(100)
-                .all(),
+                lambda: db_session.query(Employee).order_by(Employee.first_name).limit(100).all(),
             ),
         ]
 

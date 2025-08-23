@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 class AuditLogResponse(BaseModel):
     """Response schema for audit log entries"""
-    
+
     id: UUID
     action: str
     description: str
@@ -26,7 +26,7 @@ class AuditLogResponse(BaseModel):
 
 class AuditLogListResponse(BaseModel):
     """Response schema for paginated audit log list"""
-    
+
     items: List[AuditLogResponse]
     total: int
     page: int
@@ -37,7 +37,7 @@ class AuditLogListResponse(BaseModel):
 
 class AuditActivityQuery(BaseModel):
     """Query parameters for audit activity endpoint"""
-    
+
     page: int = Field(default=1, ge=1)
     limit: int = Field(default=20, ge=1, le=100)
     action_filter: Optional[str] = None  # Comma-separated action types

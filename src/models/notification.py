@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Optional
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, JSON, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -17,12 +17,14 @@ if TYPE_CHECKING:
 
 class NotificationType(str, Enum):
     """Types of notifications"""
+
     ACTION = "ACTION"  # Requires user action
-    READ = "READ"     # Information/status update
+    READ = "READ"  # Information/status update
 
 
 class NotificationCategory(str, Enum):
     """Categories of notifications"""
+
     ATTENDANCE_REGULARIZATION = "ATTENDANCE_REGULARIZATION"
     COMP_OFF = "COMP_OFF"
     LEAVE_APPLICATION = "LEAVE_APPLICATION"
@@ -37,6 +39,7 @@ class NotificationCategory(str, Enum):
 
 class NotificationPriority(str, Enum):
     """Priority levels for notifications"""
+
     LOW = "LOW"
     NORMAL = "NORMAL"
     HIGH = "HIGH"
@@ -45,6 +48,7 @@ class NotificationPriority(str, Enum):
 
 class RegularizationReason(str, Enum):
     """Predefined reasons for attendance regularization"""
+
     PERSONAL_EMERGENCY = "PERSONAL_EMERGENCY"
     PLANNED_LEAVE = "PLANNED_LEAVE"
     CHANGE_IN_SHIFT = "CHANGE_IN_SHIFT"
@@ -56,7 +60,7 @@ class RegularizationReason(str, Enum):
 class Notification(Base):
     """
     Unified notification model for all system notifications.
-    
+
     Supports both action-required and informational notifications
     with comprehensive tracking and metadata.
     """
@@ -64,9 +68,7 @@ class Notification(Base):
     __tablename__ = "notifications"
 
     # Primary identification
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     # Recipient information
     recipient_id: Mapped[UUID] = mapped_column(
@@ -77,9 +79,7 @@ class Notification(Base):
     notification_type: Mapped[NotificationType] = mapped_column(
         String(10), nullable=False, index=True
     )
-    category: Mapped[NotificationCategory] = mapped_column(
-        String(50), nullable=False, index=True
-    )
+    category: Mapped[NotificationCategory] = mapped_column(String(50), nullable=False, index=True)
     priority: Mapped[NotificationPriority] = mapped_column(
         String(10), nullable=False, default=NotificationPriority.NORMAL, index=True
     )
@@ -88,27 +88,35 @@ class Notification(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
     action_text: Mapped[str | None] = mapped_column(String(100))  # Button text for actions
-    action_url: Mapped[str | None] = mapped_column(String(500))   # Deep link for actions
+    action_url: Mapped[str | None] = mapped_column(String(500))  # Deep link for actions
 
     # Reference to related entities
     approval_request_id: Mapped[int | None] = mapped_column(
         ForeignKey("approval_requests.id"), index=True
     )
-    reference_type: Mapped[str | None] = mapped_column(String(50))  # punch_record, leave_application, etc.
+    reference_type: Mapped[str | None] = mapped_column(
+        String(50)
+    )  # punch_record, leave_application, etc.
     reference_id: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True))
 
     # Status tracking
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
-    is_actioned: Mapped[bool] = mapped_column(Boolean, default=False, index=True)  # For action notifications
+    is_actioned: Mapped[bool] = mapped_column(
+        Boolean, default=False, index=True
+    )  # For action notifications
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     actioned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Expiry and scheduling
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
-    scheduled_for: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)  # Future delivery
+    scheduled_for: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), index=True
+    )  # Future delivery
 
     # Metadata and context
-    notification_metadata: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # Additional context data
+    notification_metadata: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON
+    )  # Additional context data
     tags: Mapped[list[str] | None] = mapped_column(JSON)  # Searchable tags
 
     # Sender information (optional, system notifications may not have sender)
@@ -121,7 +129,7 @@ class Notification(Base):
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
-        index=True
+        index=True,
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -132,17 +140,17 @@ class Notification(Base):
 
     # Relationships
     recipient: Mapped["Employee"] = relationship(
-        "Employee", 
-        foreign_keys=[recipient_id], 
+        "Employee",
+        foreign_keys=[recipient_id],
         back_populates="received_notifications",
-        lazy="selectin"  # Often needed to display sender info
+        lazy="selectin",  # Often needed to display sender info
     )
     sender: Mapped[Optional["Employee"]] = relationship(
-        "Employee", 
-        foreign_keys=[sender_id], 
+        "Employee",
+        foreign_keys=[sender_id],
         back_populates="sent_notifications",
         lazy="selectin",  # Often needed to display sender info
-        overlaps="recipient"
+        overlaps="recipient",
     )
 
     # Database indexes for performance
@@ -150,7 +158,9 @@ class Notification(Base):
         Index("ix_notifications_recipient_unread", "recipient_id", "is_read", "created_at"),
         Index("ix_notifications_recipient_type", "recipient_id", "notification_type", "category"),
         Index("ix_notifications_approval", "approval_request_id", "created_at"),
-        Index("ix_notifications_pending_actions", "recipient_id", "notification_type", "is_actioned"),
+        Index(
+            "ix_notifications_pending_actions", "recipient_id", "notification_type", "is_actioned"
+        ),
         Index("ix_notifications_expiry", "expires_at", "is_read"),
         Index("ix_notifications_scheduled", "scheduled_for", "created_at"),
         Index("ix_notifications_reference", "reference_type", "reference_id"),
@@ -182,8 +192,8 @@ class Notification(Base):
     def is_actionable(self) -> bool:
         """Check if notification requires action and is not yet actioned"""
         return (
-            self.notification_type == NotificationType.ACTION 
-            and not self.is_actioned 
+            self.notification_type == NotificationType.ACTION
+            and not self.is_actioned
             and not self.is_expired
         )
 
@@ -197,22 +207,24 @@ class AttendanceRegularizationRequest(Base):
     __tablename__ = "attendance_regularization_requests"
 
     # Primary identification
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     # Employee and date information
     employee_id: Mapped[UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("employees.id"), nullable=False, index=True
     )
-    punch_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    punch_date: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
 
     # Regularization details
     reason: Mapped[RegularizationReason] = mapped_column(String(50), nullable=False, index=True)
-    missing_punch_type: Mapped[str] = mapped_column(String(20), nullable=False)  # PUNCH_IN, PUNCH_OUT, BOTH
+    missing_punch_type: Mapped[str] = mapped_column(
+        String(20), nullable=False
+    )  # PUNCH_IN, PUNCH_OUT, BOTH
     requested_punch_in: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     requested_punch_out: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    
+
     # Request context
     description: Mapped[str | None] = mapped_column(Text)
     supporting_documents: Mapped[list[str] | None] = mapped_column(JSON)  # Document URLs/paths
@@ -243,7 +255,7 @@ class AttendanceRegularizationRequest(Base):
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
-        index=True
+        index=True,
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -255,12 +267,8 @@ class AttendanceRegularizationRequest(Base):
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Relationships
-    employee: Mapped["Employee"] = relationship(
-        "Employee", foreign_keys=[employee_id]
-    )
-    manager: Mapped[Optional["Employee"]] = relationship(
-        "Employee", foreign_keys=[manager_id]
-    )
+    employee: Mapped["Employee"] = relationship("Employee", foreign_keys=[employee_id])
+    manager: Mapped[Optional["Employee"]] = relationship("Employee", foreign_keys=[manager_id])
     # Workflow instance relationship removed - using lightweight approval system
 
     # Database indexes

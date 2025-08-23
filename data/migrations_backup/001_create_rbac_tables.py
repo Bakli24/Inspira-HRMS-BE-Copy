@@ -1,14 +1,16 @@
 """Create RBAC tables (simple approach)
 
 Revision ID: 001_simple
-Revises: 
+Revises:
 Create Date: 2025-07-22 16:00:00.000000
 
 """
+
 from typing import Sequence, Union
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "001"
@@ -19,7 +21,8 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     # Create all enum types using raw SQL
-    op.execute("""
+    op.execute(
+        """
         CREATE TYPE userstatusenum AS ENUM ('ACTIVE', 'INACTIVE', 'SUSPENDED', 'PENDING');
         CREATE TYPE roletypeenum AS ENUM ('EMPLOYEE', 'TEAM_LEAD', 'MANAGER', 'DEPARTMENT_HEAD', 'HR', 'HR_MANAGER', 'ADMIN', 'SUPER_ADMIN');
         CREATE TYPE moduleenum AS ENUM ('LEAVES', 'PUNCH', 'SHIFT', 'EMPLOYEE', 'DEPARTMENT', 'PROJECT', 'REGULARIZATION', 'COMP_OFF', 'REPORTS', 'SETTINGS');
@@ -27,10 +30,12 @@ def upgrade() -> None:
         CREATE TYPE permissionscopeenum AS ENUM ('SELF', 'TEAM', 'DEPARTMENT', 'ORGANIZATION', 'ALL');
         CREATE TYPE auditactionenum AS ENUM ('CREATE', 'READ', 'UPDATE', 'DELETE', 'LOGIN', 'LOGOUT', 'PERMISSION_CHECK', 'ROLE_ASSIGNED', 'ROLE_REVOKED');
         CREATE TYPE contexttypeenum AS ENUM ('DEPARTMENT', 'PROJECT', 'LOCATION', 'TIME_PERIOD');
-    """)
-    
+    """
+    )
+
     # Create departments table
-    op.execute("""
+    op.execute(
+        """
         CREATE TABLE departments (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             name VARCHAR(200) NOT NULL,
@@ -44,10 +49,12 @@ def upgrade() -> None:
             created_by UUID
         );
         CREATE INDEX ix_departments_name ON departments(name);
-    """)
-    
+    """
+    )
+
     # Create users table
-    op.execute("""
+    op.execute(
+        """
         CREATE TABLE users (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             employee_id VARCHAR(50) UNIQUE NOT NULL,
@@ -66,20 +73,24 @@ def upgrade() -> None:
         CREATE INDEX ix_users_email ON users(email);
         CREATE INDEX ix_users_employee_id ON users(employee_id);
         CREATE INDEX ix_users_username ON users(username);
-    """)
-    
+    """
+    )
+
     # Add foreign key constraints
-    op.execute("""
+    op.execute(
+        """
         ALTER TABLE users ADD CONSTRAINT fk_users_department_id FOREIGN KEY (department_id) REFERENCES departments(id);
         ALTER TABLE users ADD CONSTRAINT fk_users_manager_id FOREIGN KEY (manager_id) REFERENCES users(id);
         ALTER TABLE users ADD CONSTRAINT fk_users_created_by FOREIGN KEY (created_by) REFERENCES users(id);
         ALTER TABLE departments ADD CONSTRAINT fk_departments_department_head_id FOREIGN KEY (department_head_id) REFERENCES users(id);
         ALTER TABLE departments ADD CONSTRAINT fk_departments_created_by FOREIGN KEY (created_by) REFERENCES users(id);
         ALTER TABLE departments ADD CONSTRAINT fk_departments_parent_department_id FOREIGN KEY (parent_department_id) REFERENCES departments(id);
-    """)
-    
+    """
+    )
+
     # Create remaining RBAC tables
-    op.execute("""
+    op.execute(
+        """
         CREATE TABLE roles (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             name VARCHAR(100) UNIQUE NOT NULL,
@@ -96,9 +107,11 @@ def upgrade() -> None:
             FOREIGN KEY (created_by) REFERENCES users(id)
         );
         CREATE INDEX ix_roles_name ON roles(name);
-    """)
-    
-    op.execute("""
+    """
+    )
+
+    op.execute(
+        """
         CREATE TABLE permissions (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             name VARCHAR(100) UNIQUE NOT NULL,
@@ -121,9 +134,11 @@ def upgrade() -> None:
         CREATE INDEX ix_permissions_module ON permissions(module);
         CREATE INDEX ix_permission_module_action ON permissions(module, action);
         CREATE INDEX ix_permission_scope ON permissions(scope);
-    """)
-    
-    op.execute("""
+    """
+    )
+
+    op.execute(
+        """
         CREATE TABLE user_roles (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             user_id UUID NOT NULL,
@@ -146,9 +161,11 @@ def upgrade() -> None:
         );
         CREATE INDEX ix_user_role_active ON user_roles(user_id, is_active);
         CREATE INDEX ix_user_role_context ON user_roles(context_type, context_id);
-    """)
-    
-    op.execute("""
+    """
+    )
+
+    op.execute(
+        """
         CREATE TABLE role_permissions (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             role_id UUID NOT NULL,
@@ -169,9 +186,11 @@ def upgrade() -> None:
         );
         CREATE INDEX ix_role_permission_active ON role_permissions(role_id, is_active);
         CREATE INDEX ix_role_permission_granted ON role_permissions(is_granted);
-    """)
-    
-    op.execute("""
+    """
+    )
+
+    op.execute(
+        """
         CREATE TABLE resource_permissions (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             user_id UUID NOT NULL,
@@ -193,9 +212,11 @@ def upgrade() -> None:
         );
         CREATE INDEX ix_resource_permission_type ON resource_permissions(resource_type, resource_id);
         CREATE INDEX ix_resource_permission_user ON resource_permissions(user_id, is_active);
-    """)
-    
-    op.execute("""
+    """
+    )
+
+    op.execute(
+        """
         CREATE TABLE audit_logs (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             user_id UUID,
@@ -215,7 +236,8 @@ def upgrade() -> None:
         CREATE INDEX ix_audit_logs_timestamp ON audit_logs(timestamp);
         CREATE INDEX ix_audit_log_user_action ON audit_logs(user_id, action);
         CREATE INDEX ix_audit_log_resource ON audit_logs(resource_type, resource_id);
-    """)
+    """
+    )
 
 
 def downgrade() -> None:
@@ -228,9 +250,10 @@ def downgrade() -> None:
     op.execute("DROP TABLE IF EXISTS roles CASCADE;")
     op.execute("DROP TABLE IF EXISTS users CASCADE;")
     op.execute("DROP TABLE IF EXISTS departments CASCADE;")
-    
+
     # Drop enum types
-    op.execute("""
+    op.execute(
+        """
         DROP TYPE IF EXISTS contexttypeenum;
         DROP TYPE IF EXISTS auditactionenum;
         DROP TYPE IF EXISTS permissionscopeenum;
@@ -238,4 +261,5 @@ def downgrade() -> None:
         DROP TYPE IF EXISTS moduleenum;
         DROP TYPE IF EXISTS roletypeenum;
         DROP TYPE IF EXISTS userstatusenum;
-    """)
+    """
+    )

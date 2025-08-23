@@ -29,8 +29,8 @@
         </div>
         <div class="header-controls">
             <form method="get" class="search-form" id="filter-form">
-                <input type="text" 
-                       class="search-input" 
+                <input type="text"
+                       class="search-input"
                        name="search"
                        value="{{ current_search }}"
                        placeholder="Search employees..."
@@ -53,7 +53,7 @@
             </form>
         </div>
     </div>
-    
+
     <div class="table-container">
         <table class="data-table" id="employees-table">
             <thead>
@@ -158,22 +158,22 @@
                     </td>
                     <td>
                         <div class="action-buttons">
-                            <a href="/admin/employees/{{ employee.id }}" 
+                            <a href="/admin/employees/{{ employee.id }}"
                                class="table-action view"
                                title="View Details">
                                 <i class="fas fa-eye"></i>
                             </a>
-                            <a href="/admin/employees/{{ employee.id }}/edit" 
+                            <a href="/admin/employees/{{ employee.id }}/edit"
                                class="table-action edit"
                                title="Edit">
                                 <i class="fas fa-edit"></i>
                             </a>
-                            <a href="/admin/employees/{{ employee.id }}/assignments" 
+                            <a href="/admin/employees/{{ employee.id }}/assignments"
                                class="table-action info"
                                title="Manage Assignments">
                                 <i class="fas fa-tasks"></i>
                             </a>
-                            <button class="table-action delete" 
+                            <button class="table-action delete"
                                     onclick="deactivateEmployee('{{ employee.id }}')"
                                     title="Deactivate">
                                 <i class="fas fa-user-slash"></i>
@@ -199,8 +199,8 @@
             </tbody>
         </table>
     </div>
-    
-    
+
+
     <!-- Pagination -->
     {% set item_type = "employees" %}
     {% include "components/pagination.html" %}
@@ -604,62 +604,62 @@
         grid-template-columns: 1fr;
         gap: 1rem;
     }
-    
+
     .header-actions {
         width: 100%;
         justify-content: stretch;
     }
-    
+
     .action-btn {
         flex: 1;
         justify-content: center;
     }
-    
+
     .list-header {
         grid-template-columns: 1fr;
         gap: 1rem;
     }
-    
+
     .header-controls {
         width: 100%;
         justify-content: stretch;
     }
-    
+
     .search-form {
         flex-direction: column;
         gap: 0.5rem;
         width: 100%;
     }
-    
+
     .search-input, .filter-select {
         width: 100%;
         max-width: none;
     }
-    
+
     .data-table {
         font-size: 0.8125rem;
     }
-    
+
     .data-table th,
     .data-table td {
         padding: 0.5rem 0.75rem;
     }
-    
+
     .user-info {
         flex-direction: column;
         align-items: flex-start;
         gap: 0.5rem;
     }
-    
+
     .user-avatar {
         align-self: flex-start;
     }
-    
+
     .action-buttons {
         flex-wrap: wrap;
         gap: 0.25rem;
     }
-    
+
     .table-action {
         width: 28px;
         height: 28px;
@@ -672,42 +672,42 @@
         margin-bottom: 1rem;
         padding-bottom: 1rem;
     }
-    
+
     .page-title {
         font-size: 1.5rem;
     }
-    
+
     .list-header {
         padding: 1rem;
     }
-    
+
     .list-title {
         font-size: 1.125rem;
     }
-    
+
     .search-input, .filter-select {
         padding: 0.75rem;
         font-size: 0.875rem;
         min-height: 44px; /* Touch-friendly */
     }
-    
+
     .data-table th,
     .data-table td {
         padding: 0.5rem;
     }
-    
+
     .user-details {
         width: 100%;
     }
-    
+
     .user-name {
         font-size: 0.875rem;
     }
-    
+
     .user-email {
         font-size: 0.8125rem;
     }
-    
+
     /* Hide less important columns on very small screens */
     .data-table th:nth-child(3),
     .data-table td:nth-child(3),
@@ -747,10 +747,10 @@ function deactivateEmployee(employeeId) {
 document.addEventListener('DOMContentLoaded', function() {
     const searchInput = document.querySelector('input[name="search"]');
     const searchForm = document.querySelector('.search-form');
-    
+
     if (searchInput && searchForm) {
         let searchTimeout;
-        
+
         searchInput.addEventListener('input', function() {
             clearTimeout(searchTimeout);
             searchTimeout = setTimeout(() => {

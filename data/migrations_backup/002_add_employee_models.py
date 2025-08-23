@@ -5,10 +5,12 @@ Revises: 001
 Create Date: 2025-07-22 16:15:00.000000
 
 """
+
 from typing import Sequence, Union
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "002"
@@ -19,7 +21,8 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     # Create employee-specific enum types using raw SQL
-    op.execute("""
+    op.execute(
+        """
         CREATE TYPE employeestatusenum AS ENUM ('ACTIVE', 'INACTIVE', 'TERMINATED', 'ON_LEAVE', 'PROBATION');
         CREATE TYPE employmenttypeenum AS ENUM ('FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERN', 'CONSULTANT');
         CREATE TYPE genderenum AS ENUM ('MALE', 'FEMALE', 'OTHER', 'PREFER_NOT_TO_SAY');
@@ -27,10 +30,12 @@ def upgrade() -> None:
         CREATE TYPE projectstatusenum AS ENUM ('ACTIVE', 'COMPLETED', 'ON_HOLD', 'CANCELLED', 'PLANNING');
         CREATE TYPE gradelevelenum AS ENUM ('TRAINEE', 'JUNIOR', 'SENIOR', 'LEAD', 'PRINCIPAL', 'ARCHITECT', 'DIRECTOR', 'VP');
         CREATE TYPE locationtypeenum AS ENUM ('HEADQUARTERS', 'BRANCH_OFFICE', 'REMOTE_OFFICE', 'CLIENT_SITE', 'HOME_OFFICE');
-    """)
-    
+    """
+    )
+
     # Create countries table
-    op.execute("""
+    op.execute(
+        """
         CREATE TABLE countries (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             name VARCHAR(100) NOT NULL,
@@ -45,10 +50,12 @@ def upgrade() -> None:
             created_by UUID
         );
         CREATE INDEX ix_countries_name ON countries(name);
-    """)
-    
+    """
+    )
+
     # Create locations table
-    op.execute("""
+    op.execute(
+        """
         CREATE TABLE locations (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             name VARCHAR(200) NOT NULL,
@@ -73,10 +80,12 @@ def upgrade() -> None:
             FOREIGN KEY (country_id) REFERENCES countries(id)
         );
         CREATE INDEX ix_locations_name ON locations(name);
-    """)
-    
+    """
+    )
+
     # Create grades table
-    op.execute("""
+    op.execute(
+        """
         CREATE TABLE grades (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             name VARCHAR(100) NOT NULL,
@@ -95,10 +104,12 @@ def upgrade() -> None:
             FOREIGN KEY (parent_grade_id) REFERENCES grades(id)
         );
         CREATE INDEX ix_grades_name ON grades(name);
-    """)
-    
+    """
+    )
+
     # Create projects table
-    op.execute("""
+    op.execute(
+        """
         CREATE TABLE projects (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             name VARCHAR(255) NOT NULL,
@@ -131,10 +142,12 @@ def upgrade() -> None:
             FOREIGN KEY (location_id) REFERENCES locations(id)
         );
         CREATE INDEX ix_projects_name ON projects(name);
-    """)
-    
+    """
+    )
+
     # Create employees table
-    op.execute("""
+    op.execute(
+        """
         CREATE TABLE employees (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             employee_id VARCHAR(50) UNIQUE NOT NULL,
@@ -211,10 +224,12 @@ def upgrade() -> None:
         CREATE INDEX ix_employee_department ON employees(department_id);
         CREATE INDEX ix_employee_manager ON employees(manager_l1_id);
         CREATE INDEX ix_employee_date_joined ON employees(date_joined);
-    """)
-    
+    """
+    )
+
     # Add remaining foreign key constraints after all tables are created
-    op.execute("""
+    op.execute(
+        """
         ALTER TABLE countries ADD CONSTRAINT fk_countries_created_by FOREIGN KEY (created_by) REFERENCES employees(id);
         ALTER TABLE locations ADD CONSTRAINT fk_locations_created_by FOREIGN KEY (created_by) REFERENCES employees(id);
         ALTER TABLE grades ADD CONSTRAINT fk_grades_created_by FOREIGN KEY (created_by) REFERENCES employees(id);
@@ -224,12 +239,14 @@ def upgrade() -> None:
         ALTER TABLE projects ADD CONSTRAINT fk_projects_presales FOREIGN KEY (presales_id) REFERENCES employees(id);
         ALTER TABLE projects ADD CONSTRAINT fk_projects_sales FOREIGN KEY (sales_id) REFERENCES employees(id);
         ALTER TABLE projects ADD CONSTRAINT fk_projects_delivery_head FOREIGN KEY (delivery_head_id) REFERENCES employees(id);
-    """)
+    """
+    )
 
 
 def downgrade() -> None:
     # Drop foreign key constraints first
-    op.execute("""
+    op.execute(
+        """
         ALTER TABLE projects DROP CONSTRAINT IF EXISTS fk_projects_delivery_head;
         ALTER TABLE projects DROP CONSTRAINT IF EXISTS fk_projects_sales;
         ALTER TABLE projects DROP CONSTRAINT IF EXISTS fk_projects_presales;
@@ -239,17 +256,19 @@ def downgrade() -> None:
         ALTER TABLE grades DROP CONSTRAINT IF EXISTS fk_grades_created_by;
         ALTER TABLE locations DROP CONSTRAINT IF EXISTS fk_locations_created_by;
         ALTER TABLE countries DROP CONSTRAINT IF EXISTS fk_countries_created_by;
-    """)
-    
+    """
+    )
+
     # Drop tables in reverse order
     op.execute("DROP TABLE IF EXISTS employees CASCADE;")
     op.execute("DROP TABLE IF EXISTS projects CASCADE;")
     op.execute("DROP TABLE IF EXISTS grades CASCADE;")
     op.execute("DROP TABLE IF EXISTS locations CASCADE;")
     op.execute("DROP TABLE IF EXISTS countries CASCADE;")
-    
+
     # Drop enum types
-    op.execute("""
+    op.execute(
+        """
         DROP TYPE IF EXISTS locationtypeenum;
         DROP TYPE IF EXISTS gradelevelenum;
         DROP TYPE IF EXISTS projectstatusenum;
@@ -257,4 +276,5 @@ def downgrade() -> None:
         DROP TYPE IF EXISTS genderenum;
         DROP TYPE IF EXISTS employmenttypeenum;
         DROP TYPE IF EXISTS employeestatusenum;
-    """)
+    """
+    )

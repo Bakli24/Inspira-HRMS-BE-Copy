@@ -59,12 +59,12 @@
         gap: 1rem;
         text-align: center;
     }
-    
+
     .pagination {
         flex-wrap: wrap;
         justify-content: center;
     }
-    
+
     .pagination-btn {
         min-width: 36px;
         padding: 0.375rem 0.5rem;

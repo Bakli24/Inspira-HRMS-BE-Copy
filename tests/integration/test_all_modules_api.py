@@ -187,9 +187,7 @@ class TestProjectAPI:
         assert data["project_code"] == sample_project_data["project_code"]
         assert data["client_name"] == sample_project_data["client_name"]
         assert data["status"] == sample_project_data["status"]
-        assert float(data["contract_value"]) == float(
-            sample_project_data["contract_value"]
-        )
+        assert float(data["contract_value"]) == float(sample_project_data["contract_value"])
 
     def test_create_project_with_team(self, client: TestClient, db_session):
         """Test creating project with team assignments"""
@@ -233,9 +231,7 @@ class TestProjectAPI:
         assert data["project_manager_id"] == str(manager.id)
         assert data["technical_lead_id"] == str(tech_lead.id)
 
-    def test_project_status_transitions(
-        self, client: TestClient, db_session, sample_project_data
-    ):
+    def test_project_status_transitions(self, client: TestClient, db_session, sample_project_data):
         """Test project status lifecycle"""
         # Create project
         response = client.post("/api/v1/projects/", json=sample_project_data)
@@ -293,9 +289,7 @@ class TestProjectAPI:
             response = client.post("/api/v1/projects/", json=project_data)
             assert response.status_code == 201
             data = response.json()
-            assert float(data["contract_value"]) == float(
-                project_data["contract_value"]
-            )
+            assert float(data["contract_value"]) == float(project_data["contract_value"])
             assert data["currency"] == project_data["currency"]
 
     def test_project_search_and_filter(self, client: TestClient, db_session):
@@ -444,9 +438,7 @@ class TestShiftAPI:
             response = client.post("/api/v1/shifts/", json=shift_data)
             assert response.status_code == 201
             data = response.json()
-            assert (
-                abs(data["total_work_hours"] - scenario["expected_work_hours"]) < 0.01
-            )
+            assert abs(data["total_work_hours"] - scenario["expected_work_hours"]) < 0.01
 
     def test_shift_types_and_categories(self, client: TestClient):
         """Test different shift types and categories"""
@@ -535,9 +527,7 @@ class TestShiftAPI:
 class TestCrossModuleIntegration:
     """Test integration between different modules"""
 
-    def test_employee_location_project_integration(
-        self, client: TestClient, db_session
-    ):
+    def test_employee_location_project_integration(self, client: TestClient, db_session):
         """Test complete employee assignment with location and project"""
         # Create location
         location_data = {
@@ -599,9 +589,7 @@ class TestCrossModuleIntegration:
         assert employee_id in employee_ids
 
         # Check project has employee
-        project_detail_response = client.get(
-            f"/api/v1/projects/{project_id}?include_team=true"
-        )
+        project_detail_response = client.get(f"/api/v1/projects/{project_id}?include_team=true")
         assert project_detail_response.status_code == 200
         project_detail = project_detail_response.json()
         team_member_ids = [emp["id"] for emp in project_detail.get("team_members", [])]
@@ -648,9 +636,7 @@ class TestCrossModuleIntegration:
             }
 
             # This would be the shift assignment endpoint
-            assignment_response = client.post(
-                "/api/v1/shifts/assignments/", json=assignment_data
-            )
+            assignment_response = client.post("/api/v1/shifts/assignments/", json=assignment_data)
             # The response code depends on whether this endpoint exists
             # For now, we'll just verify the shift and employees were created
             assert shift_response.status_code == 201
@@ -707,9 +693,7 @@ class TestCrossModuleIntegration:
             }
             bulk_locations.append(location_data)
 
-        bulk_response = client.post(
-            "/api/v1/locations/bulk", json={"locations": bulk_locations}
-        )
+        bulk_response = client.post("/api/v1/locations/bulk", json={"locations": bulk_locations})
         # Response depends on whether bulk endpoint exists
         if bulk_response.status_code == 404:
             # If bulk endpoint doesn't exist, create individually

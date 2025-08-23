@@ -63,11 +63,15 @@ class AttendanceRegularizationCreateRequest(BaseModel):
 
     punch_date: date = Field(..., description="Date for which regularization is requested")
     reason: RegularizationReason = Field(..., description="Reason for regularization")
-    missing_punch_type: str = Field(..., description="Type of missing punch: PUNCH_IN, PUNCH_OUT, or BOTH")
+    missing_punch_type: str = Field(
+        ..., description="Type of missing punch: PUNCH_IN, PUNCH_OUT, or BOTH"
+    )
     requested_punch_in: Optional[datetime] = Field(None, description="Requested punch in time")
     requested_punch_out: Optional[datetime] = Field(None, description="Requested punch out time")
     description: Optional[str] = Field(None, description="Additional description or justification")
-    supporting_documents: Optional[list[str]] = Field(None, description="List of supporting document URLs")
+    supporting_documents: Optional[list[str]] = Field(
+        None, description="List of supporting document URLs"
+    )
 
     model_config = {
         "json_schema_extra": {
@@ -77,7 +81,7 @@ class AttendanceRegularizationCreateRequest(BaseModel):
                 "missing_punch_type": "PUNCH_OUT",
                 "requested_punch_out": "2024-01-15T18:00:00Z",
                 "description": "Left office at 6 PM but forgot to punch out due to urgent client call",
-                "supporting_documents": []
+                "supporting_documents": [],
             }
         }
     }
@@ -113,8 +117,12 @@ class AttendanceRegularizationResponse(BaseModel):
 class ManagerApprovalRequest(BaseModel):
     """Request model for manager approval actions"""
 
-    approved_punch_in: Optional[datetime] = Field(None, description="Manager-approved punch in time")
-    approved_punch_out: Optional[datetime] = Field(None, description="Manager-approved punch out time")
+    approved_punch_in: Optional[datetime] = Field(
+        None, description="Manager-approved punch in time"
+    )
+    approved_punch_out: Optional[datetime] = Field(
+        None, description="Manager-approved punch out time"
+    )
     comments: Optional[str] = Field(None, description="Manager comments on the decision")
 
     model_config = {
@@ -122,13 +130,14 @@ class ManagerApprovalRequest(BaseModel):
             "example": {
                 "approved_punch_in": "2024-01-15T09:00:00Z",
                 "approved_punch_out": "2024-01-15T18:00:00Z",
-                "comments": "Approved as requested. Valid business reason provided."
+                "comments": "Approved as requested. Valid business reason provided.",
             }
         }
     }
 
 
 # Notification creation schemas for internal use
+
 
 class CreateNotificationRequest(BaseModel):
     """Internal model for creating notifications"""
@@ -164,12 +173,15 @@ class NotificationTemplateData(BaseModel):
 
 # Bulk operation schemas
 
+
 class BulkNotificationMarkRequest(BaseModel):
     """Request model for bulk marking notifications"""
 
     notification_ids: list[UUID] = Field(..., description="List of notification IDs to mark")
     mark_as_read: bool = Field(True, description="Whether to mark as read")
-    mark_as_actioned: bool = Field(False, description="Whether to mark as actioned (for action notifications)")
+    mark_as_actioned: bool = Field(
+        False, description="Whether to mark as actioned (for action notifications)"
+    )
 
 
 class BulkNotificationResponse(BaseModel):
@@ -183,6 +195,7 @@ class BulkNotificationResponse(BaseModel):
 
 # Notification preference schemas
 
+
 class NotificationPreferences(BaseModel):
     """User notification preferences"""
 
@@ -194,7 +207,7 @@ class NotificationPreferences(BaseModel):
     attendance_alerts: bool = True
     approval_reminders: bool = True
     quiet_hours_start: Optional[str] = None  # "22:00"
-    quiet_hours_end: Optional[str] = None    # "08:00"
+    quiet_hours_end: Optional[str] = None  # "08:00"
     weekend_notifications: bool = False
 
 
@@ -214,6 +227,7 @@ class NotificationPreferencesUpdate(BaseModel):
 
 
 # Analytics schemas
+
 
 class NotificationAnalytics(BaseModel):
     """Notification analytics response"""
@@ -241,6 +255,7 @@ class NotificationSummary(BaseModel):
 
 
 # Search and filter schemas
+
 
 class NotificationSearchFilters(BaseModel):
     """Advanced filters for notification search"""

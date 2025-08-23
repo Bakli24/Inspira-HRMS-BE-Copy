@@ -16,7 +16,7 @@ class ModuleEnum(str, Enum):
     SETTINGS = "SETTINGS"
     HR = "HR"
     FINANCE = "FINANCE"
-    
+
     # Additional modules for audit logging
     AUTHENTICATION = "AUTHENTICATION"
     USER_MANAGEMENT = "USER_MANAGEMENT"

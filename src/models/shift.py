@@ -26,9 +26,7 @@ class Shift(Base):
     __tablename__ = "shifts"
 
     # Primary identification
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     # Shift identification and naming
     name: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
@@ -59,9 +57,7 @@ class Shift(Base):
     break_duration_minutes: Mapped[int | None] = mapped_column(
         default=0
     )  # Total break time in minutes
-    meal_break_duration_minutes: Mapped[int | None] = mapped_column(
-        default=0
-    )  # Meal break time
+    meal_break_duration_minutes: Mapped[int | None] = mapped_column(default=0)  # Meal break time
 
     # Shift type categorization
     shift_type: Mapped[str | None] = mapped_column(
@@ -146,9 +142,7 @@ class Shift(Base):
             return self.start_time <= check_time <= self.calculated_end_time
         else:
             # Overnight shift
-            return (
-                check_time >= self.start_time or check_time <= self.calculated_end_time
-            )
+            return check_time >= self.start_time or check_time <= self.calculated_end_time
 
     def get_shift_duration_on_date(self, date: datetime.date) -> timedelta:
         """Get the duration of shift that falls on a specific date"""
@@ -177,9 +171,7 @@ class EmployeeShiftMapping(Base):
 
     __tablename__ = "employee_shift_mappings"
 
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     employee_id: Mapped[UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("employees.id"), nullable=False
     )
@@ -188,9 +180,7 @@ class EmployeeShiftMapping(Base):
     )
 
     # Assignment period
-    effective_from: Mapped[datetime] = mapped_column(
-        DateTime, nullable=False, index=True
-    )
+    effective_from: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
     effective_to: Mapped[datetime | None] = mapped_column(DateTime, index=True)
 
     # Assignment details
@@ -231,9 +221,7 @@ class EmployeeShiftMapping(Base):
     # Ensure no overlapping assignments for same employee
     __table_args__ = (
         Index("ix_employee_shift_active", "employee_id", "is_active", "effective_from"),
-        Index(
-            "ix_employee_shift_period", "employee_id", "effective_from", "effective_to"
-        ),
+        Index("ix_employee_shift_period", "employee_id", "effective_from", "effective_to"),
     )
 
     def __repr__(self) -> str:

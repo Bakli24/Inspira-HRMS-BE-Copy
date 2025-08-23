@@ -6,34 +6,33 @@ Provides sanitization, validation, and industry-standard naming conventions.
 import hashlib
 import mimetypes
 import re
+import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
-# File header signatures for validation
-FILE_SIGNATURES = {
-    b'\x50\x4B\x03\x04': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',  # XLSX
-    b'\x50\x4B\x05\x06': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',  # XLSX empty
-    b'\xD0\xCF\x11\xE0': 'application/vnd.ms-excel',  # XLS
-    b'\x25\x50\x44\x46': 'application/pdf',  # PDF
-    b'\x89\x50\x4E\x47': 'image/png',  # PNG
-    b'\xFF\xD8\xFF': 'image/jpeg',  # JPEG
-    b'\x47\x49\x46\x38': 'image/gif',  # GIF
-}
-import io
 
+import defusedxml.ElementTree as ET
 import pandas as pd
+from defusedxml import defuse_stdlib
 from fastapi import HTTPException, UploadFile
 from openpyxl import load_workbook
-import defusedxml.ElementTree as ET
-from defusedxml import defuse_stdlib
-import zipfile
-import xml.etree.ElementTree as XMLElementTree
+
+from src.core.config import get_settings
 
 # Defuse XML processing globally to prevent XXE attacks
 defuse_stdlib()
 
-from src.core.config import get_settings
+# File header signatures for validation
+FILE_SIGNATURES = {
+    b"\x50\x4b\x03\x04": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",  # XLSX
+    b"\x50\x4b\x05\x06": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",  # XLSX empty
+    b"\xd0\xcf\x11\xe0": "application/vnd.ms-excel",  # XLS
+    b"\x25\x50\x44\x46": "application/pdf",  # PDF
+    b"\x89\x50\x4e\x47": "image/png",  # PNG
+    b"\xff\xd8\xff": "image/jpeg",  # JPEG
+    b"\x47\x49\x46\x38": "image/gif",  # GIF
+}
 
 
 class FileUploadService:
@@ -42,19 +41,19 @@ class FileUploadService:
     def __init__(self):
         self.settings = get_settings()
         self.media_root = Path(self.settings.media_root)
-        
+
         # Allowed MIME types mapping to extensions for security
         self.allowed_mime_types = {
-            '.xlsx': ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
-            '.xls': ['application/vnd.ms-excel'],
-            '.csv': ['text/csv', 'application/csv', 'text/plain'],
-            '.pdf': ['application/pdf'],
-            '.txt': ['text/plain'],
-            '.json': ['application/json', 'text/json'],
-            '.png': ['image/png'],
-            '.jpg': ['image/jpeg'],
-            '.jpeg': ['image/jpeg'],
-            '.gif': ['image/gif']
+            ".xlsx": ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+            ".xls": ["application/vnd.ms-excel"],
+            ".csv": ["text/csv", "application/csv", "text/plain"],
+            ".pdf": ["application/pdf"],
+            ".txt": ["text/plain"],
+            ".json": ["application/json", "text/json"],
+            ".png": ["image/png"],
+            ".jpg": ["image/jpeg"],
+            ".jpeg": ["image/jpeg"],
+            ".gif": ["image/gif"],
         }
 
     async def validate_file(self, file: UploadFile) -> dict[str, Any]:
@@ -127,9 +126,7 @@ class FileUploadService:
             "size": len(file_content),
         }
 
-    def generate_secure_filename(
-        self, original_filename: str, category: str = "uploads"
-    ) -> str:
+    def generate_secure_filename(self, original_filename: str, category: str = "uploads") -> str:
         """
         Generate industry-standard filename for audit and tracking
 
@@ -162,7 +159,9 @@ class FileUploadService:
         content_hash = "pending"
 
         # Construct filename
-        secure_filename = f"{category}_{timestamp}_{file_uuid}_{content_hash}_{sanitized_name}{extension}"
+        secure_filename = (
+            f"{category}_{timestamp}_{file_uuid}_{content_hash}_{sanitized_name}{extension}"
+        )
 
         return secure_filename
 
@@ -250,9 +249,7 @@ class FileUploadService:
             if "final_file_path" in locals() and final_file_path.exists():
                 final_file_path.unlink()
 
-            raise HTTPException(
-                status_code=500, detail=f"Failed to save file: {str(e)}"
-            )
+            raise HTTPException(status_code=500, detail=f"Failed to save file: {str(e)}")
 
     def _is_safe_filename(self, filename: str) -> bool:
         """Check if filename contains only safe characters"""
@@ -263,74 +260,75 @@ class FileUploadService:
     def _detect_mime_from_content(self, file_content: bytes) -> str:
         """
         Detect MIME type from file content using file signatures
-        
+
         Args:
             file_content: Raw file content
-            
+
         Returns:
             MIME type string or empty string if not detected
         """
         if len(file_content) < 4:
             return ""
-        
+
         # Check file signatures
         for signature, mime_type in FILE_SIGNATURES.items():
             if file_content.startswith(signature):
                 return mime_type
-        
+
         # Special checks for CSV and text files
         try:
             # Try to decode as text
-            text_content = file_content.decode('utf-8')
-            
+            text_content = file_content.decode("utf-8")
+
             # Check for CSV patterns
-            if '\n' in text_content and (',' in text_content or '\t' in text_content):
-                return 'text/csv'
-            
+            if "\n" in text_content and ("," in text_content or "\t" in text_content):
+                return "text/csv"
+
             # Default to plain text if it's valid UTF-8
-            return 'text/plain'
-            
+            return "text/plain"
+
         except UnicodeDecodeError:
             return ""
 
-    async def _perform_content_security_checks(self, file_content: bytes, file_extension: str, filename: str) -> None:
+    async def _perform_content_security_checks(
+        self, file_content: bytes, file_extension: str, filename: str
+    ) -> None:
         """
         Perform additional security checks based on file content
-        
+
         Args:
             file_content: Raw file content
             file_extension: File extension
             filename: Original filename
-            
+
         Raises:
             HTTPException: If security checks fail
         """
-        
+
         # Check for malicious patterns in file content
         dangerous_patterns = [
-            b'<script',  # JavaScript injection
-            b'javascript:',  # JavaScript URLs
-            b'vbscript:',  # VBScript URLs
-            b'<?php',  # PHP code
-            b'<%',  # ASP/JSP code
-            b'#!/',  # Shell script shebangs
-            b'\x00',  # Null bytes (potential bypass attempts)
+            b"<script",  # JavaScript injection
+            b"javascript:",  # JavaScript URLs
+            b"vbscript:",  # VBScript URLs
+            b"<?php",  # PHP code
+            b"<%",  # ASP/JSP code
+            b"#!/",  # Shell script shebangs
+            b"\x00",  # Null bytes (potential bypass attempts)
         ]
-        
+
         content_lower = file_content.lower()
         for pattern in dangerous_patterns:
             if pattern in content_lower:
                 raise HTTPException(
-                    status_code=400,
-                    detail=f"File contains potentially malicious content"
+                    status_code=400, detail="File contains potentially malicious content"
                 )
-        
+
         # XML/Office document specific checks for XXE protection
-        if file_extension in ['.xlsx', '.xls', '.xml']:
+        if file_extension in [".xlsx", ".xls", ".xml"]:
             await self._check_for_xxe_patterns(file_content)
-        
+
         # Additional checks for specific file types
-        if file_extension in ['.csv', '.txt']:
+        if file_extension in [".csv", ".txt"]:
             await self._validate_text_content(file_content)
 
     async def _check_for_xxe_patterns(self, file_content: bytes) -> None:
@@ -338,22 +336,21 @@ class FileUploadService:
         Check for XML External Entity (XXE) attack patterns
         """
         xxe_patterns = [
-            b'<!ENTITY',  # Entity definitions
-            b'SYSTEM',  # System entity references
-            b'file://',  # File protocol
-            b'http://',  # HTTP protocol in entities
-            b'https://',  # HTTPS protocol in entities
-            b'ftp://',  # FTP protocol
+            b"<!ENTITY",  # Entity definitions
+            b"SYSTEM",  # System entity references
+            b"file://",  # File protocol
+            b"http://",  # HTTP protocol in entities
+            b"https://",  # HTTPS protocol in entities
+            b"ftp://",  # FTP protocol
         ]
-        
+
         content_lower = file_content.lower()
         for pattern in xxe_patterns:
             if pattern in content_lower:
                 # More specific check - only flag if it's in XML context
-                if b'<?xml' in content_lower or b'<xml' in content_lower:
+                if b"<?xml" in content_lower or b"<xml" in content_lower:
                     raise HTTPException(
-                        status_code=400,
-                        detail="File contains potentially dangerous XML entities"
+                        status_code=400, detail="File contains potentially dangerous XML entities"
                     )
 
     async def _validate_text_content(self, file_content: bytes) -> None:
@@ -362,20 +359,16 @@ class FileUploadService:
         """
         try:
             # Attempt to decode as UTF-8
-            text_content = file_content.decode('utf-8')
-            
+            text_content = file_content.decode("utf-8")
+
             # Check for excessive line length (potential DoS)
-            for line in text_content.split('\n'):
+            for line in text_content.split("\n"):
                 if len(line) > 10000:  # 10KB per line max
                     raise HTTPException(
-                        status_code=400,
-                        detail="File contains excessively long lines"
+                        status_code=400, detail="File contains excessively long lines"
                     )
         except UnicodeDecodeError:
-            raise HTTPException(
-                status_code=400,
-                detail="File contains invalid UTF-8 encoding"
-            )
+            raise HTTPException(status_code=400, detail="File contains invalid UTF-8 encoding")
 
     def _sanitize_filename(self, filename: str) -> str:
         """Sanitize filename by removing/replacing unsafe characters"""
@@ -393,25 +386,25 @@ class FileUploadService:
         try:
             # First, scan the Excel file for malicious content
             self._scan_excel_security(file_path)
-            
+
             # Try opening with openpyxl using secure configuration
             workbook = load_workbook(
-                file_path, 
-                read_only=True,        # Read-only mode for security
-                data_only=True,        # Ignore formulas, get values only
-                keep_links=False       # Disable external links
+                file_path,
+                read_only=True,  # Read-only mode for security
+                data_only=True,  # Ignore formulas, get values only
+                keep_links=False,  # Disable external links
             )
-            
+
             # Check for suspicious worksheet names or content
             self._validate_excel_structure(workbook)
-            
+
             workbook.close()
 
             # Also try with pandas to ensure compatibility
             df = pd.read_excel(
-                file_path, 
-                nrows=5,               # Just read first 5 rows for verification
-                engine='openpyxl'      # Use openpyxl engine for consistency
+                file_path,
+                nrows=5,  # Just read first 5 rows for verification
+                engine="openpyxl",  # Use openpyxl engine for consistency
             )
 
             if df.empty:
@@ -429,27 +422,29 @@ class FileUploadService:
         """
         try:
             # Excel files are ZIP archives, scan the internal structure
-            with zipfile.ZipFile(file_path, 'r') as zip_file:
+            with zipfile.ZipFile(file_path, "r") as zip_file:
                 zip_contents = zip_file.namelist()
-                
+
                 # Check for macro-enabled content
                 macro_indicators = [
-                    'xl/vbaProject.bin',     # VBA macros
-                    'xl/macrosheets/',       # Macro sheets
-                    'xl/dialogsheets/',      # Dialog sheets
-                    'word/vbaProject.bin',   # Word macros (if it's actually a Word doc)
+                    "xl/vbaProject.bin",  # VBA macros
+                    "xl/macrosheets/",  # Macro sheets
+                    "xl/dialogsheets/",  # Dialog sheets
+                    "word/vbaProject.bin",  # Word macros (if it's actually a Word doc)
                 ]
-                
+
                 for indicator in macro_indicators:
                     if any(indicator in path for path in zip_contents):
                         raise HTTPException(
                             status_code=400,
-                            detail="Excel file contains macros or VBA code, which is not allowed"
+                            detail="Excel file contains macros or VBA code, which is not allowed",
                         )
-                
+
                 # Scan worksheet XML files for dangerous formulas
-                worksheet_files = [f for f in zip_contents if f.startswith('xl/worksheets/') and f.endswith('.xml')]
-                
+                worksheet_files = [
+                    f for f in zip_contents if f.startswith("xl/worksheets/") and f.endswith(".xml")
+                ]
+
                 for worksheet_file in worksheet_files:
                     try:
                         with zip_file.open(worksheet_file) as ws_file:
@@ -459,15 +454,15 @@ class FileUploadService:
                         # If we can't read a worksheet, it might be suspicious
                         raise HTTPException(
                             status_code=400,
-                            detail="Excel file contains unreadable or corrupted worksheet data"
+                            detail="Excel file contains unreadable or corrupted worksheet data",
                         )
-                
+
                 # Check shared strings for suspicious content
-                if 'xl/sharedStrings.xml' in zip_contents:
+                if "xl/sharedStrings.xml" in zip_contents:
                     try:
-                        with zip_file.open('xl/sharedStrings.xml') as ss_file:
+                        with zip_file.open("xl/sharedStrings.xml") as ss_file:
                             xml_content = ss_file.read()
-                            self._scan_xml_content_for_threats(xml_content, 'sharedStrings.xml')
+                            self._scan_xml_content_for_threats(xml_content, "sharedStrings.xml")
                     except Exception:
                         pass  # Not critical if shared strings can't be read
 
@@ -485,54 +480,52 @@ class FileUploadService:
         """
         try:
             # Convert to string for pattern matching
-            xml_str = xml_content.decode('utf-8', errors='ignore').lower()
-            
+            xml_str = xml_content.decode("utf-8", errors="ignore").lower()
+
             # Dangerous formula patterns
             dangerous_patterns = [
-                'cmd',               # Command execution
-                'powershell',        # PowerShell
-                'system(',           # System calls
-                'exec(',             # Execute commands
-                'eval(',             # Code evaluation
-                'shell(',            # Shell commands
-                'hyperlink(',        # Potentially dangerous hyperlinks
-                'dde(',              # DDE (Dynamic Data Exchange)
-                'document.write',    # JavaScript
-                '<script',           # Script tags
-                'javascript:',       # JavaScript URLs
-                'file://',           # File protocol
-                'ftp://',            # FTP protocol
-                '\x00',              # Null bytes
+                "cmd",  # Command execution
+                "powershell",  # PowerShell
+                "system(",  # System calls
+                "exec(",  # Execute commands
+                "eval(",  # Code evaluation
+                "shell(",  # Shell commands
+                "hyperlink(",  # Potentially dangerous hyperlinks
+                "dde(",  # DDE (Dynamic Data Exchange)
+                "document.write",  # JavaScript
+                "<script",  # Script tags
+                "javascript:",  # JavaScript URLs
+                "file://",  # File protocol
+                "ftp://",  # FTP protocol
+                "\x00",  # Null bytes
             ]
-            
+
             for pattern in dangerous_patterns:
                 if pattern in xml_str:
                     raise HTTPException(
                         status_code=400,
-                        detail=f"Excel file contains potentially malicious content in {filename}"
+                        detail=f"Excel file contains potentially malicious content in {filename}",
                     )
-            
+
             # Parse XML safely using defusedxml to check for XXE
             try:
                 ET.fromstring(xml_content)
             except ET.XMLSyntaxError:
                 # This might be suspicious if the file seemed valid before
                 raise HTTPException(
-                    status_code=400,
-                    detail=f"Excel file contains malformed XML in {filename}"
+                    status_code=400, detail=f"Excel file contains malformed XML in {filename}"
                 )
             except Exception as e:
-                if 'entity' in str(e).lower() or 'dtd' in str(e).lower():
+                if "entity" in str(e).lower() or "dtd" in str(e).lower():
                     raise HTTPException(
-                        status_code=400,
-                        detail="Excel file contains dangerous XML entities"
+                        status_code=400, detail="Excel file contains dangerous XML entities"
                     )
-        
+
         except UnicodeDecodeError:
             # Binary content might be suspicious in XML files
             raise HTTPException(
                 status_code=400,
-                detail=f"Excel file contains suspicious binary content in {filename}"
+                detail=f"Excel file contains suspicious binary content in {filename}",
             )
 
     def _validate_excel_structure(self, workbook) -> None:
@@ -546,20 +539,22 @@ class FileUploadService:
                 if not self._is_safe_sheet_name(sheet_name):
                     raise HTTPException(
                         status_code=400,
-                        detail=f"Excel file contains suspicious worksheet name: {sheet_name}"
+                        detail=f"Excel file contains suspicious worksheet name: {sheet_name}",
                     )
-                
+
                 # Limit number of worksheets to prevent DoS
                 if len(workbook.sheetnames) > 50:
                     raise HTTPException(
                         status_code=400,
-                        detail="Excel file contains too many worksheets (max 50 allowed)"
+                        detail="Excel file contains too many worksheets (max 50 allowed)",
                     )
-        
+
         except HTTPException:
             raise
         except Exception as e:
-            raise HTTPException(status_code=400, detail=f"Failed to validate Excel structure: {str(e)}")
+            raise HTTPException(
+                status_code=400, detail=f"Failed to validate Excel structure: {str(e)}"
+            )
 
     def _is_safe_sheet_name(self, sheet_name: str) -> bool:
         """
@@ -567,20 +562,32 @@ class FileUploadService:
         """
         if not sheet_name or len(sheet_name) > 100:
             return False
-        
+
         # Check for suspicious patterns in sheet names
         dangerous_patterns = [
-            'macro', 'vba', 'script', 'cmd', 'powershell', 'system',
-            'exec', 'eval', 'shell', '<', '>', '&', '"', "'",
-            '\x00', '\r', '\n'
+            "macro",
+            "vba",
+            "script",
+            "cmd",
+            "powershell",
+            "system",
+            "exec",
+            "eval",
+            "shell",
+            "<",
+            ">",
+            "&",
+            '"',
+            "'",
+            "\x00",
+            "\r",
+            "\n",
         ]
-        
+
         sheet_lower = sheet_name.lower()
         return not any(pattern in sheet_lower for pattern in dangerous_patterns)
 
-    def get_file_info(
-        self, filename: str, category: str = "uploads"
-    ) -> dict[str, Any] | None:
+    def get_file_info(self, filename: str, category: str = "uploads") -> dict[str, Any] | None:
         """Get information about a stored file"""
         file_path = self.media_root / category / filename
 

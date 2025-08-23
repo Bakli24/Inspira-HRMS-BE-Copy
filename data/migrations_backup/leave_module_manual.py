@@ -8,9 +8,10 @@ Create Date: 2025-07-24 23:50:00.000000
 
 from typing import Sequence, Union
 
-from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
+
+from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "leave_module_manual"
@@ -22,9 +23,13 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     # Create enum types
     op.execute("CREATE TYPE holidaytype AS ENUM ('ALL', 'OPTIONAL')")
-    op.execute("CREATE TYPE leavetype AS ENUM ('ANNUAL', 'SICK', 'MATERNITY', 'PATERNITY', 'EMERGENCY', 'UNPAID', 'COMP_OFF', 'OTHER')")
-    op.execute("CREATE TYPE leavestatus AS ENUM ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'WITHDRAWN')")
-    
+    op.execute(
+        "CREATE TYPE leavetype AS ENUM ('ANNUAL', 'SICK', 'MATERNITY', 'PATERNITY', 'EMERGENCY', 'UNPAID', 'COMP_OFF', 'OTHER')"
+    )
+    op.execute(
+        "CREATE TYPE leavestatus AS ENUM ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'WITHDRAWN')"
+    )
+
     # Create holidays table
     op.create_table(
         "holidays",
@@ -45,7 +50,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["updated_by_id"], ["employees.id"]),
         sa.PrimaryKeyConstraint("holiday_id"),
     )
-    
+
     # Create indexes for holidays
     op.create_index("ix_holidays_name", "holidays", ["name"])
     op.create_index("ix_holidays_holiday_date", "holidays", ["holiday_date"])
@@ -55,13 +60,27 @@ def upgrade() -> None:
     op.create_index("ix_holidays_date_location", "holidays", ["holiday_date", "location_id"])
     op.create_index("ix_holidays_type_active", "holidays", ["type", "is_active"])
     op.create_index("ix_holidays_date_active", "holidays", ["holiday_date", "is_active"])
-    
+
     # Create leave_balances table
     op.create_table(
         "leave_balances",
         sa.Column("id", sa.UUID(), nullable=False),
         sa.Column("employee_id", sa.UUID(), nullable=False),
-        sa.Column("leave_type", postgresql.ENUM("ANNUAL", "SICK", "MATERNITY", "PATERNITY", "EMERGENCY", "UNPAID", "COMP_OFF", "OTHER", name="leavetype"), nullable=False),
+        sa.Column(
+            "leave_type",
+            postgresql.ENUM(
+                "ANNUAL",
+                "SICK",
+                "MATERNITY",
+                "PATERNITY",
+                "EMERGENCY",
+                "UNPAID",
+                "COMP_OFF",
+                "OTHER",
+                name="leavetype",
+            ),
+            nullable=False,
+        ),
         sa.Column("year", sa.Integer(), nullable=False),
         sa.Column("total_entitled", sa.Float(), nullable=True),
         sa.Column("used", sa.Float(), nullable=True),
@@ -73,7 +92,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["employee_id"], ["employees.id"]),
         sa.PrimaryKeyConstraint("id"),
     )
-    
+
     # Create indexes for leave_balances
     op.create_index("ix_leave_balances_employee_id", "leave_balances", ["employee_id"])
     op.create_index("ix_leave_balances_leave_type", "leave_balances", ["leave_type"])
@@ -81,14 +100,33 @@ def upgrade() -> None:
     op.create_index("ix_leave_balances_is_active", "leave_balances", ["is_active"])
     op.create_index("ix_leave_balances_employee_year", "leave_balances", ["employee_id", "year"])
     op.create_index("ix_leave_balances_type_year", "leave_balances", ["leave_type", "year"])
-    op.create_index("ix_leave_balances_unique", "leave_balances", ["employee_id", "leave_type", "year"], unique=True)
-    
+    op.create_index(
+        "ix_leave_balances_unique",
+        "leave_balances",
+        ["employee_id", "leave_type", "year"],
+        unique=True,
+    )
+
     # Create leave_applications table
     op.create_table(
         "leave_applications",
         sa.Column("id", sa.UUID(), nullable=False),
         sa.Column("employee_id", sa.UUID(), nullable=False),
-        sa.Column("leave_type", postgresql.ENUM("ANNUAL", "SICK", "MATERNITY", "PATERNITY", "EMERGENCY", "UNPAID", "COMP_OFF", "OTHER", name="leavetype"), nullable=False),
+        sa.Column(
+            "leave_type",
+            postgresql.ENUM(
+                "ANNUAL",
+                "SICK",
+                "MATERNITY",
+                "PATERNITY",
+                "EMERGENCY",
+                "UNPAID",
+                "COMP_OFF",
+                "OTHER",
+                name="leavetype",
+            ),
+            nullable=False,
+        ),
         sa.Column("start_date", sa.Date(), nullable=False),
         sa.Column("end_date", sa.Date(), nullable=False),
         sa.Column("total_days", sa.Float(), nullable=False),
@@ -96,7 +134,13 @@ def upgrade() -> None:
         sa.Column("reason", sa.Text(), nullable=True),
         sa.Column("emergency_contact", sa.String(length=255), nullable=True),
         sa.Column("supporting_documents", sa.Text(), nullable=True),
-        sa.Column("status", postgresql.ENUM("PENDING", "APPROVED", "REJECTED", "CANCELLED", "WITHDRAWN", name="leavestatus"), nullable=False),
+        sa.Column(
+            "status",
+            postgresql.ENUM(
+                "PENDING", "APPROVED", "REJECTED", "CANCELLED", "WITHDRAWN", name="leavestatus"
+            ),
+            nullable=False,
+        ),
         sa.Column("applied_on", sa.DateTime(), nullable=False),
         sa.Column("reviewed_by_id", sa.UUID(), nullable=True),
         sa.Column("reviewed_on", sa.DateTime(), nullable=True),
@@ -113,7 +157,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["hr_approved_by_id"], ["employees.id"]),
         sa.PrimaryKeyConstraint("id"),
     )
-    
+
     # Create indexes for leave_applications
     op.create_index("ix_leave_applications_employee_id", "leave_applications", ["employee_id"])
     op.create_index("ix_leave_applications_leave_type", "leave_applications", ["leave_type"])
@@ -121,10 +165,20 @@ def upgrade() -> None:
     op.create_index("ix_leave_applications_end_date", "leave_applications", ["end_date"])
     op.create_index("ix_leave_applications_status", "leave_applications", ["status"])
     op.create_index("ix_leave_applications_is_active", "leave_applications", ["is_active"])
-    op.create_index("ix_leave_applications_employee_dates", "leave_applications", ["employee_id", "start_date", "end_date"])
-    op.create_index("ix_leave_applications_status_date", "leave_applications", ["status", "applied_on"])
-    op.create_index("ix_leave_applications_type_status", "leave_applications", ["leave_type", "status"])
-    op.create_index("ix_leave_applications_date_range", "leave_applications", ["start_date", "end_date"])
+    op.create_index(
+        "ix_leave_applications_employee_dates",
+        "leave_applications",
+        ["employee_id", "start_date", "end_date"],
+    )
+    op.create_index(
+        "ix_leave_applications_status_date", "leave_applications", ["status", "applied_on"]
+    )
+    op.create_index(
+        "ix_leave_applications_type_status", "leave_applications", ["leave_type", "status"]
+    )
+    op.create_index(
+        "ix_leave_applications_date_range", "leave_applications", ["start_date", "end_date"]
+    )
 
 
 def downgrade() -> None:
@@ -140,7 +194,7 @@ def downgrade() -> None:
     op.drop_index("ix_leave_applications_leave_type", "leave_applications")
     op.drop_index("ix_leave_applications_employee_id", "leave_applications")
     op.drop_table("leave_applications")
-    
+
     # Drop leave_balances table and indexes
     op.drop_index("ix_leave_balances_unique", "leave_balances")
     op.drop_index("ix_leave_balances_type_year", "leave_balances")
@@ -150,7 +204,7 @@ def downgrade() -> None:
     op.drop_index("ix_leave_balances_leave_type", "leave_balances")
     op.drop_index("ix_leave_balances_employee_id", "leave_balances")
     op.drop_table("leave_balances")
-    
+
     # Drop holidays table and indexes
     op.drop_index("ix_holidays_date_active", "holidays")
     op.drop_index("ix_holidays_type_active", "holidays")
@@ -161,7 +215,7 @@ def downgrade() -> None:
     op.drop_index("ix_holidays_holiday_date", "holidays")
     op.drop_index("ix_holidays_name", "holidays")
     op.drop_table("holidays")
-    
+
     # Drop enum types
     op.execute("DROP TYPE leavestatus")
     op.execute("DROP TYPE leavetype")

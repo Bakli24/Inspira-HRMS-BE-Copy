@@ -1,7 +1,7 @@
 /**
  * Inspira HRMS Admin Portal - Core JavaScript
  * Version: 2.0.0 - OPTIMIZED
- * 
+ *
  * Streamlined admin functionality using component library
  */
 
@@ -20,7 +20,7 @@ class AdminPortal {
         // Mobile sidebar toggle
         const sidebarToggle = document.querySelector('.sidebar-toggle');
         const sidebar = document.querySelector('.sidebar');
-        
+
         if (sidebarToggle && sidebar) {
             sidebarToggle.addEventListener('click', () => {
                 sidebar.classList.toggle('sidebar-open');
@@ -70,7 +70,7 @@ class AdminPortal {
                 e.preventDefault();
                 const message = btn.dataset.confirm || 'Are you sure?';
                 const type = btn.dataset.confirmType || 'warning';
-                
+
                 const confirmed = await Components.confirm(message, { type });
                 if (confirmed) {
                     if (btn.tagName === 'A') {
@@ -85,23 +85,23 @@ class AdminPortal {
 
     initAutoRefresh() {
         const autoRefreshElements = document.querySelectorAll('[data-auto-refresh]');
-        
+
         autoRefreshElements.forEach(element => {
             const interval = parseInt(element.dataset.autoRefresh) || 30000;
             const url = element.dataset.refreshUrl || window.location.href;
-            
+
             setInterval(async () => {
                 try {
                     const response = await fetch(url, {
                         headers: { 'X-Requested-With': 'XMLHttpRequest' }
                     });
-                    
+
                     if (response.ok) {
                         const data = await response.text();
                         const parser = new DOMParser();
                         const doc = parser.parseFromString(data, 'text/html');
                         const newElement = doc.querySelector(`#${element.id}`);
-                        
+
                         if (newElement) {
                             element.innerHTML = newElement.innerHTML;
                         }
@@ -139,10 +139,10 @@ class AdminPortal {
         try {
             const response = await fetch('/admin/health', { method: 'HEAD' });
             const statusIndicator = document.querySelector('.connection-status');
-            
+
             if (statusIndicator) {
-                statusIndicator.className = response.ok ? 
-                    'connection-status status-online' : 
+                statusIndicator.className = response.ok ?
+                    'connection-status status-online' :
                     'connection-status status-offline';
             }
         } catch (error) {
@@ -155,7 +155,7 @@ class AdminPortal {
 
     showHelpModal() {
         const shortcuts = Components.shortcuts.getRegisteredShortcuts();
-        const shortcutsList = shortcuts.map(s => 
+        const shortcutsList = shortcuts.map(s =>
             `<div class="shortcut-item">
                 <kbd>${s.keys}</kbd>
                 <span>${s.description}</span>

@@ -12,10 +12,8 @@ class Department(Base):
     """Department management with hierarchical structure"""
 
     __tablename__ = "departments"
-    __table_args__ = {'extend_existing': True}
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    __table_args__ = {"extend_existing": True}
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
     code: Mapped[str] = mapped_column(String(20), nullable=False, unique=True)
     description: Mapped[str | None] = mapped_column(Text)
@@ -36,44 +34,42 @@ class Department(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
     )
-    created_by: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("employees.id")
-    )
+    created_by: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"))
 
     # Relationships
     parent_department = relationship(
-        "Department", 
-        remote_side=[id], 
+        "Department",
+        remote_side=[id],
         back_populates="child_departments",
-        lazy="selectin"  # Often needed for hierarchy display
+        lazy="selectin",  # Often needed for hierarchy display
     )
     child_departments = relationship(
-        "Department", 
+        "Department",
         back_populates="parent_department",
         cascade="all, delete-orphan",
         lazy="select",  # Load on demand to avoid large collections
-        passive_deletes=True
+        passive_deletes=True,
     )
     department_head = relationship(
-        "Employee", 
+        "Employee",
         foreign_keys=[department_head_id],
         back_populates="headed_department",
         lazy="selectin",  # Often needed when displaying department info
-        overlaps="employees"
+        overlaps="employees",
     )
     employees = relationship(
-        "Employee", 
+        "Employee",
         foreign_keys="Employee.department_id",
         back_populates="department",
         lazy="select",  # Large collections, load on demand
         cascade="save-update",  # Don't delete employees when department is deleted
-        overlaps="department_head"
+        overlaps="department_head",
     )
     created_by_user = relationship(
-        "Employee", 
+        "Employee",
         foreign_keys=[created_by],
         lazy="select",  # Rarely accessed
-        overlaps="employees,department_head"
+        overlaps="employees,department_head",
     )
 
     def __repr__(self) -> str:

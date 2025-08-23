@@ -29,8 +29,8 @@
         </div>
         <div class="header-controls">
             <form method="get" class="search-form">
-                <input type="text" 
-                       class="search-input" 
+                <input type="text"
+                       class="search-input"
                        name="search"
                        value="{{ current_search }}"
                        placeholder="Search departments...">
@@ -43,7 +43,7 @@
             </form>
         </div>
     </div>
-    
+
     <div class="table-container">
         <table class="data-table" id="departments-table">
             <thead>
@@ -94,17 +94,17 @@
                     </td>
                     <td>
                         <div class="action-buttons">
-                            <a href="/admin/departments/{{ department.id }}" 
+                            <a href="/admin/departments/{{ department.id }}"
                                class="table-action view"
                                title="View Details">
                                 <i class="fas fa-eye"></i>
                             </a>
-                            <a href="/admin/departments/{{ department.id }}/edit" 
+                            <a href="/admin/departments/{{ department.id }}/edit"
                                class="table-action edit"
                                title="Edit">
                                 <i class="fas fa-edit"></i>
                             </a>
-                            <button class="table-action delete" 
+                            <button class="table-action delete"
                                     onclick="deleteDepartment('{{ department.id }}')"
                                     title="Delete">
                                 <i class="fas fa-trash"></i>
@@ -130,7 +130,7 @@
             </tbody>
         </table>
     </div>
-    
+
     <!-- Pagination -->
     {% set item_type = "departments" %}
     {% include "components/pagination.html" %}
@@ -481,10 +481,10 @@ function deleteDepartment(departmentId) {
 document.addEventListener('DOMContentLoaded', function() {
     const searchInput = document.querySelector('input[name="search"]');
     const searchForm = document.querySelector('.search-form');
-    
+
     if (searchInput && searchForm) {
         let searchTimeout;
-        
+
         searchInput.addEventListener('input', function() {
             clearTimeout(searchTimeout);
             searchTimeout = setTimeout(() => {

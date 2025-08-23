@@ -2,8 +2,9 @@ import os
 import sys
 from logging.config import fileConfig
 
-from alembic import context
 from sqlalchemy import engine_from_config, pool
+
+from alembic import context
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
@@ -12,20 +13,20 @@ from src.db.database import Base
 
 # Import all models so Alembic can detect them
 from src.models import (
-    rbac,
-    employee,
+    approval,
+    compoff,
     country,
+    employee,
+    file_upload,
+    grade,
+    leave,
+    legal_employers,
     location,
     project,
-    grade,
-    shift,
-    file_upload,
-    leave,
     punch,
+    rbac,
     roster,
-    legal_employers,
-    approval,
-    compoff
+    shift,
 )
 
 settings = get_settings()
@@ -58,8 +59,8 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     """
     Run migrations using sync database engine.
-    
-    NOTE: This is the ONLY place in the application where sync database 
+
+    NOTE: This is the ONLY place in the application where sync database
     access is allowed. Alembic requires a synchronous engine for migrations.
     All other database operations in the application use AsyncSession.
     """

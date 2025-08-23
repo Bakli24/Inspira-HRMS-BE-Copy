@@ -2,13 +2,15 @@
 Pydantic schemas for regularization workflow API.
 """
 
-from datetime import date, time, datetime
-from typing import Optional, List, Dict, Any
-from pydantic import BaseModel, Field, validator
-from uuid import UUID
+from datetime import date, datetime, time
 from enum import Enum
+from typing import Any, Dict, List, Optional
+from uuid import UUID
+
+from pydantic import BaseModel, Field, validator
 
 from src.models.regularization import RegularizationReason, RegularizationStatus
+
 
 class RegularizationReasonEnum(str, Enum):
     PERSONAL_EMERGENCY = "PERSONAL_EMERGENCY"
@@ -17,14 +19,17 @@ class RegularizationReasonEnum(str, Enum):
     FORGOT_TO_PUNCH_OUT = "FORGOT_TO_PUNCH_OUT"
     BUSINESS_TRAVEL = "BUSINESS_TRAVEL"
 
+
 class RegularizationStatusEnum(str, Enum):
     PENDING = "PENDING"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
     CANCELLED = "CANCELLED"
 
+
 class ShiftInfo(BaseModel):
     """Shift information for a specific date"""
+
     shift_name: Optional[str] = Field(None, description="Name of the shift (e.g., Night, Morning)")
     shift_code: Optional[str] = Field(None, description="Shift code from roster")
     shift_type: Optional[str] = Field(None, description="Type of shift (e.g., NIGHT, REGULAR)")
@@ -34,16 +39,26 @@ class ShiftInfo(BaseModel):
     is_overnight: Optional[bool] = Field(None, description="True if shift spans midnight")
     is_end_next_day: Optional[bool] = Field(None, description="True if shift ends on next day")
 
+
 class EligibleDateInfo(BaseModel):
     """Information about an eligible date for regularization"""
+
     date: date
-    missing_fields: List[str] = Field(description="Fields that are missing: 'punch_in', 'punch_out'")
-    existing_punch_in: Optional[time] = Field(None, description="Existing punch in time if available")
-    existing_punch_out: Optional[time] = Field(None, description="Existing punch out time if available")
+    missing_fields: List[str] = Field(
+        description="Fields that are missing: 'punch_in', 'punch_out'"
+    )
+    existing_punch_in: Optional[time] = Field(
+        None, description="Existing punch in time if available"
+    )
+    existing_punch_out: Optional[time] = Field(
+        None, description="Existing punch out time if available"
+    )
     shift_info: Optional[ShiftInfo] = Field(None, description="Shift information for this date")
+
 
 class RegularizationQuotaInfo(BaseModel):
     """Current regularization quota information"""
+
     payroll_cycle_year: int
     payroll_cycle_month: int
     regularizations_used: int
@@ -53,55 +68,69 @@ class RegularizationQuotaInfo(BaseModel):
     cycle_start_date: date
     cycle_end_date: date
 
+
 class RegularizationEligibilityResponse(BaseModel):
     """Response for regularization eligibility check"""
+
     eligible_dates: List[EligibleDateInfo]
     quota_info: RegularizationQuotaInfo
     current_date: date
 
+
 class RegularizationRequestCreate(BaseModel):
     """Schema for creating a new regularization request"""
+
     regularization_date: date = Field(description="Date for which regularization is requested")
     reason_code: RegularizationReasonEnum = Field(description="Reason for regularization")
-    employee_comment: Optional[str] = Field(None, max_length=1000, description="Employee's explanation")
+    employee_comment: Optional[str] = Field(
+        None, max_length=1000, description="Employee's explanation"
+    )
     proposed_punch_in: Optional[time] = Field(None, description="Proposed punch in time")
     proposed_punch_out: Optional[time] = Field(None, description="Proposed punch out time")
-    
-    @validator('employee_comment')
+
+    @validator("employee_comment")
     def validate_comment(cls, v):
         if v and len(v.strip()) < 10:
-            raise ValueError('Employee comment must be at least 10 characters if provided')
+            raise ValueError("Employee comment must be at least 10 characters if provided")
         return v.strip() if v else v
-    
-    @validator('regularization_date')
+
+    @validator("regularization_date")
     def validate_date(cls, v):
         if v >= date.today():
-            raise ValueError('Cannot regularize attendance for today or future dates')
+            raise ValueError("Cannot regularize attendance for today or future dates")
         return v
+
 
 class RegularizationRequestUpdate(BaseModel):
     """Schema for updating regularization request (manager approval/rejection)"""
+
     action: str = Field(description="Action to take: 'APPROVE' or 'REJECT'")
-    decision_reason: str = Field(min_length=10, max_length=1000, description="Manager's mandatory reason for decision")
+    decision_reason: str = Field(
+        min_length=10, max_length=1000, description="Manager's mandatory reason for decision"
+    )
     approved_punch_in: Optional[time] = Field(None, description="Manager-approved punch in time")
     approved_punch_out: Optional[time] = Field(None, description="Manager-approved punch out time")
-    
-    @validator('action')
+
+    @validator("action")
     def validate_action(cls, v):
-        if v.upper() not in ['APPROVE', 'REJECT']:
-            raise ValueError('Action must be either APPROVE or REJECT')
+        if v.upper() not in ["APPROVE", "REJECT"]:
+            raise ValueError("Action must be either APPROVE or REJECT")
         return v.upper()
+
 
 class EmployeeInfo(BaseModel):
     """Basic employee information"""
+
     id: UUID
     employee_id: str
     first_name: str
     last_name: str
     email: str
 
+
 class RegularizationRequestResponse(BaseModel):
     """Response schema for regularization request"""
+
     id: UUID
     employee_id: UUID
     approver_id: UUID
@@ -119,40 +148,50 @@ class RegularizationRequestResponse(BaseModel):
     created_at: datetime
     submitted_at: datetime
     processed_at: Optional[datetime]
-    
+
     # Related information
     employee: Optional[EmployeeInfo]
     approver: Optional[EmployeeInfo]
 
+
 class RegularizationHistoryResponse(BaseModel):
     """Response schema for regularization history"""
+
     requests: List[RegularizationRequestResponse]
     total_count: int
     page: int
     page_size: int
     has_next: bool
 
+
 class RegularizationRequestSubmissionResponse(BaseModel):
     """Response after successful submission"""
+
     request: RegularizationRequestResponse
     message: str
     quota_remaining: int
 
+
 class RegularizationApprovalResponse(BaseModel):
     """Response after approval/rejection action"""
+
     request: RegularizationRequestResponse
     message: str
     action_taken: str
 
+
 class RegularizationErrorResponse(BaseModel):
     """Error response schema"""
+
     error_code: str
     message: str
     details: Optional[Dict[str, Any]] = None
     timestamp: datetime = Field(default_factory=datetime.utcnow)
 
+
 class RegularizationStatsResponse(BaseModel):
     """Statistics about regularization usage"""
+
     current_cycle: RegularizationQuotaInfo
     total_requests_this_cycle: int
     pending_requests: int
@@ -160,9 +199,11 @@ class RegularizationStatsResponse(BaseModel):
     rejected_requests: int
     recent_requests: List[RegularizationRequestResponse]
 
+
 # For manager's pending approval list
 class PendingRegularizationForManager(BaseModel):
     """Regularization request in manager's pending list"""
+
     id: UUID
     employee: EmployeeInfo
     regularization_date: date
@@ -173,8 +214,10 @@ class PendingRegularizationForManager(BaseModel):
     submitted_at: datetime
     days_pending: int
 
+
 class ManagerPendingApprovalsResponse(BaseModel):
     """Manager's pending approvals dashboard"""
+
     pending_requests: List[PendingRegularizationForManager]
     total_pending: int
     employee_count: int  # Number of unique employees with pending requests

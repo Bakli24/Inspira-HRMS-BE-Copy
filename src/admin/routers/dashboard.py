@@ -15,10 +15,7 @@ templates = Jinja2Templates(directory="src/admin/templates")
 
 
 @router.get("/", response_class=HTMLResponse)
-async def dashboard(
-    request: Request, 
-    db: AsyncSession = Depends(get_async_session)
-):
+async def dashboard(request: Request, db: AsyncSession = Depends(get_async_session)):
     """Main admin dashboard"""
     # Check authentication first
     current_user = await get_current_admin_user(request, db)
@@ -41,9 +38,9 @@ async def dashboard(
 
 @router.get("/stats", response_class=JSONResponse)
 async def get_stats_api(
-    request: Request, 
+    request: Request,
     current_user: Employee = Depends(require_admin),
-    db: AsyncSession = Depends(get_async_session)
+    db: AsyncSession = Depends(get_async_session),
 ):
     """API endpoint for dashboard stats (for auto-refresh)"""
     stats = await get_dashboard_stats(db)
@@ -57,13 +54,15 @@ async def system_health(
     db: AsyncSession = Depends(get_async_session),
 ):
     """System health dashboard"""
-    from sqlalchemy import select, func
+    from datetime import datetime
+
+    from sqlalchemy import func, select
+
     from src.models.country import Country
+    from src.models.departments import Department
     from src.models.location import Location
     from src.models.project import Project
-    from src.models.departments import Department
-    from datetime import datetime
-    
+
     try:
         # Database connectivity test
         db_status = "healthy"
@@ -71,7 +70,7 @@ async def system_health(
 
         # Table row counts with optimized queries
         tables_info = {}
-        
+
         # Use a single query to get multiple counts where possible
         for table_name, model in [
             ("employees", Employee),
@@ -93,7 +92,7 @@ async def system_health(
         # Add system users count separately
         try:
             system_users_count = await db.scalar(
-                select(func.count(Employee.id)).where(Employee.is_system_user == True)
+                select(func.count(Employee.id)).where(Employee.is_system_user is True)
             )
             tables_info["system_users"] = {"count": system_users_count, "status": "ok"}
         except Exception as e:

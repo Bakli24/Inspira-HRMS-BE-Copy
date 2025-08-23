@@ -1,20 +1,23 @@
 """
 Enhanced database configuration with connection pooling, read replicas, and monitoring
 """
+
 import asyncio
 import logging
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator, Optional, Dict, Any
-from sqlalchemy.ext.asyncio import AsyncSession, AsyncEngine, async_sessionmaker
+from time import time
+from typing import Any, AsyncGenerator, Dict, Optional
+
+from sqlalchemy import event, text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.pool import StaticPool
-from sqlalchemy import text, event
+
 # from sqlalchemy.engine.events import PoolEvents  # Not needed for basic functionality
 from sqlalchemy.pool.base import Pool
-from time import time
 
 from src.core.config import get_settings
 from src.core.logging_config import get_logger
-from src.db.database import async_engine, read_engine, AsyncSessionLocal, ReadAsyncSessionLocal
+from src.db.database import AsyncSessionLocal, ReadAsyncSessionLocal, async_engine, read_engine
 
 logger = get_logger(__name__)
 settings = get_settings()
@@ -22,14 +25,14 @@ settings = get_settings()
 
 class DatabaseMetrics:
     """Simple metrics collection for database connections"""
-    
+
     def __init__(self):
         self.connection_count = 0
         self.query_count = 0
         self.slow_query_count = 0
         self.connection_errors = 0
         self.pool_overflow_count = 0
-        
+
     def reset(self):
         """Reset all metrics"""
         self.connection_count = 0
@@ -71,28 +74,28 @@ def receive_invalidate(dbapi_connection, connection_record, exception):
 
 class DatabaseManager:
     """Enhanced database manager with connection pooling and read replica support"""
-    
+
     def __init__(self):
         self.write_engine: AsyncEngine = async_engine
         self.read_engine: Optional[AsyncEngine] = read_engine
         self.write_session_factory = AsyncSessionLocal
         self.read_session_factory = ReadAsyncSessionLocal
-        
+
     async def get_write_session(self) -> AsyncSession:
         """Get a database session for write operations"""
         return self.write_session_factory()
-    
+
     async def get_read_session(self) -> AsyncSession:
         """Get a database session for read operations (uses read replica if available)"""
         if self.read_session_factory:
             return self.read_session_factory()
         return self.write_session_factory()
-    
+
     @asynccontextmanager
     async def session_scope(self, read_only: bool = False) -> AsyncGenerator[AsyncSession, None]:
         """
         Provide a transactional scope around a series of operations
-        
+
         Args:
             read_only: If True, use read replica when available
         """
@@ -100,7 +103,7 @@ class DatabaseManager:
             session = self.read_session_factory()
         else:
             session = self.write_session_factory()
-        
+
         try:
             yield session
             if not read_only:
@@ -110,17 +113,17 @@ class DatabaseManager:
             raise
         finally:
             await session.close()
-    
+
     async def execute_query(
         self,
         query: str,
         parameters: Optional[Dict[str, Any]] = None,
         read_only: bool = False,
-        timeout: int = 30
+        timeout: int = 30,
     ) -> Any:
         """
         Execute a raw SQL query with proper session management
-        
+
         Args:
             query: SQL query string
             parameters: Query parameters
@@ -128,33 +131,33 @@ class DatabaseManager:
             timeout: Query timeout in seconds
         """
         start_time = time()
-        
+
         try:
             async with self.session_scope(read_only=read_only) as session:
                 if timeout:
                     # Set statement timeout for this session
                     await session.execute(text(f"SET statement_timeout = {timeout * 1000}"))
-                
+
                 result = await session.execute(text(query), parameters or {})
-                
+
                 query_time = time() - start_time
                 db_metrics.query_count += 1
-                
+
                 if query_time > 1.0:  # Log slow queries (>1 second)
                     db_metrics.slow_query_count += 1
                     logger.warning(f"Slow query detected: {query_time:.2f}s - {query[:100]}...")
-                
+
                 return result
-                
+
         except Exception as e:
             query_time = time() - start_time
             logger.error(f"Query failed after {query_time:.2f}s: {e}")
             raise
-    
+
     async def health_check(self) -> Dict[str, Any]:
         """
         Perform database health check
-        
+
         Returns:
             Dictionary with health status and metrics
         """
@@ -166,9 +169,9 @@ class DatabaseManager:
                 "queries": db_metrics.query_count,
                 "slow_queries": db_metrics.slow_query_count,
                 "errors": db_metrics.connection_errors,
-            }
+            },
         }
-        
+
         # Test write database
         try:
             async with self.session_scope(read_only=False) as session:
@@ -176,7 +179,7 @@ class DatabaseManager:
                 health_status["write_db"] = True
         except Exception as e:
             logger.error(f"Write database health check failed: {e}")
-        
+
         # Test read database (if configured)
         if self.read_engine:
             try:
@@ -187,13 +190,13 @@ class DatabaseManager:
                 logger.error(f"Read database health check failed: {e}")
         else:
             health_status["read_db"] = health_status["write_db"]  # Same as write DB
-        
+
         return health_status
-    
+
     async def get_pool_status(self) -> Dict[str, Any]:
         """Get connection pool status information"""
         write_pool = self.write_engine.pool
-        
+
         pool_status = {
             "write_pool": {
                 "size": write_pool.size(),
@@ -203,7 +206,7 @@ class DatabaseManager:
                 "invalidated": write_pool.invalidated(),
             }
         }
-        
+
         if self.read_engine:
             read_pool = self.read_engine.pool
             pool_status["read_pool"] = {
@@ -213,13 +216,13 @@ class DatabaseManager:
                 "overflow": read_pool.overflow(),
                 "invalidated": read_pool.invalidated(),
             }
-        
+
         return pool_status
-    
+
     async def close_all_connections(self):
         """Close all database connections"""
         logger.info("Closing all database connections...")
-        
+
         try:
             await self.write_engine.dispose()
             if self.read_engine:
@@ -256,16 +259,16 @@ async def get_db_auto(read_only: bool = False) -> AsyncGenerator[AsyncSession, N
 async def startup_database():
     """Initialize database connections on application startup"""
     logger.info("Initializing database connections...")
-    
+
     # Test database connectivity
     health = await db_manager.health_check()
-    
+
     if not health["write_db"]:
         raise Exception("Failed to connect to write database")
-    
+
     if settings.read_database_url and not health["read_db"]:
         logger.warning("Failed to connect to read database, falling back to write database")
-    
+
     logger.info(f"Database initialization complete. Health status: {health}")
 
 
@@ -292,21 +295,27 @@ def log_database_metrics():
 async def database_maintenance():
     """Perform routine database maintenance tasks"""
     logger.info("Starting database maintenance...")
-    
+
     try:
         # Example maintenance tasks
         async with db_manager.session_scope(read_only=False) as session:
             # Analyze tables for better query planning
             await session.execute(text("ANALYZE"))
-            
+
             # Clean up old audit logs (older than 1 year)
-            result = await session.execute(text("""
-                DELETE FROM audit_logs 
+            result = await session.execute(
+                text(
+                    """
+                DELETE FROM audit_logs
                 WHERE timestamp < NOW() - INTERVAL '1 year'
-            """))
-            
-            logger.info(f"Database maintenance complete. Cleaned up {result.rowcount} old audit logs")
-            
+            """
+                )
+            )
+
+            logger.info(
+                f"Database maintenance complete. Cleaned up {result.rowcount} old audit logs"
+            )
+
     except Exception as e:
         logger.error(f"Database maintenance failed: {e}")
         raise

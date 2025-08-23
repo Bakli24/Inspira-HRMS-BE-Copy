@@ -11,7 +11,7 @@
         gap: 1.5rem;
         margin-bottom: 2rem;
     }
-    
+
     .stat-card {
         background: var(--card-bg);
         padding: 1.5rem;
@@ -20,7 +20,7 @@
         position: relative;
         overflow: hidden;
     }
-    
+
     .stat-card::before {
         content: '';
         position: absolute;
@@ -30,12 +30,12 @@
         height: 4px;
         background: var(--primary-color);
     }
-    
+
     .stat-card.warning::before { background: var(--warning); }
     .stat-card.danger::before { background: var(--danger); }
     .stat-card.success::before { background: var(--success); }
     .stat-card.info::before { background: var(--info); }
-    
+
     .stat-number {
         font-size: 2rem;
         font-weight: 700;
@@ -43,13 +43,13 @@
         margin: 0;
         line-height: 1;
     }
-    
+
     .stat-label {
         color: var(--text-secondary);
         font-size: 0.875rem;
         margin: 0.5rem 0 0 0;
     }
-    
+
     .stat-icon {
         position: absolute;
         top: 1rem;
@@ -57,33 +57,33 @@
         opacity: 0.1;
         font-size: 3rem;
     }
-    
+
     .approval-table {
         background: var(--card-bg);
         border-radius: 12px;
         overflow: hidden;
         border: 1px solid var(--border-color);
     }
-    
+
     .approval-row {
         border-bottom: 1px solid var(--border-color);
         transition: background-color 0.2s ease;
     }
-    
+
     .approval-row:hover {
         background: var(--bg-light);
     }
-    
+
     .approval-row.overdue {
         background: rgba(220, 53, 69, 0.1);
         border-left: 4px solid var(--danger);
     }
-    
+
     .approval-row.urgent {
         background: rgba(255, 193, 7, 0.1);
         border-left: 4px solid var(--warning);
     }
-    
+
     .priority-badge {
         padding: 0.25rem 0.75rem;
         border-radius: 20px;
@@ -91,23 +91,23 @@
         font-size: 0.75rem;
         text-transform: uppercase;
     }
-    
+
     .priority-low { background: #e8f5e8; color: #2e7d32; }
     .priority-normal { background: #e3f2fd; color: #1565c0; }
     .priority-high { background: #fff3e0; color: #ef6c00; }
     .priority-urgent { background: #ffebee; color: #c62828; }
-    
+
     .status-badge {
         padding: 0.25rem 0.75rem;
         border-radius: 20px;
         font-size: 0.75rem;
         font-weight: 600;
     }
-    
+
     .status-pending { background: #fff3e0; color: #ef6c00; }
     .status-approved { background: #e8f5e8; color: #2e7d32; }
     .status-rejected { background: #ffebee; color: #c62828; }
-    
+
     .workflow-type-badge {
         padding: 0.125rem 0.5rem;
         border-radius: 12px;
@@ -116,19 +116,19 @@
         background: var(--bg-secondary);
         color: var(--text-secondary);
     }
-    
+
     .action-buttons {
         display: flex;
         gap: 0.5rem;
         justify-content: flex-end;
     }
-    
+
     .btn-sm {
         padding: 0.25rem 0.75rem;
         font-size: 0.75rem;
         border-radius: 6px;
     }
-    
+
     .filter-card {
         background: var(--card-bg);
         padding: 1.5rem;
@@ -136,7 +136,7 @@
         margin-bottom: 1.5rem;
         border: 1px solid var(--border-color);
     }
-    
+
     .bulk-actions {
         background: var(--bg-secondary);
         padding: 1rem;
@@ -144,16 +144,16 @@
         margin-bottom: 1rem;
         display: none;
     }
-    
+
     .bulk-actions.show {
         display: block;
     }
-    
+
     .overdue-indicator {
         color: var(--danger);
         font-weight: 600;
     }
-    
+
     .due-soon {
         color: var(--warning);
         font-weight: 500;
@@ -188,7 +188,7 @@
         <h3 class="stat-number">{{ stats.total_pending }}</h3>
         <p class="stat-label">Total Pending</p>
     </div>
-    
+
     <div class="stat-card danger">
         <div class="stat-icon">
             <i class="fas fa-exclamation-triangle"></i>
@@ -196,7 +196,7 @@
         <h3 class="stat-number">{{ stats.overdue_approvals }}</h3>
         <p class="stat-label">Overdue Approvals</p>
     </div>
-    
+
     <div class="stat-card warning">
         <div class="stat-icon">
             <i class="fas fa-bolt"></i>
@@ -204,7 +204,7 @@
         <h3 class="stat-number">{{ stats.urgent_approvals }}</h3>
         <p class="stat-label">Urgent Approvals</p>
     </div>
-    
+
     <div class="stat-card info">
         <div class="stat-icon">
             <i class="fas fa-stopwatch"></i>
@@ -249,12 +249,12 @@
         </div>
         <div class="col-md-3">
             <label class="form-label">Assigned To</label>
-            <input type="text" name="assigned_to" class="form-control" 
+            <input type="text" name="assigned_to" class="form-control"
                    placeholder="Employee name or ID..." value="{{ request.query_params.get('assigned_to', '') }}">
         </div>
         <div class="col-md-1">
             <div class="form-check pt-4">
-                <input type="checkbox" name="overdue" class="form-check-input" id="overdue" 
+                <input type="checkbox" name="overdue" class="form-check-input" id="overdue"
                        {% if request.query_params.get('overdue') %}checked{% endif %}>
                 <label class="form-check-label" for="overdue">Overdue</label>
             </div>
@@ -419,13 +419,13 @@
                     </a>
                 </li>
                 {% endif %}
-                
+
                 {% for p in range(max(1, page - 2), min(total_pages + 1, page + 3)) %}
                 <li class="page-item {% if p == page %}active{% endif %}">
                     <a class="page-link" href="?{% for key, value in request.query_params.items() %}{% if key != 'page' %}{{ key }}={{ value }}&{% endif %}{% endfor %}page={{ p }}">{{ p }}</a>
                 </li>
                 {% endfor %}
-                
+
                 {% if page < total_pages %}
                 <li class="page-item">
                     <a class="page-link" href="?{% for key, value in request.query_params.items() %}{% if key != 'page' %}{{ key }}={{ value }}&{% endif %}{% endfor %}page={{ page + 1 }}">
@@ -475,7 +475,7 @@ let selectedApprovals = new Set();
 function toggleSelectAll() {
     const selectAll = document.getElementById('selectAll');
     const checkboxes = document.querySelectorAll('.approval-select');
-    
+
     checkboxes.forEach(checkbox => {
         checkbox.checked = selectAll.checked;
         if (selectAll.checked) {
@@ -484,16 +484,16 @@ function toggleSelectAll() {
             selectedApprovals.delete(checkbox.value);
         }
     });
-    
+
     updateBulkActions();
 }
 
 function updateBulkActions() {
     const bulkActions = document.getElementById('bulkActions');
     const selectedCount = document.getElementById('selectedCount');
-    
+
     selectedCount.textContent = selectedApprovals.size;
-    
+
     if (selectedApprovals.size > 0) {
         bulkActions.classList.add('show');
     } else {
@@ -525,10 +525,10 @@ function clearSelection() {
 
 function bulkAction(action) {
     if (selectedApprovals.size === 0) return;
-    
+
     document.getElementById('bulkAction').value = action;
     document.getElementById('bulkCount').textContent = selectedApprovals.size;
-    
+
     const modal = new bootstrap.Modal(document.getElementById('bulkActionModal'));
     modal.show();
 }
@@ -536,7 +536,7 @@ function bulkAction(action) {
 function submitBulkAction() {
     const action = document.getElementById('bulkAction').value;
     const comments = document.getElementById('bulkComments').value;
-    
+
     fetch('/admin/approvals/bulk-action', {
         method: 'POST',
         headers: {
@@ -557,7 +557,7 @@ function submitBulkAction() {
             showAlert('Failed to perform bulk action: ' + data.message, 'error');
         }
     });
-    
+
     const modal = bootstrap.Modal.getInstance(document.getElementById('bulkActionModal'));
     modal.hide();
 }
@@ -632,7 +632,7 @@ function showAlert(message, type) {
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     `;
     alertsContainer.appendChild(alert);
-    
+
     setTimeout(() => {
         alert.remove();
     }, 5000);

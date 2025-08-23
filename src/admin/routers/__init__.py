@@ -2,22 +2,22 @@
 
 from fastapi import APIRouter
 
+from .api import router as api_router
+from .audit import router as audit_router
 from .auth import router as auth_router
 from .dashboard import router as dashboard_router
-from .employees import router as employees_router
 from .departments import router as departments_router
-from .roles import router as roles_router
+from .employees import router as employees_router
+from .grades import router as grades_router
+from .leaves import router as leaves_router
+from .legal_employers import router as legal_employers_router
 from .locations import router as locations_router
 from .projects import router as projects_router
-from .legal_employers import router as legal_employers_router
-from .grades import router as grades_router
-from .workflows import router as workflows_router
-from .shifts import router as shifts_router
-from .audit import router as audit_router
-from .api import router as api_router
+from .roles import router as roles_router
 from .rosters import router as rosters_router
-from .leaves import router as leaves_router
+from .shifts import router as shifts_router
 from .tasks import router as tasks_router
+from .workflows import router as workflows_router
 
 # Create main admin router
 admin_router = APIRouter(prefix="/admin")
@@ -30,7 +30,9 @@ admin_router.include_router(departments_router, prefix="/departments", tags=["de
 admin_router.include_router(roles_router, prefix="/roles", tags=["roles"])
 admin_router.include_router(locations_router, prefix="/locations", tags=["locations"])
 admin_router.include_router(projects_router, prefix="/projects", tags=["projects"])
-admin_router.include_router(legal_employers_router, prefix="/legal-employers", tags=["legal-employers"])
+admin_router.include_router(
+    legal_employers_router, prefix="/legal-employers", tags=["legal-employers"]
+)
 admin_router.include_router(grades_router, prefix="/grades", tags=["grades"])
 admin_router.include_router(workflows_router, prefix="/workflows", tags=["workflows"])
 admin_router.include_router(shifts_router, prefix="/shifts", tags=["shifts"])

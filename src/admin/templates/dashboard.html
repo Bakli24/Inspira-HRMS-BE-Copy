@@ -22,7 +22,7 @@
                 <span>{{ stats.recent_logins }} recent logins</span>
             </div>
         </div>
-        
+
         <div class="stat-card">
             <div class="stat-content">
                 <div class="stat-info">
@@ -38,7 +38,7 @@
                 <span>{{ stats.active_employees }} active</span>
             </div>
         </div>
-        
+
         <div class="stat-card">
             <div class="stat-content">
                 <div class="stat-info">
@@ -54,7 +54,7 @@
                 <span>No change</span>
             </div>
         </div>
-        
+
         <div class="stat-card">
             <div class="stat-content">
                 <div class="stat-info">
@@ -71,7 +71,7 @@
             </div>
         </div>
     </div>
-    
+
     <!-- Main Content Grid -->
     <div style="display: grid; grid-template-columns: 2fr 1fr; gap: var(--space-6); margin-top: var(--space-6);">
         <!-- Quick Actions -->
@@ -91,7 +91,7 @@
                             <p>Create employee record</p>
                         </div>
                     </a>
-                    
+
                     <a href="/admin/seeds" class="quick-action-card">
                         <div class="quick-action-icon">
                             <i class="fas fa-seedling"></i>
@@ -101,7 +101,7 @@
                             <p>Initialize system data</p>
                         </div>
                     </a>
-                    
+
                     <a href="/admin/system-health" class="quick-action-card">
                         <div class="quick-action-icon">
                             <i class="fas fa-heartbeat"></i>
@@ -111,7 +111,7 @@
                             <p>Check system status</p>
                         </div>
                     </a>
-                    
+
                     <a href="/admin/database" class="quick-action-card">
                         <div class="quick-action-icon">
                             <i class="fas fa-database"></i>
@@ -121,7 +121,7 @@
                             <p>Manage database</p>
                         </div>
                     </a>
-                    
+
                     <a href="/admin/jwt-generator" class="quick-action-card">
                         <div class="quick-action-icon">
                             <i class="fas fa-key"></i>
@@ -131,7 +131,7 @@
                             <p>Generate API tokens</p>
                         </div>
                     </a>
-                    
+
                     <a href="/admin/api-docs" class="quick-action-card">
                         <div class="quick-action-icon">
                             <i class="fas fa-code"></i>
@@ -141,7 +141,7 @@
                             <p>View API documentation</p>
                         </div>
                     </a>
-                    
+
                     {% if current_user and (current_user.is_admin or current_user.is_hr or current_user.is_manager) %}
                     <a href="/admin/file-upload" class="quick-action-card">
                         <div class="quick-action-icon">
@@ -152,7 +152,7 @@
                             <p>Upload Excel files</p>
                         </div>
                     </a>
-                    
+
                     <a href="/admin/roster-explorer" class="quick-action-card">
                         <div class="quick-action-icon">
                             <i class="fas fa-search"></i>
@@ -166,7 +166,7 @@
                 </div>
             </div>
         </div>
-        
+
         <!-- System Status -->
         <div class="card">
             <div class="card-header">
@@ -182,7 +182,7 @@
                             <div class="status-detail">PostgreSQL Connected</div>
                         </div>
                     </div>
-                    
+
                     <div class="status-item">
                         <div class="status-indicator success"></div>
                         <div>
@@ -190,7 +190,7 @@
                             <div class="status-detail">FastAPI Running</div>
                         </div>
                     </div>
-                    
+
                     <div class="status-item">
                         <div class="status-indicator success"></div>
                         <div>
@@ -198,7 +198,7 @@
                             <div class="status-detail">JWT Active</div>
                         </div>
                     </div>
-                    
+
                     <div class="status-item">
                         <div class="status-indicator warning"></div>
                         <div>
@@ -207,7 +207,7 @@
                         </div>
                     </div>
                 </div>
-                
+
                 <div style="margin-top: var(--space-4);">
                     <a href="/admin/system-health" class="btn btn-sm btn-primary">
                         <i class="fas fa-external-link-alt"></i>
@@ -217,7 +217,7 @@
             </div>
         </div>
     </div>
-    
+
     <!-- Developer Tools Section -->
     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-6); margin-top: var(--space-6);">
         <div class="card">
@@ -235,18 +235,18 @@
                         <span>Interactive API Docs</span>
                         <i class="fas fa-external-link-alt external-icon"></i>
                     </a>
-                    
+
                     <a href="/redoc" class="developer-tool" target="_blank">
                         <i class="fas fa-file-code"></i>
                         <span>ReDoc Documentation</span>
                         <i class="fas fa-external-link-alt external-icon"></i>
                     </a>
-                    
+
                     <a href="/admin/database" class="developer-tool">
                         <i class="fas fa-database"></i>
                         <span>Database Management</span>
                     </a>
-                    
+
                     <a href="/admin/migrations" class="developer-tool">
                         <i class="fas fa-code-branch"></i>
                         <span>Schema Migrations</span>
@@ -254,7 +254,7 @@
                 </div>
             </div>
         </div>
-        
+
         <div class="card">
             <div class="card-header">
                 <h2 class="card-title">
@@ -274,7 +274,7 @@
                             <div class="activity-time">2 minutes ago</div>
                         </div>
                     </div>
-                    
+
                     <div class="activity-item">
                         <div class="activity-icon info">
                             <i class="fas fa-database"></i>
@@ -284,7 +284,7 @@
                             <div class="activity-time">1 hour ago</div>
                         </div>
                     </div>
-                    
+
                     <div class="activity-item">
                         <div class="activity-icon warning">
                             <i class="fas fa-exclamation-triangle"></i>
@@ -294,7 +294,7 @@
                             <div class="activity-time">3 hours ago</div>
                         </div>
                     </div>
-                    
+
                     <div class="activity-item">
                         <div class="activity-icon info">
                             <i class="fas fa-sync-alt"></i>

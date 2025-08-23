@@ -51,9 +51,7 @@ async def get_current_active_user(
 ) -> Employee:
     """Get current active user (must be active employee)"""
     if not current_user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Inactive user"
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Inactive user")
     return current_user
 
 
@@ -73,9 +71,7 @@ async def get_current_admin_user(
 ) -> Employee:
     """Get current admin user (must be admin)"""
     if not current_user.is_admin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required"
-        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
     return current_user
 
 
@@ -84,9 +80,7 @@ async def get_current_hr_user(
 ) -> Employee:
     """Get current HR user (must be HR or admin)"""
     if not (current_user.is_hr or current_user.is_admin):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail="HR access required"
-        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="HR access required")
     return current_user
 
 
@@ -95,9 +89,7 @@ async def get_current_manager_user(
 ) -> Employee:
     """Get current manager user (must be manager, HR, or admin)"""
     if not (current_user.is_manager or current_user.is_hr or current_user.is_admin):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail="Manager access required"
-        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Manager access required")
     return current_user
 
 
@@ -137,9 +129,7 @@ def require_employee_access(target_employee_id: str):
 
 # Optional authentication (for endpoints that work with or without auth)
 async def get_current_user_optional(
-    credentials: HTTPAuthorizationCredentials | None = Depends(
-        HTTPBearer(auto_error=False)
-    ),
+    credentials: HTTPAuthorizationCredentials | None = Depends(HTTPBearer(auto_error=False)),
     db: AsyncSession = Depends(get_async_session),
 ) -> Employee | None:
     """Get current user if authenticated, None otherwise"""

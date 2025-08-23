@@ -10,6 +10,7 @@ from src.core.enums import GradeLevelEnum
 
 class GradeBase(BaseModel):
     """Base grade schema"""
+
     name: str = Field(..., min_length=1, max_length=100)
     code: str = Field(..., min_length=1, max_length=20)
     level: GradeLevelEnum
@@ -22,11 +23,13 @@ class GradeBase(BaseModel):
 
 class GradeCreate(GradeBase):
     """Grade creation schema"""
+
     pass
 
 
 class GradeUpdate(BaseModel):
     """Grade update schema"""
+
     name: Optional[str] = Field(None, min_length=1, max_length=100)
     code: Optional[str] = Field(None, min_length=1, max_length=20)
     level: Optional[GradeLevelEnum] = None
@@ -39,6 +42,7 @@ class GradeUpdate(BaseModel):
 
 class GradeInDB(GradeBase):
     """Grade database representation"""
+
     id: UUID
     created_at: datetime
     updated_at: datetime
@@ -50,11 +54,13 @@ class GradeInDB(GradeBase):
 
 class GradeResponse(GradeInDB):
     """Grade API response schema"""
+
     pass
 
 
 class GradeListResponse(BaseModel):
     """Grade list response"""
+
     items: List[GradeResponse]
     total: int
     page: int

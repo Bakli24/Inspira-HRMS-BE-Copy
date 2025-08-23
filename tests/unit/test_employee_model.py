@@ -510,11 +510,7 @@ class TestEmployeeModel:
         db_session.commit()
 
         # Verify all employees were created
-        count = (
-            db_session.query(Employee)
-            .filter(Employee.employee_id.like("BULK%"))
-            .count()
-        )
+        count = db_session.query(Employee).filter(Employee.employee_id.like("BULK%")).count()
         assert count == 100
 
         # Test bulk update
@@ -526,9 +522,7 @@ class TestEmployeeModel:
         # Verify bulk update
         remote_count = (
             db_session.query(Employee)
-            .filter(
-                Employee.employee_id.like("BULK%"), Employee.is_remote_eligible == True
-            )
+            .filter(Employee.employee_id.like("BULK%"), Employee.is_remote_eligible is True)
             .count()
         )
         assert remote_count == 100

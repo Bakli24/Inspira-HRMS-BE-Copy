@@ -17,7 +17,7 @@
     .status-completed { background-color: #dcfce7; color: #166534; }
     .status-failed { background-color: #fee2e2; color: #991b1b; }
     .status-cancelled { background-color: #f3f4f6; color: #4b5563; }
-    
+
     .log-badge {
         padding: 0.25rem 0.5rem;
         border-radius: 0.25rem;
@@ -29,35 +29,35 @@
     .log-warning { background-color: #fef3c7; color: #92400e; }
     .log-error { background-color: #fee2e2; color: #991b1b; }
     .log-success { background-color: #dcfce7; color: #166534; }
-    
+
     .detail-grid {
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 2rem;
         margin-bottom: 2rem;
     }
-    
+
     .detail-card {
         background: white;
         border: 1px solid #e5e7eb;
         border-radius: 0.5rem;
         padding: 1.5rem;
     }
-    
+
     .detail-item {
         margin-bottom: 1rem;
     }
-    
+
     .detail-label {
         font-weight: 600;
         color: #374151;
         margin-bottom: 0.25rem;
     }
-    
+
     .detail-value {
         color: #6b7280;
     }
-    
+
     .json-viewer {
         background-color: #f9fafb;
         border: 1px solid #e5e7eb;
@@ -69,14 +69,14 @@
         max-height: 300px;
         overflow-y: auto;
     }
-    
+
     .logs-container {
         background: white;
         border: 1px solid #e5e7eb;
         border-radius: 0.5rem;
         padding: 1.5rem;
     }
-    
+
     .log-entry {
         border-left: 4px solid #e5e7eb;
         padding: 1rem;
@@ -84,29 +84,29 @@
         background-color: #f9fafb;
         border-radius: 0 0.375rem 0.375rem 0;
     }
-    
+
     .log-entry.log-info { border-left-color: #3b82f6; }
     .log-entry.log-warning { border-left-color: #f59e0b; }
     .log-entry.log-error { border-left-color: #ef4444; }
     .log-entry.log-success { border-left-color: #10b981; }
-    
+
     .log-header {
         display: flex;
         justify-content: between;
         align-items: center;
         margin-bottom: 0.5rem;
     }
-    
+
     .log-step {
         font-weight: 600;
         color: #374151;
     }
-    
+
     .log-timestamp {
         font-size: 0.75rem;
         color: #6b7280;
     }
-    
+
     .progress-bar {
         background-color: #e5e7eb;
         border-radius: 0.5rem;
@@ -114,12 +114,12 @@
         overflow: hidden;
         margin-top: 0.5rem;
     }
-    
+
     .progress-fill {
         height: 100%;
         transition: width 0.3s ease;
     }
-    
+
     .progress-success { background-color: #10b981; }
     .progress-warning { background-color: #f59e0b; }
     .progress-error { background-color: #ef4444; }
@@ -148,11 +148,11 @@
                 {{ roster.status }}
             </span>
         </div>
-        
+
         {% if roster.total_rows > 0 %}
             {% set success_rate = (roster.successful_entries / roster.total_rows * 100) | round(1) %}
             <div class="progress-bar">
-                <div class="progress-fill progress-{% if success_rate >= 90 %}success{% elif success_rate >= 70 %}warning{% else %}error{% endif %}" 
+                <div class="progress-fill progress-{% if success_rate >= 90 %}success{% elif success_rate >= 70 %}warning{% else %}error{% endif %}"
                      style="width: {{ success_rate }}%"></div>
             </div>
             <div style="margin-top: 0.5rem; text-align: center; color: #6b7280;">
@@ -166,37 +166,37 @@
         <!-- Basic Information -->
         <div class="detail-card">
             <h3 style="margin-top: 0;">Basic Information</h3>
-            
+
             <div class="detail-item">
                 <div class="detail-label">Title</div>
                 <div class="detail-value">{{ roster.title }}</div>
             </div>
-            
+
             {% if roster.description %}
             <div class="detail-item">
                 <div class="detail-label">Description</div>
                 <div class="detail-value">{{ roster.description }}</div>
             </div>
             {% endif %}
-            
+
             <div class="detail-item">
                 <div class="detail-label">Roster Period</div>
                 <div class="detail-value">
-                    {{ roster.roster_start_date.strftime('%B %d, %Y') }} to 
+                    {{ roster.roster_start_date.strftime('%B %d, %Y') }} to
                     {{ roster.roster_end_date.strftime('%B %d, %Y') }}
                 </div>
             </div>
-            
+
             <div class="detail-item">
                 <div class="detail-label">Total Employees</div>
                 <div class="detail-value">{{ roster.total_employees }}</div>
             </div>
-            
+
             <div class="detail-item">
                 <div class="detail-label">Total Rows</div>
                 <div class="detail-value">{{ roster.total_rows }}</div>
             </div>
-            
+
             {% if roster.week_off_config %}
             <div class="detail-item">
                 <div class="detail-label">Week Off Configuration</div>
@@ -208,7 +208,7 @@
         <!-- Processing Information -->
         <div class="detail-card">
             <h3 style="margin-top: 0;">Processing Information</h3>
-            
+
             <div class="detail-item">
                 <div class="detail-label">Status</div>
                 <div class="detail-value">
@@ -217,17 +217,17 @@
                     </span>
                 </div>
             </div>
-            
+
             <div class="detail-item">
                 <div class="detail-label">Successful Entries</div>
                 <div class="detail-value">{{ roster.successful_entries }}</div>
             </div>
-            
+
             <div class="detail-item">
                 <div class="detail-label">Failed Entries</div>
                 <div class="detail-value">{{ roster.failed_entries }}</div>
             </div>
-            
+
             {% if roster.submitted_by %}
             <div class="detail-item">
                 <div class="detail-label">Submitted By</div>
@@ -237,14 +237,14 @@
                 </div>
             </div>
             {% endif %}
-            
+
             <div class="detail-item">
                 <div class="detail-label">Submitted At</div>
                 <div class="detail-value">
                     {{ roster.submitted_at.strftime('%B %d, %Y at %I:%M %p') }}
                 </div>
             </div>
-            
+
             {% if roster.processed_by %}
             <div class="detail-item">
                 <div class="detail-label">Processed By</div>
@@ -254,7 +254,7 @@
                 </div>
             </div>
             {% endif %}
-            
+
             {% if roster.processed_at %}
             <div class="detail-item">
                 <div class="detail-label">Processed At</div>
@@ -282,7 +282,7 @@
             <i class="fas fa-list-alt"></i> Processing Logs
             <small>({{ processing_logs | length }} entries)</small>
         </h3>
-        
+
         {% if processing_logs %}
             {% for log in processing_logs %}
             <div class="log-entry log-{{ log.level.lower() }}">

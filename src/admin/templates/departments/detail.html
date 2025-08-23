@@ -121,14 +121,14 @@
                 <div class="header-flex">
                     <h3 class="panel-title">Department Employees</h3>
                     <div class="search-container">
-                        <input type="text" 
-                               class="search-input" 
-                               placeholder="Search employees..." 
+                        <input type="text"
+                               class="search-input"
+                               placeholder="Search employees..."
                                data-search="#employees-table">
                     </div>
                 </div>
             </div>
-            
+
             <div class="table-container">
                 <table class="data-table" id="employees-table">
                     <thead>
@@ -171,7 +171,7 @@
                                 {% endif %}
                             </td>
                             <td>
-                                <a href="/admin/employees/{{ employee.id }}" 
+                                <a href="/admin/employees/{{ employee.id }}"
                                    class="table-action view"
                                    title="View Employee">
                                     <i class="fas fa-eye"></i>
@@ -600,7 +600,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const searchTerm = this.value.toLowerCase();
             const table = document.querySelector(this.dataset.search);
             const rows = table.querySelectorAll('tbody tr[data-searchable]');
-            
+
             rows.forEach(row => {
                 const text = row.textContent.toLowerCase();
                 row.style.display = text.includes(searchTerm) ? '' : 'none';

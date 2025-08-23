@@ -1,7 +1,7 @@
 /**
  * Inspira HRMS Admin Portal - Layout Styles
  * Version: 2.0.0 - OPTIMIZED
- * 
+ *
  * Admin-specific layout components - all core styles are in design-system.css
  */
 
@@ -41,8 +41,8 @@
 .sidebar-header {
   padding: var(--space-6) var(--space-6) var(--space-4);
   border-bottom: 1px solid var(--sidebar-border);
-  background: linear-gradient(135deg, 
-    rgba(59, 130, 246, 0.1) 0%, 
+  background: linear-gradient(135deg,
+    rgba(59, 130, 246, 0.1) 0%,
     rgba(99, 102, 241, 0.1) 100%);
 }
 
@@ -480,33 +480,33 @@
   .mobile-menu-toggle {
     display: block;
   }
-  
+
   .sidebar {
     transform: translateX(-100%);
     transition: transform var(--transition-base);
     z-index: 1050;
   }
-  
+
   .sidebar.sidebar-open {
     transform: translateX(0);
   }
-  
+
   .main-content {
     margin-left: 0;
   }
-  
+
   .content-header {
     padding-left: 72px;
   }
-  
+
   .stats-grid {
     grid-template-columns: 1fr;
   }
-  
+
   .quick-actions-grid {
     grid-template-columns: 1fr;
   }
-  
+
   .theme-toggle .theme-text {
     display: none;
   }
@@ -518,7 +518,7 @@
     align-items: flex-start;
     gap: var(--space-3);
   }
-  
+
   .stat-icon {
     width: 32px;
     height: 32px;

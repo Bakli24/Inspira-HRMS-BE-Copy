@@ -18,9 +18,7 @@ class TestShiftModel:
 
     def test_create_minimal_shift(self, db_session: Session):
         """Test creating shift with minimal required fields"""
-        shift = Shift(
-            name="Basic Shift", start_time=time(9, 0), duration_hours=8.0  # 9:00 AM
-        )
+        shift = Shift(name="Basic Shift", start_time=time(9, 0), duration_hours=8.0)  # 9:00 AM
 
         db_session.add(shift)
         db_session.commit()
@@ -84,9 +82,7 @@ class TestShiftModel:
     def test_shift_unique_code_constraint(self, db_session: Session):
         """Test unique constraint on shift code"""
         # Create first shift
-        shift1 = Shift(
-            name="Morning Shift", code="MS", start_time=time(9, 0), duration_hours=8.0
-        )
+        shift1 = Shift(name="Morning Shift", code="MS", start_time=time(9, 0), duration_hours=8.0)
         db_session.add(shift1)
         db_session.commit()
 
@@ -155,9 +151,7 @@ class TestShiftModel:
 
         # Verify all standard shifts were created
         for shift_data in standard_shifts:
-            shift = (
-                db_session.query(Shift).filter(Shift.code == shift_data["code"]).first()
-            )
+            shift = db_session.query(Shift).filter(Shift.code == shift_data["code"]).first()
             assert shift is not None
             assert shift.name == shift_data["name"]
             assert shift.shift_type == shift_data["type"]
@@ -275,9 +269,7 @@ class TestShiftModel:
 
         # Verify break calculations
         for test_data in break_tests:
-            shift = (
-                db_session.query(Shift).filter(Shift.name == test_data["name"]).first()
-            )
+            shift = db_session.query(Shift).filter(Shift.name == test_data["name"]).first()
             assert shift.total_work_hours == test_data["expected_work"]
 
     def test_shift_display_properties(self, db_session: Session):
@@ -299,9 +291,7 @@ class TestShiftModel:
         assert shift.display_name == expected_display
 
         # Test string representation
-        expected_repr = (
-            "<Shift(name='Display Test Shift', start_time='09:30:00', duration=8.5h)>"
-        )
+        expected_repr = "<Shift(name='Display Test Shift', start_time='09:30:00', duration=8.5h)>"
         assert repr(shift) == expected_repr
 
     def test_shift_color_codes(self, db_session: Session):
@@ -330,9 +320,7 @@ class TestShiftModel:
 
         # Verify color codes
         for color, name in color_tests:
-            shift = (
-                db_session.query(Shift).filter(Shift.name == f"{name} Shift").first()
-            )
+            shift = db_session.query(Shift).filter(Shift.name == f"{name} Shift").first()
             expected_color = color if color else "#3498db"  # Default fallback
             assert shift.color_code == expected_color
 
@@ -401,7 +389,7 @@ class TestShiftModel:
         db_session.commit()
 
         # Verify only one default shift
-        default_shifts = db_session.query(Shift).filter(Shift.is_default == True).all()
+        default_shifts = db_session.query(Shift).filter(Shift.is_default is True).all()
         assert len(default_shifts) == 1
         assert default_shifts[0].name == "Shift B"
 
@@ -533,9 +521,7 @@ class TestShiftModel:
 
         # Verify complex scenarios work correctly
         for shift_data in complex_shifts:
-            shift = (
-                db_session.query(Shift).filter(Shift.name == shift_data["name"]).first()
-            )
+            shift = db_session.query(Shift).filter(Shift.name == shift_data["name"]).first()
 
             # Verify basic properties
             assert shift.duration_hours == shift_data["duration"]
@@ -588,17 +574,13 @@ class TestShiftModel:
         db_session.commit()
 
         # Verify bulk update
-        purple_shifts = (
-            db_session.query(Shift).filter(Shift.color_code == "#9b59b6").count()
-        )
+        purple_shifts = db_session.query(Shift).filter(Shift.color_code == "#9b59b6").count()
         assert purple_shifts == 28  # 4 weeks × 7 days × 1 night shift
 
     def test_shift_validation_edge_cases(self, db_session: Session):
         """Test validation and edge cases for production"""
         # Test zero duration (should be handled gracefully)
-        zero_shift = Shift(
-            name="Zero Duration Shift", start_time=time(9, 0), duration_hours=0.0
-        )
+        zero_shift = Shift(name="Zero Duration Shift", start_time=time(9, 0), duration_hours=0.0)
         db_session.add(zero_shift)
 
         # Test maximum practical duration (24 hours)

@@ -32,22 +32,22 @@
                 Grade Information
             </h3>
         </div>
-        
+
         {% if error %}
         <div class="alert alert-error">
             <i class="fas fa-exclamation-triangle"></i>
             {{ error }}
         </div>
         {% endif %}
-        
+
         <form method="post" class="form-content">
             {{ csrf_input|safe if csrf_input else '' }}
             <div class="form-row">
                 <div class="form-group">
                     <label for="name" class="form-label">Grade Name *</label>
-                    <input type="text" 
-                           id="name" 
-                           name="name" 
+                    <input type="text"
+                           id="name"
+                           name="name"
                            class="form-input"
                            value="{{ form_data.name if form_data else '' }}"
                            placeholder="Enter grade name"
@@ -56,12 +56,12 @@
                         The display name for this grade level (e.g., "Senior Software Engineer")
                     </div>
                 </div>
-                
+
                 <div class="form-group">
                     <label for="code" class="form-label">Grade Code *</label>
-                    <input type="text" 
-                           id="code" 
-                           name="code" 
+                    <input type="text"
+                           id="code"
+                           name="code"
                            class="form-input"
                            value="{{ form_data.code if form_data else '' }}"
                            placeholder="Enter grade code"
@@ -71,7 +71,7 @@
                     </div>
                 </div>
             </div>
-            
+
             <div class="form-row">
                 <div class="form-group">
                     <label for="level" class="form-label">Grade Level *</label>
@@ -90,7 +90,7 @@
                         The hierarchical level for this grade
                     </div>
                 </div>
-                
+
                 <div class="form-group">
                     <label for="parent_grade_id" class="form-label">Parent Grade</label>
                     <select id="parent_grade_id" name="parent_grade_id" class="form-select">
@@ -102,11 +102,11 @@
                     </div>
                 </div>
             </div>
-            
+
             <div class="form-group">
                 <label for="description" class="form-label">Description</label>
-                <textarea id="description" 
-                         name="description" 
+                <textarea id="description"
+                         name="description"
                          class="form-textarea"
                          rows="3"
                          placeholder="Enter grade description (optional)">{{ form_data.description if form_data else '' }}</textarea>
@@ -114,15 +114,15 @@
                     Optional description of the grade's responsibilities and requirements
                 </div>
             </div>
-            
+
             <div class="form-section">
                 <h4 class="section-title">Salary Information</h4>
                 <div class="form-row">
                     <div class="form-group">
                         <label for="min_salary" class="form-label">Minimum Salary</label>
-                        <input type="number" 
-                               id="min_salary" 
-                               name="min_salary" 
+                        <input type="number"
+                               id="min_salary"
+                               name="min_salary"
                                class="form-input"
                                value="{{ form_data.min_salary if form_data and form_data.min_salary else '' }}"
                                placeholder="0.00"
@@ -132,12 +132,12 @@
                             Minimum salary for this grade level
                         </div>
                     </div>
-                    
+
                     <div class="form-group">
                         <label for="max_salary" class="form-label">Maximum Salary</label>
-                        <input type="number" 
-                               id="max_salary" 
-                               name="max_salary" 
+                        <input type="number"
+                               id="max_salary"
+                               name="max_salary"
                                class="form-input"
                                value="{{ form_data.max_salary if form_data and form_data.max_salary else '' }}"
                                placeholder="0.00"
@@ -149,13 +149,13 @@
                     </div>
                 </div>
             </div>
-            
+
             <div class="form-group">
                 <div class="checkbox-group">
                     <label class="checkbox-label">
-                        <input type="checkbox" 
-                               id="is_active" 
-                               name="is_active" 
+                        <input type="checkbox"
+                               id="is_active"
+                               name="is_active"
                                class="form-checkbox"
                                {% if not form_data or form_data.is_active %}checked{% endif %}>
                         <span class="checkmark"></span>
@@ -166,7 +166,7 @@
                     </div>
                 </div>
             </div>
-            
+
             <div class="form-actions">
                 <button type="submit" class="action-btn primary">
                     <i class="fas fa-save"></i>
@@ -453,20 +453,20 @@
         grid-template-columns: 1fr;
         gap: 1rem;
     }
-    
+
     .header-actions {
         justify-content: flex-start;
     }
-    
+
     .form-row {
         grid-template-columns: 1fr;
         gap: 1rem;
     }
-    
+
     .form-actions {
         flex-direction: column;
     }
-    
+
     .form-actions .action-btn {
         justify-content: center;
     }
@@ -478,30 +478,30 @@
 document.addEventListener('DOMContentLoaded', function() {
     const nameField = document.getElementById('name');
     const parentSelect = document.getElementById('parent_grade_id');
-    
+
     // Auto-focus on the name field
     if (nameField) {
         nameField.focus();
     }
-    
+
     // Load existing grades for parent selection
     loadParentGrades();
-    
+
     // Validate salary range
     const minSalary = document.getElementById('min_salary');
     const maxSalary = document.getElementById('max_salary');
-    
+
     function validateSalaryRange() {
         const min = parseFloat(minSalary.value) || 0;
         const max = parseFloat(maxSalary.value) || 0;
-        
+
         if (min > 0 && max > 0 && min > max) {
             maxSalary.setCustomValidity('Maximum salary must be greater than or equal to minimum salary');
         } else {
             maxSalary.setCustomValidity('');
         }
     }
-    
+
     minSalary.addEventListener('input', validateSalaryRange);
     maxSalary.addEventListener('input', validateSalaryRange);
 });
@@ -512,12 +512,12 @@ async function loadParentGrades() {
         if (response.ok) {
             const data = await response.json();
             const parentSelect = document.getElementById('parent_grade_id');
-            
+
             // Clear existing options except the first one
             while (parentSelect.children.length > 1) {
                 parentSelect.removeChild(parentSelect.lastChild);
             }
-            
+
             // Add grade options
             data.items.forEach(grade => {
                 const option = document.createElement('option');

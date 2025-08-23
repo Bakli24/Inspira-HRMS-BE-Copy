@@ -5,29 +5,31 @@ Creates comprehensive location structure for global HRMS system
 """
 
 import asyncio
-import sys
 import os
-from datetime import datetime, date
+import sys
+from datetime import datetime
 from uuid import uuid4
 
-# Add project root to path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '.'))
-
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy import select, text
+
 from src.core.config import get_settings
-from src.models.location import Location
 from src.models.country import Country
+from src.models.location import Location
+
+# Add project root to path
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "."))
 
 settings = get_settings()
+
 
 async def create_locations():
     """Create comprehensive global location structure"""
     async_db_url = settings.database_url.replace("postgresql://", "postgresql+asyncpg://")
     engine = create_async_engine(async_db_url)
     AsyncSessionLocal = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    
+
     # Global locations data with major tech hubs and business centers
     locations_data = [
         # North America
@@ -48,7 +50,7 @@ async def create_locations():
             "is_active": True,
             "has_parking": True,
             "has_cafeteria": True,
-            "wifi_available": True
+            "wifi_available": True,
         },
         {
             "name": "new_york_office",
@@ -59,7 +61,7 @@ async def create_locations():
             "address_line_2": "Suite 2000",
             "city": "New York",
             "state_province": "New York",
-            "country": "United States", 
+            "country": "United States",
             "postal_code": "10018",
             "timezone": "America/New_York",
             "capacity": 200,
@@ -67,7 +69,7 @@ async def create_locations():
             "is_active": True,
             "has_parking": False,
             "has_cafeteria": True,
-            "wifi_available": True
+            "wifi_available": True,
         },
         {
             "name": "austin_office",
@@ -86,7 +88,7 @@ async def create_locations():
             "is_active": True,
             "has_parking": True,
             "has_cafeteria": False,
-            "wifi_available": True
+            "wifi_available": True,
         },
         {
             "name": "toronto_office",
@@ -105,9 +107,8 @@ async def create_locations():
             "is_active": True,
             "has_parking": True,
             "has_cafeteria": True,
-            "wifi_available": True
+            "wifi_available": True,
         },
-        
         # Europe
         {
             "name": "london_office",
@@ -126,11 +127,11 @@ async def create_locations():
             "is_active": True,
             "has_parking": False,
             "has_cafeteria": True,
-            "wifi_available": True
+            "wifi_available": True,
         },
         {
             "name": "berlin_office",
-            "display_name": "Berlin Office", 
+            "display_name": "Berlin Office",
             "description": "Central European development and engineering",
             "location_type": "BRANCH_OFFICE",
             "address_line_1": "Unter den Linden 77",
@@ -145,7 +146,7 @@ async def create_locations():
             "is_active": True,
             "has_parking": True,
             "has_cafeteria": False,
-            "wifi_available": True
+            "wifi_available": True,
         },
         {
             "name": "dublin_office",
@@ -164,9 +165,8 @@ async def create_locations():
             "is_active": True,
             "has_parking": True,
             "has_cafeteria": False,
-            "wifi_available": True
+            "wifi_available": True,
         },
-        
         # Asia Pacific
         {
             "name": "bangalore_office",
@@ -185,7 +185,7 @@ async def create_locations():
             "is_active": True,
             "has_parking": True,
             "has_cafeteria": True,
-            "wifi_available": True
+            "wifi_available": True,
         },
         {
             "name": "singapore_office",
@@ -204,7 +204,7 @@ async def create_locations():
             "is_active": True,
             "has_parking": False,
             "has_cafeteria": True,
-            "wifi_available": True
+            "wifi_available": True,
         },
         {
             "name": "tokyo_office",
@@ -223,7 +223,7 @@ async def create_locations():
             "is_active": True,
             "has_parking": False,
             "has_cafeteria": True,
-            "wifi_available": True
+            "wifi_available": True,
         },
         {
             "name": "sydney_office",
@@ -242,9 +242,8 @@ async def create_locations():
             "is_active": True,
             "has_parking": True,
             "has_cafeteria": False,
-            "wifi_available": True
+            "wifi_available": True,
         },
-        
         # Middle East & Africa
         {
             "name": "dubai_office",
@@ -263,9 +262,8 @@ async def create_locations():
             "is_active": True,
             "has_parking": True,
             "has_cafeteria": True,
-            "wifi_available": True
+            "wifi_available": True,
         },
-        
         # Latin America
         {
             "name": "sao_paulo_office",
@@ -284,9 +282,8 @@ async def create_locations():
             "is_active": True,
             "has_parking": True,
             "has_cafeteria": True,
-            "wifi_available": True
+            "wifi_available": True,
         },
-        
         # Remote/Virtual Locations
         {
             "name": "remote_global",
@@ -302,7 +299,7 @@ async def create_locations():
             "is_active": True,
             "has_parking": False,
             "has_cafeteria": False,
-            "wifi_available": True
+            "wifi_available": True,
         },
         {
             "name": "coworking_spaces",
@@ -318,20 +315,20 @@ async def create_locations():
             "is_active": True,
             "has_parking": False,
             "has_cafeteria": False,
-            "wifi_available": True
-        }
+            "wifi_available": True,
+        },
     ]
-    
+
     async with AsyncSessionLocal() as session:
         print("🌍 Creating Global Location Structure")
         print("=" * 50)
-        
+
         # Get country mappings
         countries_result = await session.execute(select(Country))
         countries = {country.name: country.id for country in countries_result.scalars().all()}
-        
+
         created_locations = []
-        
+
         for loc_data in locations_data:
             # Check if location already exists
             existing_loc = await session.execute(
@@ -340,14 +337,14 @@ async def create_locations():
             if existing_loc.scalar_one_or_none():
                 print(f"  ⏭️  Location {loc_data['display_name']} already exists")
                 continue
-            
+
             try:
                 # Get country ID
                 country_name = loc_data["country"]
                 if country_name not in countries:
                     print(f"  ❌ Country {country_name} not found for {loc_data['display_name']}")
                     continue
-                
+
                 # Create location
                 location = Location(
                     id=uuid4(),
@@ -363,28 +360,31 @@ async def create_locations():
                     timezone=loc_data["timezone"],
                     capacity=loc_data["capacity"],
                     is_active=loc_data["is_active"],
-                    created_at=datetime.utcnow()
+                    created_at=datetime.utcnow(),
                 )
-                
+
                 session.add(location)
-                created_locations.append((loc_data["display_name"], loc_data["country"], loc_data["location_type"]))
-                
-                print(f"  ✅ Created: {loc_data['display_name']} ({loc_data['country']}) - {loc_data['location_type']}")
-                
+                created_locations.append(
+                    (loc_data["display_name"], loc_data["country"], loc_data["location_type"])
+                )
+
+                print(
+                    f"  ✅ Created: {loc_data['display_name']} ({loc_data['country']}) - {loc_data['location_type']}"
+                )
+
             except Exception as e:
                 print(f"  ❌ Failed to create {loc_data['display_name']}: {str(e)[:100]}...")
-        
+
         await session.commit()
-        
+
         # Final summary
-        from sqlalchemy import func
         total_locations = await session.scalar(select(func.count(Location.id)))
-        
-        print(f"\n🎉 Location Creation Complete!")
-        print(f"📊 Summary:")
+
+        print("\n🎉 Location Creation Complete!")
+        print("📊 Summary:")
         print(f"   - Created {len(created_locations)} new locations")
         print(f"   - Total locations in system: {total_locations}")
-        
+
         # Group by regions
         regions = {
             "North America": ["United States", "Canada"],
@@ -392,25 +392,26 @@ async def create_locations():
             "Asia Pacific": ["India", "Singapore", "Japan", "Australia"],
             "Middle East & Africa": ["United Arab Emirates"],
             "Latin America": ["Brazil"],
-            "Virtual": ["Remote", "Global"]
+            "Virtual": ["Remote", "Global"],
         }
-        
-        print(f"\n🌍 Locations by Region:")
+
+        print("\n🌍 Locations by Region:")
         for region, countries in regions.items():
             matching_locs = [loc for loc in created_locations if loc[1] in countries]
             if matching_locs:
                 print(f"   🗺️  {region}: {len(matching_locs)} locations")
                 for loc_name, country, loc_type in matching_locs:
                     print(f"      - {loc_name} ({loc_type})")
-        
+
         # Location types summary
-        print(f"\n🏢 Location Types:")
+        print("\n🏢 Location Types:")
         location_types = {}
         for _, _, loc_type in created_locations:
             location_types[loc_type] = location_types.get(loc_type, 0) + 1
-        
+
         for loc_type, count in location_types.items():
             print(f"   📍 {loc_type}: {count} locations")
+
 
 if __name__ == "__main__":
     asyncio.run(create_locations())

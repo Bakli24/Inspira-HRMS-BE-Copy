@@ -86,8 +86,8 @@ class RoleSyncUtility:
             .join(EmployeeRole, Role.id == EmployeeRole.role_id)
             .where(
                 EmployeeRole.employee_id == employee.id,
-                EmployeeRole.is_active == True,
-                Role.is_active == True,
+                EmployeeRole.is_active is True,
+                Role.is_active is True,
             )
         )
 
@@ -134,9 +134,7 @@ class RoleSyncUtility:
         Returns:
             Sync result dict or None if employee not found
         """
-        result = await session.execute(
-            select(Employee).where(Employee.id == employee_id)
-        )
+        result = await session.execute(select(Employee).where(Employee.id == employee_id))
         employee = result.scalar_one_or_none()
 
         if not employee:
@@ -160,7 +158,7 @@ class RoleSyncUtility:
         """
         query = select(Employee)
         if active_only:
-            query = query.where(Employee.is_active == True)
+            query = query.where(Employee.is_active is True)
 
         result = await session.execute(query)
         employees = result.scalars().all()
@@ -192,9 +190,9 @@ class RoleSyncUtility:
             .join(Role, EmployeeRole.role_id == Role.id)
             .where(
                 Role.name == role_name,
-                EmployeeRole.is_active == True,
-                Role.is_active == True,
-                Employee.is_active == True,
+                EmployeeRole.is_active is True,
+                Role.is_active is True,
+                Employee.is_active is True,
             )
         )
 
@@ -222,7 +220,7 @@ class RoleSyncUtility:
         await session.execute(
             text(
                 """
-                UPDATE employees 
+                UPDATE employees
                 SET is_hr = false, is_manager = false, is_admin = false, is_finance = false
                 WHERE is_active = true
             """
@@ -233,14 +231,14 @@ class RoleSyncUtility:
         hr_result = await session.execute(
             text(
                 """
-                UPDATE employees 
+                UPDATE employees
                 SET is_hr = true
                 WHERE id IN (
-                    SELECT DISTINCT er.employee_id 
+                    SELECT DISTINCT er.employee_id
                     FROM employee_roles er
-                    JOIN roles r ON er.role_id = r.id 
-                    WHERE er.is_active = true 
-                    AND r.is_active = true 
+                    JOIN roles r ON er.role_id = r.id
+                    WHERE er.is_active = true
+                    AND r.is_active = true
                     AND LOWER(r.name) IN ('hr_manager', 'hr_head', 'hr_director', 'hr', 'hr_user', 'hr_assistant', 'hr_admin')
                 )
             """
@@ -251,14 +249,14 @@ class RoleSyncUtility:
         mgr_result = await session.execute(
             text(
                 """
-                UPDATE employees 
+                UPDATE employees
                 SET is_manager = true
                 WHERE id IN (
-                    SELECT DISTINCT er.employee_id 
+                    SELECT DISTINCT er.employee_id
                     FROM employee_roles er
-                    JOIN roles r ON er.role_id = r.id 
-                    WHERE er.is_active = true 
-                    AND r.is_active = true 
+                    JOIN roles r ON er.role_id = r.id
+                    WHERE er.is_active = true
+                    AND r.is_active = true
                     AND (
                         LOWER(r.name) IN ('hr_manager', 'hr_head', 'hr_director', 'manager', 'team_lead', 'project_manager', 'department_head', 'department_manager', 'finance_manager', 'finance_head', 'finance_director', 'accounts_manager', 'ceo', 'cto', 'cfo', 'director', 'vp', 'vice_president', 'operations_manager', 'it_manager', 'sales_manager')
                     )
@@ -271,14 +269,14 @@ class RoleSyncUtility:
         admin_result = await session.execute(
             text(
                 """
-                UPDATE employees 
+                UPDATE employees
                 SET is_admin = true
                 WHERE id IN (
-                    SELECT DISTINCT er.employee_id 
+                    SELECT DISTINCT er.employee_id
                     FROM employee_roles er
-                    JOIN roles r ON er.role_id = r.id 
-                    WHERE er.is_active = true 
-                    AND r.is_active = true 
+                    JOIN roles r ON er.role_id = r.id
+                    WHERE er.is_active = true
+                    AND r.is_active = true
                     AND LOWER(r.name) IN ('admin', 'super_admin', 'system_admin', 'ceo', 'cto', 'cfo', 'director', 'vp', 'vice_president', 'hr_admin', 'finance_admin')
                 )
             """
@@ -289,14 +287,14 @@ class RoleSyncUtility:
         finance_result = await session.execute(
             text(
                 """
-                UPDATE employees 
+                UPDATE employees
                 SET is_finance = true
                 WHERE id IN (
-                    SELECT DISTINCT er.employee_id 
+                    SELECT DISTINCT er.employee_id
                     FROM employee_roles er
-                    JOIN roles r ON er.role_id = r.id 
-                    WHERE er.is_active = true 
-                    AND r.is_active = true 
+                    JOIN roles r ON er.role_id = r.id
+                    WHERE er.is_active = true
+                    AND r.is_active = true
                     AND LOWER(r.name) IN ('finance_manager', 'finance_head', 'finance_director', 'finance', 'accountant', 'accounts_manager', 'cfo', 'finance_admin')
                 )
             """
@@ -322,16 +320,12 @@ class RoleSyncUtility:
 
 
 # Convenience functions for direct use
-async def sync_employee_flags(
-    session: AsyncSession, employee: Employee
-) -> dict[str, Any]:
+async def sync_employee_flags(session: AsyncSession, employee: Employee) -> dict[str, Any]:
     """Convenience function to sync a single employee's flags."""
     return await RoleSyncUtility.sync_employee_flags(session, employee)
 
 
-async def sync_employee_by_id(
-    session: AsyncSession, employee_id: UUID
-) -> dict[str, Any] | None:
+async def sync_employee_by_id(session: AsyncSession, employee_id: UUID) -> dict[str, Any] | None:
     """Convenience function to sync an employee by ID."""
     return await RoleSyncUtility.sync_employee_by_id(session, employee_id)
 

@@ -5,36 +5,35 @@ This script adds HR Manager and HR Coordinator roles with full HR module access
 """
 
 import asyncio
-import sys
 import os
+import sys
 
 # Add project root to path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '.'))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "."))
 
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy import select
 from datetime import datetime
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.orm import sessionmaker
+
 from src.core.config import get_settings
-from src.models.rbac import Role, Permission, RolePermission
-from src.core.enums import (
-    ModuleEnum, PermissionLevelEnum, PermissionScopeEnum, 
-    RoleTypeEnum
-)
+from src.core.enums import ModuleEnum, PermissionLevelEnum, PermissionScopeEnum, RoleTypeEnum
+from src.models.rbac import Permission, Role, RolePermission
 
 settings = get_settings()
+
 
 async def add_hr_permissions_and_roles():
     """Add comprehensive HR permissions and roles"""
     async_db_url = settings.database_url.replace("postgresql://", "postgresql+asyncpg://")
     engine = create_async_engine(async_db_url)
     AsyncSessionLocal = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    
+
     async with AsyncSessionLocal() as session:
         print("🏢 Adding Comprehensive HR Roles & Permissions")
         print("=" * 50)
-        
+
         # Define comprehensive HR permissions
         hr_permissions = [
             # HR Module - Full Access
@@ -54,7 +53,6 @@ async def add_hr_permissions_and_roles():
                 "action": PermissionLevelEnum.READ_WRITE,
                 "scope": PermissionScopeEnum.ALL,
             },
-            
             # Compensation/Comp-Off Module
             {
                 "name": "comp_off_read_all",
@@ -80,7 +78,6 @@ async def add_hr_permissions_and_roles():
                 "action": PermissionLevelEnum.APPROVE,
                 "scope": PermissionScopeEnum.ALL,
             },
-            
             # Department Management
             {
                 "name": "department_read_all",
@@ -98,7 +95,6 @@ async def add_hr_permissions_and_roles():
                 "action": PermissionLevelEnum.READ_WRITE,
                 "scope": PermissionScopeEnum.ALL,
             },
-            
             # Project Management
             {
                 "name": "project_read_all",
@@ -116,7 +112,6 @@ async def add_hr_permissions_and_roles():
                 "action": PermissionLevelEnum.READ_WRITE,
                 "scope": PermissionScopeEnum.ALL,
             },
-            
             # Punch/Attendance Management
             {
                 "name": "punch_read_all",
@@ -134,7 +129,6 @@ async def add_hr_permissions_and_roles():
                 "action": PermissionLevelEnum.READ_WRITE,
                 "scope": PermissionScopeEnum.ALL,
             },
-            
             # Shift Management
             {
                 "name": "shift_read_all",
@@ -152,7 +146,6 @@ async def add_hr_permissions_and_roles():
                 "action": PermissionLevelEnum.READ_WRITE,
                 "scope": PermissionScopeEnum.ALL,
             },
-            
             # Regularization Management
             {
                 "name": "regularization_read_all",
@@ -170,7 +163,6 @@ async def add_hr_permissions_and_roles():
                 "action": PermissionLevelEnum.APPROVE,
                 "scope": PermissionScopeEnum.ALL,
             },
-            
             # Finance Access for HR
             {
                 "name": "finance_read_hr",
@@ -181,9 +173,9 @@ async def add_hr_permissions_and_roles():
                 "scope": PermissionScopeEnum.ALL,
             },
         ]
-        
+
         print(f"\n📝 Creating {len(hr_permissions)} HR permissions...")
-        
+
         # Create permissions
         created_permissions = {}
         for perm_data in hr_permissions:
@@ -194,20 +186,16 @@ async def add_hr_permissions_and_roles():
             if existing_perm.scalar_one_or_none():
                 print(f"  ⏭️  Permission '{perm_data['name']}' already exists")
                 continue
-            
-            permission = Permission(
-                **perm_data,
-                is_system_permission=True,
-                is_active=True
-            )
+
+            permission = Permission(**perm_data, is_system_permission=True, is_active=True)
             session.add(permission)
             await session.flush()  # Get the ID
             created_permissions[perm_data["name"]] = permission
             print(f"  ✅ Created: {perm_data['display_name']}")
-        
+
         await session.commit()
         print(f"✅ HR permissions created successfully!")
-        
+
         # Define HR roles
         hr_roles = [
             {
@@ -218,44 +206,57 @@ async def add_hr_permissions_and_roles():
                 "is_system_role": True,
                 "permissions": [
                     # Employee management
-                    "employee_read_all", "employee_write_all",
+                    "employee_read_all",
+                    "employee_write_all",
                     # HR module
-                    "hr_read_all", "hr_write_all",
+                    "hr_read_all",
+                    "hr_write_all",
                     # Leaves
-                    "leaves_read_all", "leaves_approve",
+                    "leaves_read_all",
+                    "leaves_approve",
                     # Comp-off
-                    "comp_off_read_all", "comp_off_write_all", "comp_off_approve",
+                    "comp_off_read_all",
+                    "comp_off_write_all",
+                    "comp_off_approve",
                     # Department
-                    "department_read_all", "department_write_all",
+                    "department_read_all",
+                    "department_write_all",
                     # Project
-                    "project_read_all", "project_write_all",
+                    "project_read_all",
+                    "project_write_all",
                     # Attendance/Punch
-                    "punch_read_all", "punch_write_all",
+                    "punch_read_all",
+                    "punch_write_all",
                     # Shifts
-                    "shift_read_all", "shift_write_all",
+                    "shift_read_all",
+                    "shift_write_all",
                     # Regularization
-                    "regularization_read_all", "regularization_approve",
+                    "regularization_read_all",
+                    "regularization_approve",
                     # Finance (read access)
                     "finance_read_hr",
                     # Reports
-                    "reports_read_all", "reports_manage"
-                ]
+                    "reports_read_all",
+                    "reports_manage",
+                ],
             },
             {
                 "name": "hr_coordinator",
-                "display_name": "HR Coordinator", 
+                "display_name": "HR Coordinator",
                 "description": "HR coordinator with comprehensive read access and limited write permissions",
                 "role_type": RoleTypeEnum.HR,
                 "is_system_role": True,
                 "permissions": [
                     # Employee management (read all, limited write)
-                    "employee_read_all", "employee_read_department",
+                    "employee_read_all",
+                    "employee_read_department",
                     # HR module
                     "hr_read_all",
                     # Leaves
                     "leaves_read_all",
                     # Comp-off
-                    "comp_off_read_all", "comp_off_write_all",
+                    "comp_off_read_all",
+                    "comp_off_write_all",
                     # Department
                     "department_read_all",
                     # Project
@@ -269,8 +270,8 @@ async def add_hr_permissions_and_roles():
                     # Finance (read access)
                     "finance_read_hr",
                     # Reports
-                    "reports_read_all"
-                ]
+                    "reports_read_all",
+                ],
             },
             {
                 "name": "hr_executive",
@@ -280,7 +281,8 @@ async def add_hr_permissions_and_roles():
                 "is_system_role": True,
                 "permissions": [
                     # Employee management (limited)
-                    "employee_read_all", "employee_read_department",
+                    "employee_read_all",
+                    "employee_read_department",
                     # HR module (read only)
                     "hr_read_all",
                     # Leaves (read only)
@@ -296,17 +298,17 @@ async def add_hr_permissions_and_roles():
                     # Shifts (read only)
                     "shift_read_all",
                     # Reports (read only)
-                    "reports_read_all"
-                ]
-            }
+                    "reports_read_all",
+                ],
+            },
         ]
-        
+
         print(f"\n🎭 Creating {len(hr_roles)} HR roles...")
-        
+
         # Create roles
         for role_data in hr_roles:
             permission_names = role_data.pop("permissions", [])
-            
+
             # Check if role already exists
             existing_role = await session.execute(
                 select(Role).where(Role.name == role_data["name"])
@@ -314,12 +316,12 @@ async def add_hr_permissions_and_roles():
             if existing_role.scalar_one_or_none():
                 print(f"  ⏭️  Role '{role_data['name']}' already exists")
                 continue
-            
+
             # Create role
             role = Role(**role_data)
             session.add(role)
             await session.flush()  # Get the ID
-            
+
             # Assign permissions to role
             assigned_count = 0
             for perm_name in permission_names:
@@ -328,33 +330,35 @@ async def add_hr_permissions_and_roles():
                     select(Permission).where(Permission.name == perm_name)
                 )
                 permission = perm_result.scalar_one_or_none()
-                
+
                 if permission:
                     role_permission = RolePermission(
-                        role_id=role.id,
-                        permission_id=permission.id,
-                        is_granted=True
+                        role_id=role.id, permission_id=permission.id, is_granted=True
                     )
                     session.add(role_permission)
                     assigned_count += 1
                 else:
-                    print(f"    ⚠️  Permission '{perm_name}' not found for role '{role_data['name']}'")
-            
+                    print(
+                        f"    ⚠️  Permission '{perm_name}' not found for role '{role_data['name']}'"
+                    )
+
             print(f"  ✅ Created: {role_data['display_name']} with {assigned_count} permissions")
-        
+
         await session.commit()
-        
+
         # Get final counts
         from sqlalchemy import func
+
         roles_count = await session.scalar(select(func.count(Role.id)))
         permissions_count = await session.scalar(select(func.count(Permission.id)))
-        
+
         print(f"\n🎉 HR Roles & Permissions Setup Complete!")
         print(f"📊 Total System Summary:")
         print(f"   - {permissions_count} permissions")
         print(f"   - {roles_count} roles")
         print(f"\n✅ HR team now has comprehensive access to all HRMS modules!")
         print(f"🔗 View at: http://localhost:8000/admin/roles")
+
 
 if __name__ == "__main__":
     asyncio.run(add_hr_permissions_and_roles())

@@ -1,28 +1,20 @@
 import enum
 import uuid
 from datetime import UTC, date, datetime, timezone
-from typing import TYPE_CHECKING, Optional, List # Added List import
+from typing import TYPE_CHECKING, List, Optional  # Added List import
 
-from sqlalchemy import (
-    Boolean,
-    Date,
-    DateTime,
-    ForeignKey,
-    Index,
-    Integer, # Added Integer import
-    String,
-    Text,
-)
-from sqlalchemy import (
-    Enum as SQLEnum,
-)
-from sqlalchemy.dialects.postgresql import UUID, ARRAY # Added ARRAY import
+from sqlalchemy import Integer  # Added Integer import
+from sqlalchemy import Boolean, Date, DateTime
+from sqlalchemy import Enum as SQLEnum
+from sqlalchemy import ForeignKey, Index, String, Text
+from sqlalchemy.dialects.postgresql import ARRAY, UUID  # Added ARRAY import
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.database import Base
 
 if TYPE_CHECKING:
     from src.models.employee import Employee
+
     # from src.models.location import Location # Removed Location import
 
 
@@ -97,9 +89,7 @@ class Holiday(Base):
     )
 
     # State association (list of varchar)
-    state: Mapped[List[str]] = mapped_column(
-        ARRAY(String), nullable=False, default=[]
-    )
+    state: Mapped[List[str]] = mapped_column(ARRAY(String), nullable=False, default=[])
 
     # Holiday properties
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
@@ -126,13 +116,13 @@ class Holiday(Base):
 
     # Relationships
     created_by: Mapped[Optional["Employee"]] = relationship(
-        "Employee", 
+        "Employee",
         foreign_keys=[created_by_id],
         lazy="select",  # Rarely needed
         # Note: No back_populates as Employee doesn't track created_holidays
     )
     updated_by: Mapped[Optional["Employee"]] = relationship(
-        "Employee", 
+        "Employee",
         foreign_keys=[updated_by_id],
         lazy="select",  # Rarely needed
         overlaps="created_by",
@@ -141,7 +131,7 @@ class Holiday(Base):
 
     # Database indexes for performance
     __table_args__ = (
-        Index("ix_holidays_date_state", "holiday_date", "state"), # New index for state
+        Index("ix_holidays_date_state", "holiday_date", "state"),  # New index for state
         Index("ix_holidays_type_active", "type", "is_active"),
         Index("ix_holidays_date_active", "holiday_date", "is_active"),
     )
@@ -164,9 +154,7 @@ class LeaveBalance(Base):
     __tablename__ = "leave_balances"
 
     # Primary identification
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     # Employee association
     employee_id: Mapped[uuid.UUID] = mapped_column(
@@ -180,16 +168,12 @@ class LeaveBalance(Base):
 
     # Balance tracking
     year: Mapped[int] = mapped_column(nullable=False, index=True)  # Calendar year
-    total_entitled: Mapped[float] = mapped_column(
-        default=0.0
-    )  # Total entitled days for the year
+    total_entitled: Mapped[float] = mapped_column(default=0.0)  # Total entitled days for the year
     used: Mapped[float] = mapped_column(default=0.0)  # Days used
     available: Mapped[float] = mapped_column(
         default=0.0
     )  # Available days (entitled - used + carried)
-    carried_forward: Mapped[float] = mapped_column(
-        default=0.0
-    )  # Days carried from previous year
+    carried_forward: Mapped[float] = mapped_column(default=0.0)  # Days carried from previous year
 
     # Balance properties
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
@@ -206,20 +190,20 @@ class LeaveBalance(Base):
     )
 
     # Relationships
-    employee: Mapped["Employee"] = relationship(
-        "Employee", back_populates="leave_balances"
-    )
-    leave_type_obj: Mapped["LeaveType"] = relationship(
-        "LeaveType", back_populates="leave_balances"
-    )
+    employee: Mapped["Employee"] = relationship("Employee", back_populates="leave_balances")
+    leave_type_obj: Mapped["LeaveType"] = relationship("LeaveType", back_populates="leave_balances")
 
     # Database constraints
     __table_args__ = (
         Index("ix_leave_balances_employee_year", "employee_id", "year"),
-        Index("ix_leave_balances_type_year", "leave_type_id", "year"), # Updated index
+        Index("ix_leave_balances_type_year", "leave_type_id", "year"),  # Updated index
         # Unique constraint: one balance record per employee, leave type, and year
         Index(
-            "ix_leave_balances_unique", "employee_id", "leave_type_id", "year", unique=True # Updated index
+            "ix_leave_balances_unique",
+            "employee_id",
+            "leave_type_id",
+            "year",
+            unique=True,  # Updated index
         ),
     )
 
@@ -241,9 +225,7 @@ class LeaveApplication(Base):
     __tablename__ = "leave_applications"
 
     # Primary identification
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     # Oracle's unique identifier for absence entry
     oracle_person_absence_entry_id: Mapped[str | None] = mapped_column(
@@ -266,16 +248,12 @@ class LeaveApplication(Base):
     total_days: Mapped[float] = mapped_column(
         nullable=False
     )  # Total leave days (including weekends/holidays if applicable)
-    working_days: Mapped[float] = mapped_column(
-        nullable=False
-    )  # Actual working days affected
+    working_days: Mapped[float] = mapped_column(nullable=False)  # Actual working days affected
 
     # Application details
     reason: Mapped[str | None] = mapped_column(Text)
     emergency_contact: Mapped[str | None] = mapped_column(String(255))
-    supporting_documents: Mapped[str | None] = mapped_column(
-        Text
-    )  # JSON array of document paths
+    supporting_documents: Mapped[str | None] = mapped_column(Text)  # JSON array of document paths
 
     # Approval workflow
     status: Mapped[LeaveStatus] = mapped_column(
@@ -316,24 +294,24 @@ class LeaveApplication(Base):
 
     # Relationships
     employee: Mapped["Employee"] = relationship(
-        "Employee", 
-        foreign_keys=[employee_id], 
+        "Employee",
+        foreign_keys=[employee_id],
         back_populates="leave_applications",
         lazy="selectin",  # Often needed for leave processing
-        overlaps="leave_balances"
+        overlaps="leave_balances",
     )
     leave_type_obj: Mapped["LeaveType"] = relationship(
         "LeaveType", back_populates="leave_applications"
     )
     reviewed_by: Mapped[Optional["Employee"]] = relationship(
-        "Employee", 
+        "Employee",
         foreign_keys=[reviewed_by_id],
         lazy="selectin",  # Often needed for approval display
         overlaps="employee,hr_approved_by",
         # Note: No back_populates as Employee doesn't track reviewed_leaves
     )
     hr_approved_by: Mapped[Optional["Employee"]] = relationship(
-        "Employee", 
+        "Employee",
         foreign_keys=[hr_approved_by_id],
         lazy="selectin",  # Often needed for approval display
         overlaps="employee,reviewed_by",
@@ -349,7 +327,7 @@ class LeaveApplication(Base):
             "end_date",
         ),
         Index("ix_leave_applications_status_date", "status", "applied_on"),
-        Index("ix_leave_applications_type_status", "leave_type_id", "status"), # Updated index
+        Index("ix_leave_applications_type_status", "leave_type_id", "status"),  # Updated index
         Index("ix_leave_applications_date_range", "start_date", "end_date"),
         # The unique=True on the mapped_column will create the index automatically
     )

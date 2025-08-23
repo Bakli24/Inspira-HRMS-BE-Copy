@@ -13,7 +13,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID, ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 if TYPE_CHECKING:
@@ -40,17 +40,11 @@ class Employee(Base):
 
     __tablename__ = "employees"
 
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     # Employee identification
-    employee_id: Mapped[str] = mapped_column(
-        String(50), unique=True, nullable=False, index=True
-    )
-    employee_number: Mapped[str | None] = mapped_column(
-        String(20), unique=True
-    )  # HR system number
+    employee_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    employee_number: Mapped[str | None] = mapped_column(String(20), unique=True)  # HR system number
 
     # Personal information
     title: Mapped[str | None] = mapped_column(String(10))  # Mr., Ms., Dr., etc.
@@ -58,14 +52,10 @@ class Employee(Base):
     middle_name: Mapped[str | None] = mapped_column(String(100))
     last_name: Mapped[str] = mapped_column(String(100), nullable=False)
     suffix: Mapped[str | None] = mapped_column(String(10))  # Jr., Sr., III, etc.
-    preferred_name: Mapped[str | None] = mapped_column(
-        String(100)
-    )  # What they like to be called
+    preferred_name: Mapped[str | None] = mapped_column(String(100))  # What they like to be called
 
     # Contact information
-    email: Mapped[str] = mapped_column(
-        String(255), unique=True, nullable=False, index=True
-    )
+    email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
     personal_email: Mapped[str | None] = mapped_column(EncryptedType(255))
     phone: Mapped[str | None] = mapped_column(EncryptedType(20))
     mobile: Mapped[str | None] = mapped_column(EncryptedType(20))
@@ -74,12 +64,8 @@ class Employee(Base):
     emergency_contact_relation: Mapped[str | None] = mapped_column(EncryptedType(50))
 
     # Login credentials
-    username: Mapped[str] = mapped_column(
-        String(100), unique=True, nullable=False, index=True
-    )
-    password_hash: Mapped[str | None] = mapped_column(
-        String(255)
-    )  # Nullable for first-time setup
+    username: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
+    password_hash: Mapped[str | None] = mapped_column(String(255))  # Nullable for first-time setup
     is_password_set: Mapped[bool] = mapped_column(Boolean, default=False)
     password_reset_token: Mapped[str | None] = mapped_column(String(255))
     password_reset_expires: Mapped[datetime | None] = mapped_column(DateTime)
@@ -90,29 +76,29 @@ class Employee(Base):
     # Demographics
     date_of_birth: Mapped[date | None] = mapped_column(Date)
     gender: Mapped[GenderEnum | None] = mapped_column(Enum(GenderEnum))
-    marital_status: Mapped[MaritalStatusEnum | None] = mapped_column(
-        Enum(MaritalStatusEnum)
-    )
+    marital_status: Mapped[MaritalStatusEnum | None] = mapped_column(Enum(MaritalStatusEnum))
     nationality: Mapped[str | None] = mapped_column(String(100))
-    
+
     # Government IDs (encrypted for security)
     national_id: Mapped[str | None] = mapped_column(EncryptedType(50))
     passport_number: Mapped[str | None] = mapped_column(EncryptedType(50))
     driver_license: Mapped[str | None] = mapped_column(EncryptedType(50))
     social_security_number: Mapped[str | None] = mapped_column(EncryptedType(20))
-    
+
     # Banking information (encrypted for security)
     bank_account_number: Mapped[str | None] = mapped_column(EncryptedType(100))
     bank_routing_number: Mapped[str | None] = mapped_column(EncryptedType(50))
     bank_name: Mapped[str | None] = mapped_column(EncryptedType(200))
-    
+
     # Personal address (encrypted for privacy)
     home_address_line1: Mapped[str | None] = mapped_column(EncryptedType(200))
     home_address_line2: Mapped[str | None] = mapped_column(EncryptedType(200))
     home_city: Mapped[str | None] = mapped_column(EncryptedType(100))
     home_state: Mapped[str | None] = mapped_column(EncryptedType(100))
     home_postal_code: Mapped[str | None] = mapped_column(EncryptedType(20))
-    home_country: Mapped[str | None] = mapped_column(String(100))  # Not encrypted for reporting purposes
+    home_country: Mapped[str | None] = mapped_column(
+        String(100)
+    )  # Not encrypted for reporting purposes
 
     # Employment details
     date_joined: Mapped[date] = mapped_column(Date, nullable=False)
@@ -131,15 +117,11 @@ class Employee(Base):
     department_id: Mapped[UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("departments.id")
     )
-    grade_id: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("grades.id")
-    )
+    grade_id: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("grades.id"))
     base_location_id: Mapped[UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("locations.id")
     )
-    current_project_id: Mapped[list[UUID] | None] = mapped_column(
-        ARRAY(UUID(as_uuid=True))
-    )
+    current_project_id: Mapped[list[UUID] | None] = mapped_column(ARRAY(UUID(as_uuid=True)))
     legal_employer_id: Mapped[UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("legal_employers.id")
     )
@@ -172,22 +154,18 @@ class Employee(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)  # Super admin access
     is_hr: Mapped[bool] = mapped_column(Boolean, default=False)  # HR module access
-    is_manager: Mapped[bool] = mapped_column(
-        Boolean, default=False
-    )  # Management permissions
+    is_manager: Mapped[bool] = mapped_column(Boolean, default=False)  # Management permissions
     is_finance: Mapped[bool] = mapped_column(Boolean, default=False)  # Finance access
-    is_system_user: Mapped[bool] = mapped_column(
-        Boolean, default=True
-    )  # Can login to system
+    is_system_user: Mapped[bool] = mapped_column(Boolean, default=True)  # Can login to system
 
     # Profile information
     bio: Mapped[str | None] = mapped_column(Text)
     profile_picture_url: Mapped[str | None] = mapped_column(String(500))
     linkedin_url: Mapped[str | None] = mapped_column(String(500))
-    
+
     # Timezone preference (overrides location timezone)
     timezone: Mapped[str | None] = mapped_column(String(50))  # e.g., "Asia/Kolkata"
-    
+
     # Data protection and compliance fields
     is_anonymized: Mapped[bool] = mapped_column(Boolean, default=False)
     anonymized_at: Mapped[datetime | None] = mapped_column(DateTime)
@@ -199,76 +177,74 @@ class Employee(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
-    created_by: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("employees.id")
-    )
+    created_by: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"))
 
     # Relationships
     department = relationship(
-        "Department", 
-        foreign_keys=[department_id], 
+        "Department",
+        foreign_keys=[department_id],
         back_populates="employees",
-        lazy="selectin"  # Commonly accessed, use selectin for efficiency
+        lazy="selectin",  # Commonly accessed, use selectin for efficiency
     )
     headed_department = relationship(
-        "Department", 
-        foreign_keys="Department.department_head_id", 
+        "Department",
+        foreign_keys="Department.department_head_id",
         back_populates="department_head",
         lazy="select",  # Rarely accessed, lazy load
-        overlaps="department"
+        overlaps="department",
     )
     grade = relationship(
-        "Grade", 
-        foreign_keys=[grade_id], 
+        "Grade",
+        foreign_keys=[grade_id],
         back_populates="employees",
-        lazy="selectin"  # Commonly accessed with employee data
+        lazy="selectin",  # Commonly accessed with employee data
     )
     base_location = relationship(
-        "Location", 
-        foreign_keys=[base_location_id], 
+        "Location",
+        foreign_keys=[base_location_id],
         back_populates="employees",
-        lazy="selectin"  # Often needed for reporting
+        lazy="selectin",  # Often needed for reporting
     )
     work_location = relationship(
-        "Location", 
+        "Location",
         foreign_keys=[work_location_id],
         lazy="selectin",  # Often needed for attendance
-        overlaps="base_location,employees"
+        overlaps="base_location,employees",
     )
     # project = relationship(
     #     "Project", foreign_keys=[current_project_id], back_populates="employees"
     # ) # Removed as current_project_id is now an array of UUIDs
     legal_employer = relationship(
-        "LegalEmployer", 
-        foreign_keys=[legal_employer_id], 
+        "LegalEmployer",
+        foreign_keys=[legal_employer_id],
         back_populates="employees",
-        lazy="selectin"  # Often needed for payroll/HR operations
+        lazy="selectin",  # Often needed for payroll/HR operations
     )
 
     # Reporting relationships
     manager_l1 = relationship(
-        "Employee", 
-        remote_side=[id], 
-        foreign_keys=[manager_l1_id], 
+        "Employee",
+        remote_side=[id],
+        foreign_keys=[manager_l1_id],
         post_update=True,
         lazy="selectin",  # Frequently accessed for approvals
-        overlaps="direct_reports,skip_reports,hr_managed_employees"
+        overlaps="direct_reports,skip_reports,hr_managed_employees",
     )
     manager_l2 = relationship(
-        "Employee", 
-        remote_side=[id], 
-        foreign_keys=[manager_l2_id], 
+        "Employee",
+        remote_side=[id],
+        foreign_keys=[manager_l2_id],
         post_update=True,
         lazy="select",  # Less frequently accessed
-        overlaps="direct_reports,skip_reports,hr_managed_employees,manager_l1"
+        overlaps="direct_reports,skip_reports,hr_managed_employees,manager_l1",
     )
     hr_partner = relationship(
-        "Employee", 
-        remote_side=[id], 
-        foreign_keys=[hr_partner_id], 
+        "Employee",
+        remote_side=[id],
+        foreign_keys=[hr_partner_id],
         post_update=True,
         lazy="select",  # Occasionally accessed
-        overlaps="direct_reports,skip_reports,hr_managed_employees,manager_l1,manager_l2"
+        overlaps="direct_reports,skip_reports,hr_managed_employees,manager_l1,manager_l2",
     )
 
     # Shift relationships (for future use) - moved to string reference to avoid circular import
@@ -276,25 +252,25 @@ class Employee(Base):
 
     # Reverse relationships
     direct_reports = relationship(
-        "Employee", 
-        foreign_keys="Employee.manager_l1_id", 
+        "Employee",
+        foreign_keys="Employee.manager_l1_id",
         back_populates="manager_l1",
         lazy="select",  # Load on demand to avoid large collections
-        overlaps="manager_l1,skip_reports,hr_managed_employees"
+        overlaps="manager_l1,skip_reports,hr_managed_employees",
     )
     skip_reports = relationship(
-        "Employee", 
-        foreign_keys="Employee.manager_l2_id", 
+        "Employee",
+        foreign_keys="Employee.manager_l2_id",
         back_populates="manager_l2",
         lazy="select",
-        overlaps="manager_l1,manager_l2,direct_reports,hr_managed_employees"
+        overlaps="manager_l1,manager_l2,direct_reports,hr_managed_employees",
     )
     hr_managed_employees = relationship(
-        "Employee", 
-        foreign_keys="Employee.hr_partner_id", 
+        "Employee",
+        foreign_keys="Employee.hr_partner_id",
         back_populates="hr_partner",
         lazy="select",
-        overlaps="manager_l1,manager_l2,hr_partner,direct_reports,skip_reports"
+        overlaps="manager_l1,manager_l2,hr_partner,direct_reports,skip_reports",
     )
 
     # RBAC relationships (enhanced from unified model)
@@ -304,85 +280,85 @@ class Employee(Base):
         back_populates="employee",
         cascade="all, delete-orphan",
         lazy="selectin",  # Often needed for permission checks
-        passive_deletes=True
+        passive_deletes=True,
     )
     audit_logs = relationship(
-        "AuditLog", 
-        foreign_keys="AuditLog.employee_id", 
+        "AuditLog",
+        foreign_keys="AuditLog.employee_id",
         back_populates="employee",
         lazy="select",  # Only load when specifically needed
         cascade="all, delete-orphan",
-        passive_deletes=True
+        passive_deletes=True,
     )
 
     # Leave relationships
     leave_balances = relationship(
-        "LeaveBalance", 
+        "LeaveBalance",
         back_populates="employee",
         lazy="selectin",  # Often needed for leave requests
         cascade="all, delete-orphan",
-        passive_deletes=True
+        passive_deletes=True,
     )
     leave_applications = relationship(
-        "LeaveApplication", 
+        "LeaveApplication",
         foreign_keys="LeaveApplication.employee_id",
         back_populates="employee",  # Fix missing back_populates
         lazy="select",  # Load on demand due to potentially large collections
         cascade="all, delete-orphan",
-        passive_deletes=True
+        passive_deletes=True,
     )
 
     # Punch and Attendance relationships
     punch_records = relationship(
-        "PunchRecord", 
-        foreign_keys="PunchRecord.employee_id", 
+        "PunchRecord",
+        foreign_keys="PunchRecord.employee_id",
         back_populates="employee",
         lazy="select",  # Large collections, load on demand
         cascade="all, delete-orphan",
-        passive_deletes=True
+        passive_deletes=True,
     )
     attendance_records = relationship(
-        "AttendanceRecord", 
+        "AttendanceRecord",
         foreign_keys="AttendanceRecord.employee_id",
         back_populates="employee",  # Fix missing back_populates
         lazy="select",  # Large collections, load on demand
         cascade="all, delete-orphan",
         passive_deletes=True,
-        overlaps="punch_records"
+        overlaps="punch_records",
     )
 
     # Notification relationships
     received_notifications = relationship(
-        "Notification", 
-        foreign_keys="Notification.recipient_id", 
+        "Notification",
+        foreign_keys="Notification.recipient_id",
         back_populates="recipient",
         lazy="select",  # Large collections, load on demand
         cascade="all, delete-orphan",
-        passive_deletes=True
+        passive_deletes=True,
     )
     sent_notifications = relationship(
-        "Notification", 
-        foreign_keys="Notification.sender_id", 
+        "Notification",
+        foreign_keys="Notification.sender_id",
         back_populates="sender",
         lazy="select",  # Load on demand
-        overlaps="received_notifications"
+        overlaps="received_notifications",
     )
-    
+
     # Regularization relationships
     regularization_requests_as_employee = relationship(
-        "RegularizationRequest", 
-        foreign_keys="RegularizationRequest.employee_id", 
+        "RegularizationRequest",
+        foreign_keys="RegularizationRequest.employee_id",
         back_populates="employee",
         lazy="select",  # Load on demand
         cascade="all, delete-orphan",
-        passive_deletes=True
+        passive_deletes=True,
     )
     regularization_requests_as_approver = relationship(
-        "RegularizationRequest", 
-        foreign_keys="RegularizationRequest.approver_id", 
+        "RegularizationRequest",
+        foreign_keys="RegularizationRequest.approver_id",
         back_populates="approver",
         lazy="select",  # Load on demand
-        overlaps="regularization_requests_as_employee"
+        overlaps="regularization_requests_as_employee",
     )
     regularization_quotas = relationship(
         "RegularizationQuota",
@@ -390,7 +366,7 @@ class Employee(Base):
         back_populates="employee",
         lazy="selectin",  # Small collection, often needed
         cascade="all, delete-orphan",
-        passive_deletes=True
+        passive_deletes=True,
     )
 
     # Created entities - fix overlapping relationships
@@ -399,7 +375,7 @@ class Employee(Base):
         remote_side=[id],
         foreign_keys=[created_by],
         lazy="select",  # Rarely accessed
-        overlaps="direct_reports,skip_reports,hr_managed_employees,manager_l1,manager_l2,hr_partner"
+        overlaps="direct_reports,skip_reports,hr_managed_employees,manager_l1,manager_l2,hr_partner",
     )
 
     # Constraints and indexes
@@ -501,18 +477,14 @@ class Employee(Base):
         # Check role-based permissions (would be implemented with EmployeeRole relationships)
         return self._check_role_permissions(module, action)
 
-    def _check_role_permissions(
-        self, module: ModuleEnum, action: PermissionLevelEnum
-    ) -> bool:
+    def _check_role_permissions(self, module: ModuleEnum, action: PermissionLevelEnum) -> bool:
         """Check permissions via role assignments"""
         # Implementation would check employee_roles for specific permissions
         # This is where the detailed RBAC logic would go
         return False
 
     def __repr__(self):
-        return (
-            f"<Employee {self.employee_id}: {self.full_name} ({self.permission_level})>"
-        )
+        return f"<Employee {self.employee_id}: {self.full_name} ({self.permission_level})>"
 
 
 class EmployeeRole(Base):
@@ -520,9 +492,7 @@ class EmployeeRole(Base):
 
     __tablename__ = "employee_roles"
 
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     employee_id: Mapped[UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("employees.id"), nullable=False
     )
@@ -541,19 +511,13 @@ class EmployeeRole(Base):
 
     # Audit fields
     assigned_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    assigned_by: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("employees.id")
-    )
+    assigned_by: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    revoked_by: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("employees.id")
-    )
+    revoked_by: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"))
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Relationships
-    employee = relationship(
-        "Employee", foreign_keys=[employee_id], back_populates="employee_roles"
-    )
+    employee = relationship("Employee", foreign_keys=[employee_id], back_populates="employee_roles")
     role = relationship("Role", foreign_keys=[role_id], back_populates="employee_roles")
     assigned_by_employee = relationship("Employee", foreign_keys=[assigned_by])
     revoked_by_employee = relationship("Employee", foreign_keys=[revoked_by])

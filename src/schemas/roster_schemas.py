@@ -9,7 +9,9 @@ from src.models.roster import RosterStatus
 class ValidationError(BaseModel):
     """Individual validation error for a specific row/field"""
 
-    row_number: int | None = Field(None, description="Row number (1-based), None for system-level validations")
+    row_number: int | None = Field(
+        None, description="Row number (1-based), None for system-level validations"
+    )
     field: str | None = Field(None, description="Field name that failed validation")
     error: str = Field(..., description="Error description")
     current_value: str | None = Field(None, description="Current invalid value")
@@ -65,15 +67,11 @@ class RosterValidationResponse(BaseModel):
 
     is_valid: bool = Field(..., description="Overall validation status")
     summary: ValidationSummary = Field(..., description="Validation summary")
-    errors: list[ValidationError] = Field(
-        default=[], description="List of validation errors"
-    )
+    errors: list[ValidationError] = Field(default=[], description="List of validation errors")
     recommendations: list[str] = Field(
         default=[], description="List of recommendations to fix issues"
     )
-    validated_at: datetime = Field(
-        ..., description="Timestamp when validation was performed"
-    )
+    validated_at: datetime = Field(..., description="Timestamp when validation was performed")
 
     class Config:
         json_schema_extra = {
@@ -114,9 +112,7 @@ class RosterMappingRequest(BaseModel):
         default_factory=datetime.utcnow,
         description="Date from which the shift mapping becomes effective",
     )
-    notes: str | None = Field(
-        None, description="Optional notes about this roster mapping"
-    )
+    notes: str | None = Field(None, description="Optional notes about this roster mapping")
 
     class Config:
         json_schema_extra = {
@@ -144,12 +140,8 @@ class ValidationSchemaResponse(BaseModel):
     """Response model for validation schema"""
 
     valid_shift_codes: list[str] = Field(..., description="List of valid shift codes")
-    valid_location_codes: list[str] = Field(
-        ..., description="List of valid location codes"
-    )
-    sample_employee_ids: list[str] = Field(
-        ..., description="Sample employee IDs for reference"
-    )
+    valid_location_codes: list[str] = Field(..., description="List of valid location codes")
+    sample_employee_ids: list[str] = Field(..., description="Sample employee IDs for reference")
     required_fields: list[str] = Field(..., description="List of required fields")
     updated_at: datetime = Field(..., description="Schema last updated timestamp")
 
@@ -186,9 +178,7 @@ class RosterValidationRequestEnhanced(BaseModel):
     """Enhanced request schema for roster validation"""
 
     roster_data: list[dict[str, Any]] = Field(..., description="Roster data rows")
-    week_off_config: list[str] | None = Field(
-        default=[], description="Week-off days configuration"
-    )
+    week_off_config: list[str] | None = Field(default=[], description="Week-off days configuration")
     title: str | None = Field(None, description="Roster title")
     description: str | None = Field(None, description="Roster description")
 
@@ -197,18 +187,12 @@ class RosterMappingRequestEnhanced(BaseModel):
     """Enhanced request schema for roster mapping/submission"""
 
     roster_data: list[dict[str, Any]] = Field(..., description="Validated roster data")
-    title: str = Field(
-        ..., min_length=1, max_length=200, description="Roster submission title"
-    )
+    title: str = Field(..., min_length=1, max_length=200, description="Roster submission title")
     description: str | None = Field(None, description="Roster submission description")
     roster_start_date: date = Field(..., description="Roster period start date")
     roster_end_date: date = Field(..., description="Roster period end date")
-    week_off_config: list[str] = Field(
-        default=[], description="Week-off days configuration"
-    )
-    effective_from: date | None = Field(
-        None, description="When this roster becomes effective"
-    )
+    week_off_config: list[str] = Field(default=[], description="Week-off days configuration")
+    effective_from: date | None = Field(None, description="When this roster becomes effective")
     # File information (optional)
     original_filename: str | None = Field(None, max_length=255, description="Original filename")
     file_path: str | None = Field(None, max_length=500, description="File path in media directory")
@@ -275,9 +259,7 @@ class RosterSubmissionResponse(RosterSubmissionBase):
 
     # Timestamps
     submitted_at: datetime = Field(..., description="Submission timestamp")
-    processed_at: datetime | None = Field(
-        None, description="Processing completion timestamp"
-    )
+    processed_at: datetime | None = Field(None, description="Processing completion timestamp")
     created_at: datetime
     updated_at: datetime
 
@@ -357,16 +339,12 @@ class RosterSubmissionListQuery(BaseModel):
 
     status: RosterStatus | None = Field(None, description="Filter by status")
     submitted_by_id: str | None = Field(None, description="Filter by submitter")
-    start_date: date | None = Field(
-        None, description="Filter by roster start date (from)"
-    )
+    start_date: date | None = Field(None, description="Filter by roster start date (from)")
     end_date: date | None = Field(None, description="Filter by roster end date (to)")
     year: int | None = Field(None, ge=2020, le=2050, description="Filter by year")
     month: int | None = Field(None, ge=1, le=12, description="Filter by month")
     skip: int = Field(default=0, ge=0, description="Number of records to skip")
-    limit: int = Field(
-        default=100, ge=1, le=1000, description="Number of records to return"
-    )
+    limit: int = Field(default=100, ge=1, le=1000, description="Number of records to return")
 
 
 class RosterEntryListQuery(BaseModel):
@@ -383,9 +361,7 @@ class RosterEntryListQuery(BaseModel):
     is_week_off: bool | None = Field(None, description="Filter by week-off status")
     is_holiday: bool | None = Field(None, description="Filter by holiday status")
     skip: int = Field(default=0, ge=0, description="Number of records to skip")
-    limit: int = Field(
-        default=100, ge=1, le=1000, description="Number of records to return"
-    )
+    limit: int = Field(default=100, ge=1, le=1000, description="Number of records to return")
 
 
 # Response wrappers
@@ -428,12 +404,8 @@ class RosterStatistics(BaseModel):
     success_rate: float = Field(..., description="Overall success rate percentage")
 
     # Employee coverage
-    total_employees_covered: int = Field(
-        ..., description="Total employees with roster entries"
-    )
-    active_roster_entries: int = Field(
-        ..., description="Currently active roster entries"
-    )
+    total_employees_covered: int = Field(..., description="Total employees with roster entries")
+    active_roster_entries: int = Field(..., description="Currently active roster entries")
 
 
 class EmployeeRosterSummary(BaseModel):
@@ -442,12 +414,8 @@ class EmployeeRosterSummary(BaseModel):
     employee_id: str = Field(..., description="Employee UUID")
     employee_name: str = Field(..., description="Employee name")
     current_shift: str | None = Field(None, description="Current assigned shift")
-    upcoming_shifts: list[dict[str, Any]] = Field(
-        ..., description="Upcoming shift assignments"
-    )
-    recent_changes: list[dict[str, Any]] = Field(
-        ..., description="Recent roster changes"
-    )
+    upcoming_shifts: list[dict[str, Any]] = Field(..., description="Upcoming shift assignments")
+    recent_changes: list[dict[str, Any]] = Field(..., description="Recent roster changes")
 
 
 # Processing log schemas
@@ -469,36 +437,33 @@ class RosterProcessingLogResponse(BaseModel):
 # Roster Update Schemas
 class RosterDayChange(BaseModel):
     """Schema for a single day's roster change"""
-    
+
     from_value: str = Field(..., alias="from", description="Current value")
     to_value: str = Field(..., alias="to", description="New value")
     field: str = Field(..., description="Field being changed (e.g., 'shift_code')")
-    
+
     class Config:
         populate_by_name = True
 
 
 class RosterEmployeeUpdate(BaseModel):
     """Schema for employee roster updates"""
-    
+
     employee_id: str = Field(..., description="Employee ID (e.g., EMPID4574)")
     employee_name: str = Field(..., description="Employee name")
     submission_id: str = Field(..., description="Roster submission UUID")
     changes: dict[str, RosterDayChange] = Field(
-        ..., 
-        description="Changes by date (YYYY-MM-DD format)"
+        ..., description="Changes by date (YYYY-MM-DD format)"
     )
 
 
 class RosterUpdateRequest(BaseModel):
     """Request schema for updating roster entries"""
-    
+
     changes: list[RosterEmployeeUpdate] = Field(
-        ..., 
-        description="List of employee roster updates",
-        min_items=1
+        ..., description="List of employee roster updates", min_items=1
     )
-    
+
     class Config:
         json_schema_extra = {
             "example": {
@@ -508,12 +473,8 @@ class RosterUpdateRequest(BaseModel):
                         "employee_name": "Ms. Nisha Malhotra",
                         "submission_id": "f85b5b65-506a-4736-89c1-d12e96a1247d",
                         "changes": {
-                            "2025-08-01": {
-                                "from": "WO",
-                                "to": "General",
-                                "field": "shift_code"
-                            }
-                        }
+                            "2025-08-01": {"from": "WO", "to": "General", "field": "shift_code"}
+                        },
                     }
                 ]
             }
@@ -522,7 +483,7 @@ class RosterUpdateRequest(BaseModel):
 
 class RosterUpdateResult(BaseModel):
     """Result for a single roster update"""
-    
+
     employee_id: str = Field(..., description="Employee ID")
     date: str = Field(..., description="Date in YYYY-MM-DD format")
     status: str = Field(..., description="Update status: success/failed")
@@ -533,7 +494,7 @@ class RosterUpdateResult(BaseModel):
 
 class RosterUpdateResponse(BaseModel):
     """Response schema for roster updates"""
-    
+
     submission_id: str = Field(..., description="Roster submission UUID")
     total_changes: int = Field(..., description="Total number of changes attempted")
     successful_changes: int = Field(..., description="Number of successful changes")
@@ -546,7 +507,7 @@ class RosterUpdateResponse(BaseModel):
 # Roster Conflict Detection Schemas
 class RosterConflictEntry(BaseModel):
     """Schema for a conflicting roster entry"""
-    
+
     employee_id: str = Field(..., description="Employee ID (e.g., EMPID4574)")
     employee_name: str = Field(..., description="Employee name")
     roster_date: date = Field(..., description="Conflicting date")
@@ -555,20 +516,20 @@ class RosterConflictEntry(BaseModel):
     existing_submission_id: str = Field(..., description="ID of existing submission")
     existing_submission_title: str | None = Field(None, description="Title of existing submission")
     existing_submitted_by: str | None = Field(None, description="Who submitted the existing entry")
-    existing_submitted_at: datetime | None = Field(None, description="When existing entry was submitted")
+    existing_submitted_at: datetime | None = Field(
+        None, description="When existing entry was submitted"
+    )
 
 
 class RosterConflictCheckRequest(BaseModel):
     """Request schema for checking roster conflicts before submission"""
-    
+
     roster_data: list[dict[str, Any]] = Field(
-        ..., 
-        description="Roster data to check for conflicts",
-        min_items=1
+        ..., description="Roster data to check for conflicts", min_items=1
     )
     roster_start_date: date = Field(..., description="Start date of the roster period")
     roster_end_date: date = Field(..., description="End date of the roster period")
-    
+
     class Config:
         json_schema_extra = {
             "example": {
@@ -583,27 +544,29 @@ class RosterConflictCheckRequest(BaseModel):
                         "NAME": "John Doe",
                         "day_1": "General",
                         "day_2": "Morning",
-                        "day_3": "WO"
+                        "day_3": "WO",
                     }
                 ],
                 "roster_start_date": "2025-08-01",
-                "roster_end_date": "2025-08-31"
+                "roster_end_date": "2025-08-31",
             }
         }
 
 
 class RosterConflictCheckResponse(BaseModel):
     """Response schema for roster conflict check"""
-    
+
     has_conflicts: bool = Field(..., description="Whether conflicts were found")
     total_conflicts: int = Field(..., description="Total number of conflicting entries")
     affected_employees: int = Field(..., description="Number of employees with conflicts")
     affected_dates: int = Field(..., description="Number of unique dates with conflicts")
     conflicts: list[RosterConflictEntry] = Field(..., description="List of all conflicts found")
-    conflict_summary: dict[str, Any] = Field(..., description="Summary of conflicts by employee/date")
+    conflict_summary: dict[str, Any] = Field(
+        ..., description="Summary of conflicts by employee/date"
+    )
     checked_at: datetime = Field(..., description="When the check was performed")
     can_proceed: bool = Field(..., description="Whether submission can proceed despite conflicts")
-    
+
     class Config:
         json_schema_extra = {
             "example": {
@@ -621,7 +584,7 @@ class RosterConflictCheckResponse(BaseModel):
                         "existing_submission_id": "uuid-123",
                         "existing_submission_title": "August Roster - Week 1",
                         "existing_submitted_by": "EMPID2001",
-                        "existing_submitted_at": "2025-07-30T10:30:00Z"
+                        "existing_submitted_at": "2025-07-30T10:30:00Z",
                     }
                 ],
                 "conflict_summary": {
@@ -630,10 +593,10 @@ class RosterConflictCheckResponse(BaseModel):
                     },
                     "by_date": {
                         "2025-08-01": {"employees": ["EMPID1001", "EMPID1002"], "conflicts": 2}
-                    }
+                    },
                 },
                 "checked_at": "2025-07-30T15:45:00Z",
-                "can_proceed": False
+                "can_proceed": False,
             }
         }
 
@@ -641,7 +604,7 @@ class RosterConflictCheckResponse(BaseModel):
 # Roster Override Schemas
 class RosterEmployeeDiff(BaseModel):
     """Schema for roster differences for a single employee"""
-    
+
     employee_id: str = Field(..., description="Employee ID (e.g., EMPID1001)")
     employee_name: str = Field(..., description="Employee name")
     change_type: str = Field(..., description="Type of change: added, modified, or removed")
@@ -651,18 +614,16 @@ class RosterEmployeeDiff(BaseModel):
 
 class RosterOverrideValidationRequest(BaseModel):
     """Request schema for roster override validation"""
-    
+
     roster_data: list[dict[str, Any]] = Field(
-        ..., 
-        description="New roster data to validate against existing roster",
-        min_items=1
+        ..., description="New roster data to validate against existing roster", min_items=1
     )
     roster_start_date: date = Field(..., description="Start date of the roster period")
     roster_end_date: date = Field(..., description="End date of the roster period")
     title: str = Field(..., min_length=1, max_length=200, description="Title for the new roster")
     description: str | None = Field(None, description="Description of the roster override")
     location_filter: str | None = Field(None, description="Optional location filter for comparison")
-    
+
     class Config:
         json_schema_extra = {
             "example": {
@@ -670,51 +631,63 @@ class RosterOverrideValidationRequest(BaseModel):
                     {
                         "SL_NO": 1,
                         "CLIENT": "Apple",
-                        "EMP_ID": "EMPID1001", 
+                        "EMP_ID": "EMPID1001",
                         "Location": "CHE",
                         "Department": "Network Security",
                         "Role": "L1",
                         "NAME": "John Doe",
                         "day_1": "Night",
-                        "day_2": "Night", 
-                        "day_3": "WO"
+                        "day_2": "Night",
+                        "day_3": "WO",
                     }
                 ],
                 "roster_start_date": "2025-08-01",
-                "roster_end_date": "2025-08-31", 
+                "roster_end_date": "2025-08-31",
                 "title": "Updated August Roster - Shift Changes",
-                "description": "Override to change shift patterns for improved coverage"
+                "description": "Override to change shift patterns for improved coverage",
             }
         }
 
 
 class RosterOverrideValidationResponse(BaseModel):
     """Response schema for roster override validation"""
-    
+
     is_valid: bool = Field(..., description="Whether the override roster is valid")
     has_changes: bool = Field(..., description="Whether there are differences from existing roster")
     can_override: bool = Field(..., description="Whether the override can proceed")
-    
+
     # Validation results
     validation_summary: ValidationSummary = Field(..., description="Basic validation results")
     validation_errors: list[ValidationError] = Field(default=[], description="Validation errors")
-    validation_recommendations: list[str] = Field(default=[], description="Validation recommendations")
-    
-    # Roster comparison results  
-    roster_comparison: dict[str, Any] = Field(..., description="Detailed comparison with existing roster")
-    added_employees: list[RosterEmployeeDiff] = Field(default=[], description="New employees not in existing roster")
-    modified_employees: list[RosterEmployeeDiff] = Field(default=[], description="Employees with shift changes")
-    removed_employees: list[RosterEmployeeDiff] = Field(default=[], description="Employees removed from roster")
-    
+    validation_recommendations: list[str] = Field(
+        default=[], description="Validation recommendations"
+    )
+
+    # Roster comparison results
+    roster_comparison: dict[str, Any] = Field(
+        ..., description="Detailed comparison with existing roster"
+    )
+    added_employees: list[RosterEmployeeDiff] = Field(
+        default=[], description="New employees not in existing roster"
+    )
+    modified_employees: list[RosterEmployeeDiff] = Field(
+        default=[], description="Employees with shift changes"
+    )
+    removed_employees: list[RosterEmployeeDiff] = Field(
+        default=[], description="Employees removed from roster"
+    )
+
     # Summary statistics
     total_employees_new: int = Field(..., description="Total employees in new roster")
     total_employees_existing: int = Field(..., description="Total employees in existing roster")
     total_changes: int = Field(..., description="Total number of changes detected")
     employees_affected: int = Field(..., description="Number of employees affected by changes")
-    
+
     validated_at: datetime = Field(..., description="When validation was performed")
-    existing_submissions_found: list[dict[str, Any]] = Field(default=[], description="Found existing submissions for the date range")
-    
+    existing_submissions_found: list[dict[str, Any]] = Field(
+        default=[], description="Found existing submissions for the date range"
+    )
+
     class Config:
         json_schema_extra = {
             "example": {
@@ -726,13 +699,13 @@ class RosterOverrideValidationResponse(BaseModel):
                     "valid_rows": 50,
                     "invalid_rows": 0,
                     "total_errors": 0,
-                    "is_valid": True
+                    "is_valid": True,
                 },
                 "validation_errors": [],
                 "validation_recommendations": [],
                 "roster_comparison": {
                     "comparison_summary": "Found 15 changes across 8 employees",
-                    "date_range": "2025-08-01 to 2025-08-31"
+                    "date_range": "2025-08-01 to 2025-08-31",
                 },
                 "added_employees": [],
                 "modified_employees": [
@@ -742,9 +715,9 @@ class RosterOverrideValidationResponse(BaseModel):
                         "change_type": "modified",
                         "date_changes": {
                             "2025-08-01": {"old": "Morning", "new": "Night"},
-                            "2025-08-02": {"old": "Morning", "new": "Night"}
+                            "2025-08-02": {"old": "Morning", "new": "Night"},
                         },
-                        "total_changes": 2
+                        "total_changes": 2,
                     }
                 ],
                 "removed_employees": [],
@@ -758,16 +731,16 @@ class RosterOverrideValidationResponse(BaseModel):
                         "id": "uuid-123",
                         "title": "August Roster - Original",
                         "submitted_by": "EMPID2001",
-                        "submitted_at": "2025-07-30T10:00:00Z"
+                        "submitted_at": "2025-07-30T10:00:00Z",
                     }
-                ]
+                ],
             }
         }
 
 
 class RosterOverrideConfirmRequest(BaseModel):
     """Request schema for confirming roster override"""
-    
+
     validation_token: str = Field(..., description="Token from validation response for security")
     roster_data: list[dict[str, Any]] = Field(..., description="Validated roster data")
     title: str = Field(..., min_length=1, max_length=200, description="Title for the override")
@@ -775,12 +748,14 @@ class RosterOverrideConfirmRequest(BaseModel):
     roster_start_date: date = Field(..., description="Start date of the roster period")
     roster_end_date: date = Field(..., description="End date of the roster period")
     week_off_config: list[str] = Field(default=[], description="Week-off configuration")
-    
+
     # Override options
     notify_employees: bool = Field(default=True, description="Whether to notify affected employees")
     override_reason: str | None = Field(None, description="Reason for overriding existing roster")
-    effective_immediately: bool = Field(default=True, description="Whether changes take effect immediately")
-    
+    effective_immediately: bool = Field(
+        default=True, description="Whether changes take effect immediately"
+    )
+
     class Config:
         json_schema_extra = {
             "example": {
@@ -791,7 +766,7 @@ class RosterOverrideConfirmRequest(BaseModel):
                         "EMP_ID": "EMPID1001",
                         "NAME": "John Doe",
                         "day_1": "Night",
-                        "day_2": "Night"
+                        "day_2": "Night",
                     }
                 ],
                 "title": "Updated August Roster - Shift Changes",
@@ -800,37 +775,37 @@ class RosterOverrideConfirmRequest(BaseModel):
                 "roster_end_date": "2025-08-31",
                 "notify_employees": True,
                 "override_reason": "Operational requirement for increased night shift coverage",
-                "effective_immediately": True
+                "effective_immediately": True,
             }
         }
 
 
 class RosterOverrideConfirmResponse(BaseModel):
     """Response schema for confirmed roster override"""
-    
+
     success: bool = Field(..., description="Whether the override was successful")
     submission_id: str = Field(..., description="ID of the new roster submission")
     submission_title: str = Field(..., description="Title of the new submission")
-    
+
     # Processing results
     total_entries_processed: int = Field(..., description="Total roster entries processed")
     successful_entries: int = Field(..., description="Successfully processed entries")
     failed_entries: int = Field(..., description="Failed entries")
-    
+
     # Override details
     employees_affected: int = Field(..., description="Number of employees affected")
     existing_entries_replaced: int = Field(..., description="Number of existing entries replaced")
     new_entries_created: int = Field(..., description="Number of new entries created")
-    
+
     # Audit information
     processed_at: datetime = Field(..., description="When the override was processed")
-    processed_by: str = Field(..., description="Who processed the override") 
+    processed_by: str = Field(..., description="Who processed the override")
     notifications_sent: int = Field(default=0, description="Number of employee notifications sent")
-    
+
     # Results
     processing_logs: list[str] = Field(default=[], description="Processing log messages")
     audit_log_id: str | None = Field(None, description="ID of the audit log entry")
-    
+
     class Config:
         json_schema_extra = {
             "example": {
@@ -852,8 +827,8 @@ class RosterOverrideConfirmResponse(BaseModel):
                     "Replaced 15 existing entries",
                     "Created 135 new entries",
                     "Sent notifications to 8 employees",
-                    "Override completed successfully"
+                    "Override completed successfully",
                 ],
-                "audit_log_id": "audit-789"
+                "audit_log_id": "audit-789",
             }
         }

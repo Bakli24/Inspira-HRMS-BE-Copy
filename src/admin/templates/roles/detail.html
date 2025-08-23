@@ -24,7 +24,7 @@
 </div>
 
 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
-    
+
     <!-- Role Information -->
     <div class="card">
         <div class="card-header">
@@ -61,7 +61,7 @@
                     <span class="value">{{ role.created_at.strftime('%Y-%m-%d %H:%M') if role.created_at else 'Unknown' }}</span>
                 </div>
             </div>
-            
+
             {% if role.description %}
             <div class="info-item" style="margin-top: 1rem;">
                 <label>Description:</label>
@@ -70,7 +70,7 @@
             {% endif %}
         </div>
     </div>
-    
+
     <!-- Role Statistics -->
     <div class="card">
         <div class="card-header">
@@ -104,7 +104,7 @@
     <div class="card-header">
         <h3 class="card-title">🛡️ Role Permissions ({{ permissions|length }})</h3>
     </div>
-    
+
     <div class="table-container">
         <table class="table" id="permissions-table">
             <thead>
@@ -143,7 +143,7 @@
                             </span>
                         </td>
                         <td>
-                            <button class="btn btn-sm btn-secondary" 
+                            <button class="btn btn-sm btn-secondary"
                                     onclick="viewPermission('{{ permission.id }}')"
                                     title="View Permission Details">
                                 <i class="fas fa-eye"></i>
@@ -172,7 +172,7 @@
     <div class="card-header">
         <h3 class="card-title">👥 Assigned Users ({{ employees|length }})</h3>
     </div>
-    
+
     <div class="table-container">
         <table class="table" id="employees-table">
             <thead>
@@ -207,7 +207,7 @@
                             </span>
                         </td>
                         <td>
-                            <button class="btn btn-sm btn-secondary" 
+                            <button class="btn btn-sm btn-secondary"
                                     onclick="viewEmployee('{{ employee.id }}')"
                                     title="View Employee Details">
                                 <i class="fas fa-user"></i>

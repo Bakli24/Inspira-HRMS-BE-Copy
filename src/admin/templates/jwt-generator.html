@@ -22,15 +22,15 @@
             <h3 class="card-title">Generate Token</h3>
             <p class="card-subtitle">Enter user credentials to generate a JWT token</p>
         </div>
-        
+
         <div class="jwt-generator">
             <div class="form-group">
                 <label for="email" class="form-label">
                     Email Address <span class="text-danger">*</span>
                 </label>
-                <input type="email" 
-                       id="email" 
-                       name="email" 
+                <input type="email"
+                       id="email"
+                       name="email"
                        class="form-control"
                        placeholder="user@company.com"
                        required>
@@ -41,31 +41,31 @@
                 <label for="password" class="form-label">
                     Password <span class="text-danger">*</span>
                 </label>
-                <input type="password" 
-                       id="password" 
-                       name="password" 
+                <input type="password"
+                       id="password"
+                       name="password"
                        class="form-control"
                        placeholder="Enter password"
                        required>
                 <small class="text-muted">User's current password</small>
             </div>
-            
+
             <div class="form-group">
                 <label for="expires-hours" class="form-label">Expires In (Hours)</label>
-                <input type="number" 
-                       id="expires-hours" 
-                       class="form-control" 
-                       value="24" 
-                       min="1" 
+                <input type="number"
+                       id="expires-hours"
+                       class="form-control"
+                       value="24"
+                       min="1"
                        max="8760">
                 <small class="text-muted">Token validity period (1-8760 hours)</small>
             </div>
-            
+
             <button id="generate-jwt-btn" class="btn btn-primary" style="width: 100%;">
                 <i class="fas fa-key"></i>
                 Generate JWT Token
             </button>
-            
+
             <!-- JWT Result -->
             <div id="jwt-result" class="jwt-result" style="display: none;">
                 <div class="jwt-header">
@@ -76,9 +76,9 @@
                     </button>
                 </div>
                 <div class="jwt-token-container">
-                    <textarea id="jwt-token" 
-                              class="jwt-token" 
-                              readonly 
+                    <textarea id="jwt-token"
+                              class="jwt-token"
+                              readonly
                               placeholder="JWT token will appear here..."
                               rows="6"></textarea>
                 </div>
@@ -93,19 +93,19 @@
             </div>
         </div>
     </div>
-    
+
     <!-- Help Panel -->
     <div class="card">
         <div class="card-header">
             <h3 class="card-title">💡 JWT Token Guide</h3>
         </div>
-        
+
         <div class="help-content">
             <div class="help-item">
                 <h4>What is a JWT Token?</h4>
                 <p>JWT (JSON Web Token) is a secure way to authenticate API requests. It contains user information and expires after a set time.</p>
             </div>
-            
+
             <div class="help-item">
                 <h4>How to Use</h4>
                 <ol>
@@ -116,7 +116,7 @@
                     <li>Use in API requests as Bearer token</li>
                 </ol>
             </div>
-            
+
             <div class="help-item">
                 <h4>API Usage Example</h4>
                 <div class="code-block">
@@ -124,7 +124,7 @@ curl -H "Authorization: Bearer YOUR_JWT_TOKEN" \
      http://localhost:8000/api/v1/employees
                 </div>
             </div>
-            
+
             <div class="help-item">
                 <h4>Security Notes</h4>
                 <ul>
@@ -135,18 +135,18 @@ curl -H "Authorization: Bearer YOUR_JWT_TOKEN" \
                 </ul>
             </div>
         </div>
-        
+
         <!-- Quick Actions -->
         <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-color);">
             <h4 style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 1rem;">
                 🧑‍💻 Quick Actions
             </h4>
-            
+
             <button class="btn btn-sm btn-secondary mb-2" onclick="fillTestCredentials()" style="width: 100%;">
                 <i class="fas fa-user"></i>
                 Use Test Credentials
             </button>
-            
+
             <button class="btn btn-sm btn-secondary" onclick="clearForm()" style="width: 100%;">
                 <i class="fas fa-eraser"></i>
                 Clear Form
@@ -296,28 +296,28 @@ document.addEventListener('DOMContentLoaded', () => {
         const email = emailInput.value.trim();
         const password = passwordInput.value;
         const hours = parseInt(expiresHours.value);
-        
+
         if (!email || !password || !hours) {
             alert('Please fill in all required fields');
             return;
         }
-        
+
         generateBtn.disabled = true;
         generateBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Generating...';
-        
+
         try {
             const formData = new FormData();
             formData.append('email', email);
             formData.append('password', password);
             formData.append('expires_in_hours', hours);
-            
+
             const response = await fetch('/admin/generate-jwt-token-by-credentials', {
                 method: 'POST',
                 body: formData
             });
-            
+
             const data = await response.json();
-            
+
             if (data.success) {
                 // Show the generated token
                 jwtToken.value = data.token;
@@ -325,22 +325,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 jwtExpiresInfo.textContent = `${data.expires_in_hours} hours`;
                 jwtGeneratedBy.textContent = data.generated_by;
                 jwtGeneratedAt.textContent = new Date(data.generated_at).toLocaleString();
-                
+
                 jwtResult.style.display = 'block';
-                
+
                 // Auto-scroll to result
                 jwtResult.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                
+
                 console.log('🔑 JWT Token Generated:', {
                     user: data.user.email,
                     expires: data.expires_in_hours + ' hours',
                     generated_at: data.generated_at
                 });
-                
+
             } else {
                 alert('Error: ' + data.error);
             }
-            
+
         } catch (error) {
             console.error('JWT generation failed:', error);
             alert('Failed to generate JWT token. Check console for details.');
@@ -354,26 +354,26 @@ document.addEventListener('DOMContentLoaded', () => {
     copyJwtBtn.addEventListener('click', async () => {
         try {
             await navigator.clipboard.writeText(jwtToken.value);
-            
+
             // Visual feedback
             const originalContent = copyJwtBtn.innerHTML;
             copyJwtBtn.innerHTML = '<i class="fas fa-check"></i> Copied!';
             copyJwtBtn.style.background = 'var(--success)';
-            
+
             setTimeout(() => {
                 copyJwtBtn.innerHTML = originalContent;
                 copyJwtBtn.style.background = '';
             }, 2000);
-            
+
             console.log('📋 JWT token copied to clipboard');
-            
+
         } catch (error) {
             console.error('Failed to copy token:', error);
-            
+
             // Fallback: select text
             jwtToken.select();
             document.execCommand('copy');
-            
+
             copyJwtBtn.innerHTML = '<i class="fas fa-check"></i> Copied!';
             setTimeout(() => {
                 copyJwtBtn.innerHTML = '<i class="fas fa-copy"></i> Copy';

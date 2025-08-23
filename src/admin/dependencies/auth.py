@@ -29,7 +29,7 @@ async def get_current_admin_user(
         if employee and employee.is_admin and employee.can_login:
             return employee
         return None
-    except:
+    except Exception:
         return None
 
 
@@ -39,9 +39,7 @@ async def require_admin(
     """Require authenticated admin user"""
     user = await get_current_admin_user(request, db)
     if not user:
-        raise HTTPException(
-            status_code=status.HTTP_302_FOUND, headers={"Location": "/admin/login"}
-        )
+        raise HTTPException(status_code=status.HTTP_302_FOUND, headers={"Location": "/admin/login"})
     return user
 
 
@@ -50,12 +48,8 @@ async def require_hr_manager_admin(
 ) -> Employee:
     """Dependency to require HR, Manager, or Admin access"""
     if not current_user:
-        raise HTTPException(
-            status_code=status.HTTP_302_FOUND, headers={"Location": "/admin/login"}
-        )
-    
+        raise HTTPException(status_code=status.HTTP_302_FOUND, headers={"Location": "/admin/login"})
+
     if not (current_user.is_admin or current_user.is_hr or current_user.is_manager):
-        raise HTTPException(
-            status_code=403, detail="HR, Manager, or Admin access required"
-        )
+        raise HTTPException(status_code=403, detail="HR, Manager, or Admin access required")
     return current_user

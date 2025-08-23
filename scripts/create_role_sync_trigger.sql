@@ -23,7 +23,7 @@ BEGIN
 
     -- Sync the flags for the affected employee
     PERFORM sync_single_employee_flags(emp_id);
-    
+
     RETURN COALESCE(NEW, OLD);
 END;
 $$ LANGUAGE plpgsql;
@@ -39,11 +39,11 @@ DECLARE
     new_is_finance BOOLEAN := false;
 BEGIN
     -- Get all active roles for the employee
-    FOR role_record IN 
+    FOR role_record IN
         SELECT r.name
         FROM employee_roles er
         JOIN roles r ON er.role_id = r.id
-        WHERE er.employee_id = target_employee_id 
+        WHERE er.employee_id = target_employee_id
         AND er.is_active = true
         AND r.is_active = true
     LOOP
@@ -53,26 +53,26 @@ BEGIN
             WHEN 'hr_manager', 'hr_head', 'hr_director' THEN
                 new_is_hr := true;
                 new_is_manager := true;
-            
+
             -- HR roles
             WHEN 'hr', 'hr_user', 'hr_assistant' THEN
                 new_is_hr := true;
-            
+
             -- Management roles
             WHEN 'manager', 'team_lead', 'project_manager', 'department_head' THEN
                 new_is_manager := true;
-            
+
             -- Admin roles
             WHEN 'admin', 'super_admin', 'system_admin' THEN
                 new_is_admin := true;
-            
+
             -- Finance roles
             WHEN 'finance_manager', 'finance_head' THEN
                 new_is_finance := true;
                 new_is_manager := true;
             WHEN 'finance', 'accountant' THEN
                 new_is_finance := true;
-            
+
             -- Executive roles
             WHEN 'ceo', 'cto', 'director' THEN
                 new_is_admin := true;
@@ -81,23 +81,23 @@ BEGIN
                 new_is_admin := true;
                 new_is_manager := true;
                 new_is_finance := true;
-            
+
             ELSE
                 NULL; -- Unknown role, no action
         END CASE;
     END LOOP;
 
     -- Update the employee's boolean flags
-    UPDATE employees 
-    SET 
+    UPDATE employees
+    SET
         is_hr = new_is_hr,
         is_manager = new_is_manager,
         is_admin = new_is_admin,
         is_finance = new_is_finance,
         updated_at = CURRENT_TIMESTAMP
     WHERE id = target_employee_id;
-    
-    RAISE NOTICE 'Synced flags for employee %: hr=%, manager=%, admin=%, finance=%', 
+
+    RAISE NOTICE 'Synced flags for employee %: hr=%, manager=%, admin=%, finance=%',
         target_employee_id, new_is_hr, new_is_manager, new_is_admin, new_is_finance;
 END;
 $$ LANGUAGE plpgsql;
@@ -116,25 +116,25 @@ DECLARE
     emp_record RECORD;
     flag_summary TEXT;
 BEGIN
-    FOR emp_record IN 
+    FOR emp_record IN
         SELECT id, first_name, last_name, email
-        FROM employees 
+        FROM employees
         WHERE is_active = true
     LOOP
         -- Sync this employee
         PERFORM sync_single_employee_flags(emp_record.id);
-        
+
         -- Get the updated flags for reporting
         SELECT CONCAT('HR:', is_hr, ' MGR:', is_manager, ' ADM:', is_admin, ' FIN:', is_finance)
         INTO flag_summary
-        FROM employees 
+        FROM employees
         WHERE id = emp_record.id;
-        
+
         -- Return the result
         employee_id := emp_record.id;
         employee_name := emp_record.first_name || ' ' || emp_record.last_name || ' (' || emp_record.email || ')';
         synced_flags := flag_summary;
-        
+
         RETURN NEXT;
     END LOOP;
 END;

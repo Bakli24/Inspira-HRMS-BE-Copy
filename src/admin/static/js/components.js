@@ -1,7 +1,7 @@
 /**
  * Inspira HRMS Admin Portal - Component Library
  * Version: 1.0.0
- * 
+ *
  * Reusable JavaScript components following the design system
  */
 
@@ -372,7 +372,7 @@
             const loadingDiv = document.createElement('div');
             loadingDiv.innerHTML = loadingHtml;
             const overlay = loadingDiv.firstElementChild;
-            
+
             overlay.style.cssText = `
                 position: absolute;
                 top: 0;
@@ -425,10 +425,10 @@
 
         init() {
             if (!this.element) return;
-            
+
             this.tabs = this.element.querySelectorAll('[data-tab]');
             this.panels = this.element.querySelectorAll('[data-panel]');
-            
+
             this.attachEvents();
             this.showTab(this.activeTab);
         }
@@ -443,7 +443,7 @@
                 // Keyboard navigation
                 tab.addEventListener('keydown', (e) => {
                     let newIndex = -1;
-                    
+
                     switch(e.key) {
                         case 'ArrowLeft':
                             newIndex = index - 1;
@@ -458,7 +458,7 @@
                             newIndex = this.tabs.length - 1;
                             break;
                     }
-                    
+
                     if (newIndex >= 0 && newIndex < this.tabs.length) {
                         e.preventDefault();
                         this.showTab(newIndex);
@@ -577,7 +577,7 @@
 
         init() {
             if (!this.table) return;
-            
+
             this.rows = Array.from(this.table.querySelectorAll('tbody tr'));
             this.originalRows = this.rows.map(row => ({
                 element: row,
@@ -592,7 +592,7 @@
             this.originalRows.forEach(({ element, text }) => {
                 const matches = searchTerm === '' || text.includes(searchTerm);
                 element.style.display = matches ? '' : 'none';
-                
+
                 if (matches) {
                     visibleCount++;
                     if (this.options.highlightMatches && searchTerm) {
@@ -665,18 +665,18 @@
 
         init() {
             if (!this.form) return;
-            
+
             this.form.noValidate = true;
             this.setupValidation();
         }
 
         setupValidation() {
             const inputs = this.form.querySelectorAll('input, select, textarea');
-            
+
             inputs.forEach(input => {
                 if (this.options.realTimeValidation) {
                     input.addEventListener('blur', () => this.validateField(input));
-                    input.addEventListener('input', 
+                    input.addEventListener('input',
                         Utils.debounce(() => this.validateField(input), 500)
                     );
                 }
@@ -736,7 +736,7 @@
             if (errors.length > 0) {
                 field.classList.add('is-invalid');
                 field.classList.remove('is-valid');
-                
+
                 const errorDiv = document.createElement('div');
                 errorDiv.className = 'form-error';
                 errorDiv.textContent = errors[0];
@@ -768,7 +768,7 @@
         getFieldRules(field) {
             const rules = [];
             const customRule = this.options.customRules[field.name];
-            
+
             if (customRule) {
                 rules.push(customRule);
             }
@@ -804,7 +804,7 @@
 
         init() {
             if (!this.element) return;
-            
+
             this.setupDropZone();
             this.setupFileInput();
         }
@@ -924,7 +924,7 @@
             document.addEventListener('keydown', (e) => {
                 const shortcut = this.getShortcutKey(e);
                 const handler = this.shortcuts.get(shortcut);
-                
+
                 if (handler && this.shouldExecute(e)) {
                     e.preventDefault();
                     handler(e);
@@ -935,7 +935,7 @@
         register(keys, handler, description = '') {
             const shortcut = this.normalizeShortcut(keys);
             this.shortcuts.set(shortcut, handler);
-            
+
             // Store description for help system
             if (description) {
                 handler.description = description;
@@ -962,7 +962,7 @@
             const editableElements = ['input', 'textarea', 'select'];
             const isEditable = editableElements.includes(activeElement.tagName.toLowerCase()) ||
                               activeElement.contentEditable === 'true';
-            
+
             return !isEditable;
         }
 

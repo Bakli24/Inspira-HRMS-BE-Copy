@@ -152,9 +152,7 @@ class TestLocationModel:
         # Verify all location types were created
         for location_type, _ in location_types:
             location = (
-                db_session.query(Location)
-                .filter(Location.location_type == location_type)
-                .first()
+                db_session.query(Location).filter(Location.location_type == location_type).first()
             )
             assert location is not None
             assert location.location_type == location_type
@@ -197,9 +195,7 @@ class TestLocationModel:
         # Verify coordinate precision is maintained
         for i, (expected_lat, expected_lng, _) in enumerate(test_coordinates):
             location = (
-                db_session.query(Location)
-                .filter(Location.location_code == f"GEO{i:03d}")
-                .first()
+                db_session.query(Location).filter(Location.location_code == f"GEO{i:03d}").first()
             )
             assert location.latitude == expected_lat
             assert location.longitude == expected_lng
@@ -279,9 +275,7 @@ class TestLocationModel:
         # Verify capacities are stored correctly
         for i, (expected_capacity, _) in enumerate(capacity_tests):
             location = (
-                db_session.query(Location)
-                .filter(Location.location_code == f"CAP{i:03d}")
-                .first()
+                db_session.query(Location).filter(Location.location_code == f"CAP{i:03d}").first()
             )
             assert location.capacity == expected_capacity
 
@@ -320,9 +314,7 @@ class TestLocationModel:
         # Verify timezones are stored correctly
         for i, (expected_tz, _) in enumerate(timezone_tests):
             location = (
-                db_session.query(Location)
-                .filter(Location.location_code == f"TZ{i:03d}")
-                .first()
+                db_session.query(Location).filter(Location.location_code == f"TZ{i:03d}").first()
             )
             assert location.timezone == expected_tz
 
@@ -360,9 +352,7 @@ class TestLocationModel:
         # Verify contact information is stored correctly
         for i, (expected_phone, expected_email, _) in enumerate(contact_tests):
             location = (
-                db_session.query(Location)
-                .filter(Location.location_code == f"CON{i:03d}")
-                .first()
+                db_session.query(Location).filter(Location.location_code == f"CON{i:03d}").first()
             )
             assert location.phone == expected_phone
             assert location.email == expected_email
@@ -429,9 +419,7 @@ class TestLocationModel:
         # Verify addresses are stored correctly
         for addr in address_tests:
             location = (
-                db_session.query(Location)
-                .filter(Location.location_code == addr["code"])
-                .first()
+                db_session.query(Location).filter(Location.location_code == addr["code"]).first()
             )
             assert location.address_line1 == addr["line1"]
             assert location.address_line2 == addr["line2"]
@@ -577,11 +565,7 @@ class TestLocationModel:
         db_session.commit()
 
         # Verify all locations were created
-        count = (
-            db_session.query(Location)
-            .filter(Location.location_code.like("BLK%"))
-            .count()
-        )
+        count = db_session.query(Location).filter(Location.location_code.like("BLK%")).count()
         assert count == 50
 
         # Test bulk update

@@ -558,12 +558,8 @@ class TestIntegration:
         assert ProjectStatusEnum.ACTIVE == "ACTIVE"
 
         # Verify enum completeness
-        assert (
-            len(EmployeeStatusEnum) == 5
-        )  # ACTIVE, INACTIVE, TERMINATED, ON_LEAVE, PROBATION
-        assert (
-            len(EmploymentTypeEnum) == 5
-        )  # FULL_TIME, PART_TIME, CONTRACT, INTERN, CONSULTANT
+        assert len(EmployeeStatusEnum) == 5  # ACTIVE, INACTIVE, TERMINATED, ON_LEAVE, PROBATION
+        assert len(EmploymentTypeEnum) == 5  # FULL_TIME, PART_TIME, CONTRACT, INTERN, CONSULTANT
         assert len(GenderEnum) == 4  # MALE, FEMALE, OTHER, PREFER_NOT_TO_SAY
 
 

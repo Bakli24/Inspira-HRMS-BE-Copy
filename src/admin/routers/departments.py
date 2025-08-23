@@ -1,18 +1,17 @@
 """Department management routes for admin portal"""
 
-from uuid import UUID
-from fastapi import APIRouter, Depends, Query, Request, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select, func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.admin.dependencies.auth import require_admin
 from src.admin.services.pagination import PaginationParams, PaginationResult
 from src.db.database import get_async_session
-from src.models.employee import Employee
 from src.models.departments import Department
+from src.models.employee import Employee
 
 router = APIRouter()
 templates = Jinja2Templates(directory="src/admin/templates")
@@ -29,16 +28,13 @@ async def departments_list(
     status: str = Query("", description="Filter by status"),
 ):
     """List all departments with employee counts, pagination and search"""
-    
+
     # Create pagination params
     pagination = PaginationParams(page=page, per_page=per_page)
-    
+
     # Build base query with employee count
-    base_query = (
-        select(Department)
-        .order_by(Department.name)
-    )
-    
+    base_query = select(Department).order_by(Department.name)
+
     # Apply search filter
     if search:
         search_filter = f"%{search.lower()}%"
@@ -49,40 +45,37 @@ async def departments_list(
                 Department.description.ilike(search_filter),
             )
         )
-    
+
     # Apply status filter
     if status:
         if status.lower() == "active":
-            base_query = base_query.where(Department.is_active == True)
+            base_query = base_query.where(Department.is_active is True)
         elif status.lower() == "inactive":
-            base_query = base_query.where(Department.is_active == False)
-    
+            base_query = base_query.where(Department.is_active is False)
+
     # Get total count
     count_query = select(func.count()).select_from(base_query.subquery())
     total_departments = await db.scalar(count_query)
-    
+
     # Apply pagination
     departments_query = base_query.offset(pagination.offset).limit(pagination.limit)
-    
+
     # Execute query
     departments_result = await db.execute(departments_query)
     departments = departments_result.scalars().all()
-    
+
     # Get employee counts for these departments
     department_ids = [dept.id for dept in departments]
     employee_counts_query = (
-        select(
-            Employee.department_id,
-            func.count(Employee.id).label("employee_count")
-        )
+        select(Employee.department_id, func.count(Employee.id).label("employee_count"))
         .where(Employee.department_id.in_(department_ids))
-        .where(Employee.is_active == True)
+        .where(Employee.is_active is True)
         .group_by(Employee.department_id)
     )
-    
+
     employee_counts_result = await db.execute(employee_counts_query)
     employee_counts_map = {dept_id: count for dept_id, count in employee_counts_result}
-    
+
     # Prepare department data
     departments_data = []
     for dept in departments:
@@ -96,13 +89,10 @@ async def departments_list(
             "created_at": dept.created_at,
         }
         departments_data.append(dept_data)
-    
+
     # Create pagination result
     pagination_result = PaginationResult(
-        items=departments_data,
-        total=total_departments or 0,
-        page=page,
-        per_page=per_page
+        items=departments_data, total=total_departments or 0, page=page, per_page=per_page
     )
 
     return templates.TemplateResponse(
@@ -127,11 +117,9 @@ async def department_detail(
     db: AsyncSession = Depends(get_async_session),
 ):
     """View detailed information about a specific department"""
-    
+
     # Get the department
-    department_result = await db.execute(
-        select(Department).where(Department.id == department_id)
-    )
+    department_result = await db.execute(select(Department).where(Department.id == department_id))
     department = department_result.scalar_one_or_none()
 
     if not department:
@@ -173,14 +161,14 @@ async def department_detail(
             "is_active": employee.is_active,
             "is_manager": employee.is_manager,
             "location": (
-                employee.base_location.name
-                if employee.base_location
-                else "Not specified"
+                employee.base_location.name if employee.base_location else "Not specified"
             ),
-            "project": "Multiple projects" if employee.current_project_id and len(employee.current_project_id) > 1 else "Not assigned",
-            "manager": (
-                employee.manager_l1.full_name if employee.manager_l1 else "No manager"
+            "project": (
+                "Multiple projects"
+                if employee.current_project_id and len(employee.current_project_id) > 1
+                else "Not assigned"
             ),
+            "manager": (employee.manager_l1.full_name if employee.manager_l1 else "No manager"),
         }
         employees_data.append(emp_data)
 

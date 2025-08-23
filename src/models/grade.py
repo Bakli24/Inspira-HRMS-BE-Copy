@@ -14,9 +14,7 @@ class Grade(Base):
 
     __tablename__ = "grades"
 
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
     level: Mapped[GradeLevelEnum] = mapped_column(Enum(GradeLevelEnum), nullable=False)
@@ -39,15 +37,9 @@ class Grade(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
-    created_by: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("employees.id")
-    )
+    created_by: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"))
 
     # Relationships
-    parent_grade = relationship(
-        "Grade", remote_side=[id], foreign_keys=[parent_grade_id]
-    )
-    employees = relationship(
-        "Employee", foreign_keys="Employee.grade_id", back_populates="grade"
-    )
+    parent_grade = relationship("Grade", remote_side=[id], foreign_keys=[parent_grade_id])
+    employees = relationship("Employee", foreign_keys="Employee.grade_id", back_populates="grade")
     created_by_user = relationship("Employee", foreign_keys=[created_by])

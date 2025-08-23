@@ -13,16 +13,10 @@ class HolidayBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=100, description="Holiday name")
     description: str | None = Field(None, description="Holiday description")
     holiday_date: date = Field(..., description="Holiday date")
-    type: HolidayType = Field(
-        default=HolidayType.ALL, description="Holiday type (ALL/OPTIONAL)"
-    )
-    state: list[str] = Field(
-        default=[], description="State list (empty for company-wide)"
-    )
+    type: HolidayType = Field(default=HolidayType.ALL, description="Holiday type (ALL/OPTIONAL)")
+    state: list[str] = Field(default=[], description="State list (empty for company-wide)")
     is_active: bool = Field(default=True, description="Whether holiday is active")
-    is_recurring: bool = Field(
-        default=False, description="Whether holiday recurs annually"
-    )
+    is_recurring: bool = Field(default=False, description="Whether holiday recurs annually")
 
 
 class HolidayCreate(HolidayBase):
@@ -59,9 +53,7 @@ class HolidayResponse(HolidayBase):
     updated_by_id: str | None = Field(None, description="Last updater employee ID")
 
     # Related data
-    state_names: list[str] | None = Field(
-        None, description="State names if state-specific"
-    )
+    state_names: list[str] | None = Field(None, description="State names if state-specific")
     created_by_name: str | None = Field(None, description="Creator name")
 
     class Config:
@@ -77,9 +69,7 @@ class LeaveBalanceBase(BaseModel):
     total_entitled: float = Field(default=0.0, ge=0, description="Total entitled days")
     used: float = Field(default=0.0, ge=0, description="Days used")
     available: float = Field(default=0.0, ge=0, description="Available days")
-    carried_forward: float = Field(
-        default=0.0, ge=0, description="Days carried from previous year"
-    )
+    carried_forward: float = Field(default=0.0, ge=0, description="Days carried from previous year")
 
 
 class LeaveBalanceCreate(LeaveBalanceBase):
@@ -122,9 +112,7 @@ class LeaveApplicationBase(BaseModel):
     start_date: date = Field(..., description="Leave start date")
     end_date: date = Field(..., description="Leave end date")
     reason: str | None = Field(None, max_length=1000, description="Reason for leave")
-    emergency_contact: str | None = Field(
-        None, max_length=255, description="Emergency contact"
-    )
+    emergency_contact: str | None = Field(None, max_length=255, description="Emergency contact")
     is_half_day: bool = Field(default=False, description="Is this a half-day leave")
 
     @validator("end_date")
@@ -175,17 +163,15 @@ class LeaveApplicationResponse(BaseModel):
 
     id: str = Field(..., description="Application UUID")
     employee_id: str = Field(..., description="Employee UUID")
-    
+
     # Leave details - no validation needed for response data
     leave_type_id: str = Field(..., description="Leave type UUID")
     start_date: date = Field(..., description="Leave start date")
     end_date: date = Field(..., description="Leave end date")
     reason: str | None = Field(None, max_length=1000, description="Reason for leave")
-    emergency_contact: str | None = Field(
-        None, max_length=255, description="Emergency contact"
-    )
+    emergency_contact: str | None = Field(None, max_length=255, description="Emergency contact")
     is_half_day: bool = Field(default=False, description="Is this a half-day leave")
-    
+
     status: LeaveStatus
     total_days: float = Field(..., description="Total leave days")
     working_days: float = Field(..., description="Working days affected")
@@ -229,9 +215,7 @@ class HolidayListQuery(BaseModel):
     state: str | None = Field(None, description="Filter by state")
     is_active: bool | None = Field(None, description="Filter by active status")
     skip: int = Field(default=0, ge=0, description="Number of records to skip")
-    limit: int = Field(
-        default=100, ge=1, le=1000, description="Number of records to return"
-    )
+    limit: int = Field(default=100, ge=1, le=1000, description="Number of records to return")
 
 
 class LeaveApplicationListQuery(BaseModel):
@@ -244,9 +228,7 @@ class LeaveApplicationListQuery(BaseModel):
     end_date: date | None = Field(None, description="Filter by end date (to)")
     year: int | None = Field(None, ge=2020, le=2050, description="Filter by year")
     skip: int = Field(default=0, ge=0, description="Number of records to skip")
-    limit: int = Field(
-        default=100, ge=1, le=1000, description="Number of records to return"
-    )
+    limit: int = Field(default=100, ge=1, le=1000, description="Number of records to return")
 
 
 class LeaveBalanceListQuery(BaseModel):
@@ -256,9 +238,7 @@ class LeaveBalanceListQuery(BaseModel):
     leave_type_id: str | None = Field(None, description="Filter by leave type ID")
     year: int | None = Field(None, ge=2020, le=2050, description="Filter by year")
     skip: int = Field(default=0, ge=0, description="Number of records to skip")
-    limit: int = Field(
-        default=100, ge=1, le=1000, description="Number of records to return"
-    )
+    limit: int = Field(default=100, ge=1, le=1000, description="Number of records to return")
 
 
 # Summary and statistics schemas
@@ -287,9 +267,7 @@ class LeaveStatistics(BaseModel):
     rejected_applications: int = Field(..., description="Rejected applications")
 
     # By leave type
-    applications_by_type: dict[str, int] = Field(
-        ..., description="Applications by leave type"
-    )
+    applications_by_type: dict[str, int] = Field(..., description="Applications by leave type")
     days_by_type: dict[str, float] = Field(..., description="Days taken by leave type")
 
     # Recent activity
@@ -298,9 +276,7 @@ class LeaveStatistics(BaseModel):
     )
 
     # Upcoming holidays
-    upcoming_holidays: list[HolidayResponse] = Field(
-        ..., description="Upcoming holidays"
-    )
+    upcoming_holidays: list[HolidayResponse] = Field(..., description="Upcoming holidays")
 
 
 # Bulk operations schemas

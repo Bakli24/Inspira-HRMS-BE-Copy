@@ -12,9 +12,7 @@ echo_sql = settings.debug and settings.log_level.upper() == "DEBUG"
 
 # Async engine for application
 # Convert postgres:// to postgresql+asyncpg:// for async operations
-async_database_url = settings.database_url.replace(
-    "postgresql://", "postgresql+asyncpg://"
-)
+async_database_url = settings.database_url.replace("postgresql://", "postgresql+asyncpg://")
 async_engine = create_async_engine(
     async_database_url,
     pool_size=settings.db_pool_size,
@@ -22,11 +20,9 @@ async_engine = create_async_engine(
     pool_timeout=settings.db_pool_timeout,
     pool_recycle=settings.db_pool_recycle,
     pool_pre_ping=settings.db_pool_pre_ping,
-    echo=echo_sql
+    echo=echo_sql,
 )
-AsyncSessionLocal = async_sessionmaker(
-    async_engine, class_=AsyncSession, expire_on_commit=False
-)
+AsyncSessionLocal = async_sessionmaker(async_engine, class_=AsyncSession, expire_on_commit=False)
 
 # Read replica engine (optional)
 read_engine = None
@@ -43,7 +39,7 @@ if settings.read_database_url:
         pool_timeout=settings.db_pool_timeout,
         pool_recycle=settings.db_pool_recycle,
         pool_pre_ping=settings.db_pool_pre_ping,
-        echo=echo_sql
+        echo=echo_sql,
     )
     ReadAsyncSessionLocal = async_sessionmaker(
         read_engine, class_=AsyncSession, expire_on_commit=False

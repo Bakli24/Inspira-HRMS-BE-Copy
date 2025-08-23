@@ -1,13 +1,15 @@
 """
 Centralized audit logging service for consistent audit trail implementation
 """
+
 import json
 import uuid
 from datetime import datetime
-from typing import Dict, Any, Optional, Union
+from typing import Any, Dict, Optional, Union
+
 from fastapi import Request
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.enums import AuditActionEnum, ModuleEnum
 from src.core.logging_config import get_logger
@@ -20,10 +22,10 @@ logger = get_logger(__name__)
 
 class AuditService(BaseService[AuditLog]):
     """Service for consistent audit logging across the application"""
-    
+
     def __init__(self, db: AsyncSession):
         super().__init__(db, AuditLog)
-    
+
     async def log_action(
         self,
         employee_id: Optional[Union[str, uuid.UUID]],
@@ -34,11 +36,11 @@ class AuditService(BaseService[AuditLog]):
         details: Optional[Dict[str, Any]] = None,
         result: Optional[str] = None,
         request: Optional[Request] = None,
-        permission_checked: Optional[str] = None
+        permission_checked: Optional[str] = None,
     ) -> AuditLog:
         """
         Log an audit action with standardized format
-        
+
         Args:
             db: Database session
             employee_id: ID of the employee performing the action
@@ -50,7 +52,7 @@ class AuditService(BaseService[AuditLog]):
             result: Result of the action (GRANTED, DENIED, SUCCESS, FAILED)
             request: FastAPI request object for extracting IP/user agent
             permission_checked: Permission that was checked
-            
+
         Returns:
             Created AuditLog instance
         """
@@ -58,11 +60,11 @@ class AuditService(BaseService[AuditLog]):
             # Extract request metadata if available
             ip_address = None
             user_agent = None
-            
+
             if request:
                 ip_address = AuditService._get_client_ip(request)
                 user_agent = request.headers.get("user-agent", "")[:500]  # Limit length
-            
+
             # Serialize details to JSON if provided
             details_json = None
             if details:
@@ -71,11 +73,11 @@ class AuditService(BaseService[AuditLog]):
                 except (TypeError, ValueError) as e:
                     logger.warning(f"Failed to serialize audit details: {e}")
                     details_json = str(details)
-            
+
             # Add validation
             if employee_id:
                 employee_id = validate.validate_uuid(employee_id, "Employee ID")
-            
+
             # Create audit log entry
             audit_data = {
                 "employee_id": employee_id,
@@ -88,22 +90,24 @@ class AuditService(BaseService[AuditLog]):
                 "ip_address": ip_address,
                 "user_agent": user_agent,
                 "permission_checked": permission_checked,
-                "timestamp": datetime.utcnow()
+                "timestamp": datetime.utcnow(),
             }
-            
+
             # Use BaseService create method
             audit_log = await self.create(audit_data)
             await self.db.commit()
-            
-            logger.debug(f"Audit log created: {action.value} by employee {employee_id} on {resource_type}:{resource_id}")
-            
+
+            logger.debug(
+                f"Audit log created: {action.value} by employee {employee_id} on {resource_type}:{resource_id}"
+            )
+
             return audit_log
-            
+
         except Exception as e:
             logger.error(f"Failed to create audit log: {e}")
             await self.db.rollback()
             raise
-    
+
     @staticmethod
     def _get_client_ip(request: Request) -> str:
         """Extract client IP from request, considering proxies"""
@@ -112,24 +116,24 @@ class AuditService(BaseService[AuditLog]):
         if forwarded_for:
             # Take the first IP in case of multiple proxies
             return forwarded_for.split(",")[0].strip()
-        
+
         real_ip = request.headers.get("x-real-ip")
         if real_ip:
             return real_ip.strip()
-        
+
         # Fall back to direct client IP
         if hasattr(request, "client") and request.client:
             return request.client.host
-        
+
         return "unknown"
-    
+
     async def log_authentication(
         self,
         employee_id: Optional[Union[str, uuid.UUID]],
         action: AuditActionEnum,
         result: str,
         request: Optional[Request] = None,
-        details: Optional[Dict[str, Any]] = None
+        details: Optional[Dict[str, Any]] = None,
     ) -> AuditLog:
         """Log authentication-related actions"""
         return await self.log_action(
@@ -139,9 +143,9 @@ class AuditService(BaseService[AuditLog]):
             resource_type="session",
             result=result,
             request=request,
-            details=details
+            details=details,
         )
-    
+
     async def log_permission_check(
         self,
         employee_id: Union[str, uuid.UUID],
@@ -150,7 +154,7 @@ class AuditService(BaseService[AuditLog]):
         module: ModuleEnum,
         resource_type: Optional[str] = None,
         resource_id: Optional[str] = None,
-        request: Optional[Request] = None
+        request: Optional[Request] = None,
     ) -> AuditLog:
         """Log permission check results"""
         return await self.log_action(
@@ -161,9 +165,9 @@ class AuditService(BaseService[AuditLog]):
             resource_id=resource_id,
             result=result,
             permission_checked=permission,
-            request=request
+            request=request,
         )
-    
+
     @staticmethod
     async def log_data_access(
         db: AsyncSession,
@@ -173,7 +177,7 @@ class AuditService(BaseService[AuditLog]):
         resource_id: Optional[str] = None,
         module: ModuleEnum = ModuleEnum.GENERAL,
         request: Optional[Request] = None,
-        details: Optional[Dict[str, Any]] = None
+        details: Optional[Dict[str, Any]] = None,
     ) -> AuditLog:
         """Log data access actions (create, read, update, delete)"""
         audit_service = AuditService(db)
@@ -185,9 +189,9 @@ class AuditService(BaseService[AuditLog]):
             resource_id=resource_id,
             result="SUCCESS",
             request=request,
-            details=details
+            details=details,
         )
-    
+
     @staticmethod
     async def log_system_action(
         db: AsyncSession,
@@ -195,7 +199,7 @@ class AuditService(BaseService[AuditLog]):
         details: Optional[Dict[str, Any]] = None,
         module: ModuleEnum = ModuleEnum.SYSTEM,
         resource_type: Optional[str] = None,
-        resource_id: Optional[str] = None
+        resource_id: Optional[str] = None,
     ) -> AuditLog:
         """Log system-level actions (no specific user)"""
         audit_service = AuditService(db)
@@ -206,19 +210,21 @@ class AuditService(BaseService[AuditLog]):
             resource_type=resource_type,
             resource_id=resource_id,
             result="SUCCESS",
-            details=details
+            details=details,
         )
 
 
 # Convenience functions for common audit scenarios
-async def audit_login(db: AsyncSession, employee_id: str, success: bool, request: Request) -> AuditLog:
+async def audit_login(
+    db: AsyncSession, employee_id: str, success: bool, request: Request
+) -> AuditLog:
     """Audit user login attempt"""
     audit_service = AuditService(db)
     return await audit_service.log_authentication(
         employee_id=employee_id,
         action=AuditActionEnum.LOGIN,
         result="SUCCESS" if success else "FAILED",
-        request=request
+        request=request,
     )
 
 
@@ -226,10 +232,7 @@ async def audit_logout(db: AsyncSession, employee_id: str, request: Request) -> 
     """Audit user logout"""
     audit_service = AuditService(db)
     return await audit_service.log_authentication(
-        employee_id=employee_id,
-        action=AuditActionEnum.LOGOUT,
-        result="SUCCESS",
-        request=request
+        employee_id=employee_id, action=AuditActionEnum.LOGOUT, result="SUCCESS", request=request
     )
 
 
@@ -240,7 +243,7 @@ async def audit_permission_denied(
     module: ModuleEnum,
     resource_type: str = None,
     resource_id: str = None,
-    request: Request = None
+    request: Request = None,
 ) -> AuditLog:
     """Audit permission denied events"""
     audit_service = AuditService(db)
@@ -251,7 +254,7 @@ async def audit_permission_denied(
         module=module,
         resource_type=resource_type,
         resource_id=resource_id,
-        request=request
+        request=request,
     )
 
 
@@ -262,7 +265,7 @@ async def audit_permission_granted(
     module: ModuleEnum,
     resource_type: str = None,
     resource_id: str = None,
-    request: Request = None
+    request: Request = None,
 ) -> AuditLog:
     """Audit permission granted events"""
     audit_service = AuditService(db)
@@ -273,7 +276,7 @@ async def audit_permission_granted(
         module=module,
         resource_type=resource_type,
         resource_id=resource_id,
-        request=request
+        request=request,
     )
 
 
@@ -285,7 +288,7 @@ async def audit_data_modification(
     resource_id: str,
     changes: Dict[str, Any] = None,
     module: ModuleEnum = ModuleEnum.GENERAL,
-    request: Request = None
+    request: Request = None,
 ) -> AuditLog:
     """Audit data modification events"""
     return await AuditService.log_data_access(
@@ -296,5 +299,5 @@ async def audit_data_modification(
         resource_id=resource_id,
         module=module,
         request=request,
-        details={"changes": changes} if changes else None
+        details={"changes": changes} if changes else None,
     )

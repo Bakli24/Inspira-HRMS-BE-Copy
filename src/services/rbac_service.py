@@ -6,13 +6,6 @@ from typing import Any
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.services.cache_service import (
-    cache_result, 
-    CacheKeys, 
-    CacheTTL, 
-    get_cache_service
-)
-
 from src.core.enums import (
     AuditActionEnum,
     ContextTypeEnum,
@@ -20,15 +13,10 @@ from src.core.enums import (
     PermissionLevelEnum,
     PermissionScopeEnum,
 )
-from src.models.rbac import (
-    AuditLog,
-    Permission,
-    ResourcePermission,
-    Role,
-    RolePermission,
-)
 from src.models.employee import Employee, EmployeeRole
+from src.models.rbac import AuditLog, Permission, ResourcePermission, Role, RolePermission
 from src.services.base_service import BaseService
+from src.services.cache_service import CacheTTL, cache_result, get_cache_service
 from src.utils.validators import CommonValidators as validate
 
 logger = logging.getLogger(__name__)
@@ -160,8 +148,8 @@ class PermissionEvaluator(BaseService[Permission]):
             .where(
                 and_(
                     EmployeeRole.user_id == user.id,
-                    EmployeeRole.is_active == True,
-                    Role.is_active == True,
+                    EmployeeRole.is_active is True,
+                    Role.is_active is True,
                     or_(
                         EmployeeRole.effective_from.is_(None),
                         EmployeeRole.effective_from <= current_time,
@@ -183,9 +171,9 @@ class PermissionEvaluator(BaseService[Permission]):
                 .where(
                     and_(
                         RolePermission.role_id == user_role.role_id,
-                        RolePermission.is_active == True,
-                        RolePermission.is_granted == True,
-                        Permission.is_active == True,
+                        RolePermission.is_active is True,
+                        RolePermission.is_granted is True,
+                        Permission.is_active is True,
                         or_(
                             RolePermission.effective_from.is_(None),
                             RolePermission.effective_from <= current_time,
@@ -313,14 +301,10 @@ class PermissionEvaluator(BaseService[Permission]):
             return await self._check_team_access(user, resource_type, resource_id, context)
 
         if scope == PermissionScopeEnum.DEPARTMENT:
-            return await self._check_department_access(
-                user, resource_type, resource_id, context
-            )
+            return await self._check_department_access(user, resource_type, resource_id, context)
 
         if scope == PermissionScopeEnum.ORGANIZATION:
-            return await self._check_organization_access(
-                user, resource_type, resource_id, context
-            )
+            return await self._check_organization_access(user, resource_type, resource_id, context)
 
         return False, f"Unknown scope: {scope}"
 
@@ -367,8 +351,7 @@ class PermissionEvaluator(BaseService[Permission]):
         # Check if resource owner is a direct report
         if context and context.get("owner_id"):
             subordinate_result = await self.db.execute(
-                select(Employee)
-                .where(
+                select(Employee).where(
                     and_(
                         Employee.id == context["owner_id"],
                         Employee.manager_id == user.id,
@@ -404,7 +387,9 @@ class PermissionEvaluator(BaseService[Permission]):
 
         # Check if resource owner is in same department
         if context and context.get("owner_id"):
-            owner_result = await self.db.execute(select(Employee).where(Employee.id == context["owner_id"]))
+            owner_result = await self.db.execute(
+                select(Employee).where(Employee.id == context["owner_id"])
+            )
             owner = owner_result.scalar_one_or_none()
             if owner and owner.department_id == user.department_id:
                 return True, "Department access granted - same department"
@@ -453,9 +438,9 @@ class PermissionEvaluator(BaseService[Permission]):
                     ResourcePermission.user_id == user_id,
                     ResourcePermission.resource_type == resource_type,
                     ResourcePermission.resource_id == resource_id,
-                    ResourcePermission.is_active == True,
+                    ResourcePermission.is_active is True,
                     Permission.module == module,
-                    Permission.is_active == True,
+                    Permission.is_active is True,
                     or_(
                         ResourcePermission.effective_from.is_(None),
                         ResourcePermission.effective_from <= current_time,
@@ -496,9 +481,7 @@ class PermissionEvaluator(BaseService[Permission]):
                 module=module,
                 permission_checked=f"{module}.{action}",
                 result=result,
-                details=json.dumps(
-                    {"reason": reason, "timestamp": datetime.utcnow().isoformat()}
-                ),
+                details=json.dumps({"reason": reason, "timestamp": datetime.utcnow().isoformat()}),
             )
             self.db.add(audit_log)
             await self.db.commit()
@@ -587,14 +570,13 @@ class RBACService(BaseService[EmployeeRole]):
         try:
             # Check if assignment already exists
             existing_result = await self.db.execute(
-                select(EmployeeRole)
-                .where(
+                select(EmployeeRole).where(
                     and_(
                         EmployeeRole.user_id == user_id,
                         EmployeeRole.role_id == role_id,
                         EmployeeRole.context_type == context_type,
                         EmployeeRole.context_id == context_id,
-                        EmployeeRole.is_active == True,
+                        EmployeeRole.is_active is True,
                     )
                 )
             )
@@ -619,7 +601,7 @@ class RBACService(BaseService[EmployeeRole]):
 
             # Invalidate user permission cache
             await self._invalidate_user_permission_cache(user_id)
-            
+
             # Audit log
             await self._audit_role_assignment(user_id, role_id, assigned_by, "ASSIGNED")
 
@@ -646,14 +628,13 @@ class RBACService(BaseService[EmployeeRole]):
             context_id = validate.validate_uuid(context_id, "Context ID")
         try:
             user_role_result = await self.db.execute(
-                select(EmployeeRole)
-                .where(
+                select(EmployeeRole).where(
                     and_(
                         EmployeeRole.user_id == user_id,
                         EmployeeRole.role_id == role_id,
                         EmployeeRole.context_type == context_type,
                         EmployeeRole.context_id == context_id,
-                        EmployeeRole.is_active == True,
+                        EmployeeRole.is_active is True,
                     )
                 )
             )
@@ -678,9 +659,7 @@ class RBACService(BaseService[EmployeeRole]):
             await self.db.rollback()
             raise e
 
-    async def _audit_role_assignment(
-        self, user_id: str, role_id: str, actor_id: str, action: str
-    ):
+    async def _audit_role_assignment(self, user_id: str, role_id: str, actor_id: str, action: str):
         """Log role assignment/revocation for auditing"""
         try:
             audit_log = AuditLog(
@@ -706,7 +685,7 @@ class RBACService(BaseService[EmployeeRole]):
         except Exception as e:
             logger.error(f"Failed to log role assignment: {str(e)}")
             await self.db.rollback()
-    
+
     async def _invalidate_user_permission_cache(self, user_id: str):
         """Invalidate permission cache for a specific user"""
         cache_patterns = [
@@ -714,7 +693,7 @@ class RBACService(BaseService[EmployeeRole]):
             f"rbac:*check_permission*{user_id}*",
             f"rbac:*has_any_permission*{user_id}*",
         ]
-        
+
         for pattern in cache_patterns:
             await self.cache_service.delete_pattern(pattern)
             logger.debug(f"Invalidated permission cache pattern: {pattern}")

@@ -70,9 +70,7 @@ class RBACSeeder:
 
         for dept_data in departments_data:
             existing = (
-                self.db.query(Department)
-                .filter(Department.code == dept_data["code"])
-                .first()
+                self.db.query(Department).filter(Department.code == dept_data["code"]).first()
             )
             if not existing:
                 department = Department(**dept_data)
@@ -85,9 +83,7 @@ class RBACSeeder:
 
         for perm_data in permissions_data:
             existing = (
-                self.db.query(Permission)
-                .filter(Permission.name == perm_data["name"])
-                .first()
+                self.db.query(Permission).filter(Permission.name == perm_data["name"]).first()
             )
             if not existing:
                 permission = Permission(**perm_data)
@@ -99,9 +95,7 @@ class RBACSeeder:
         roles_data = self._get_roles_data()
 
         for role_data in roles_data:
-            existing = (
-                self.db.query(Role).filter(Role.name == role_data["name"]).first()
-            )
+            existing = self.db.query(Role).filter(Role.name == role_data["name"]).first()
             if not existing:
                 role = Role(**role_data)
                 self.db.add(role)
@@ -119,9 +113,7 @@ class RBACSeeder:
 
             for permission_name in permission_names:
                 permission = (
-                    self.db.query(Permission)
-                    .filter(Permission.name == permission_name)
-                    .first()
+                    self.db.query(Permission).filter(Permission.name == permission_name).first()
                 )
                 if not permission:
                     logger.warning(f"Permission not found: {permission_name}")
@@ -134,7 +126,7 @@ class RBACSeeder:
                         and_(
                             RolePermission.role_id == role.id,
                             RolePermission.permission_id == permission.id,
-                            RolePermission.is_active == True,
+                            RolePermission.is_active is True,
                         )
                     )
                     .first()
@@ -148,9 +140,7 @@ class RBACSeeder:
                         is_active=True,
                     )
                     self.db.add(role_permission)
-                    logger.info(
-                        f"Assigned permission '{permission_name}' to role '{role_name}'"
-                    )
+                    logger.info(f"Assigned permission '{permission_name}' to role '{role_name}'")
 
     def seed_admin_user(self):
         """Create default super admin user"""
@@ -175,9 +165,7 @@ class RBACSeeder:
             self.db.flush()  # Get the user ID
 
             # Assign SUPER_ADMIN role
-            super_admin_role = (
-                self.db.query(Role).filter(Role.name == "super_admin").first()
-            )
+            super_admin_role = self.db.query(Role).filter(Role.name == "super_admin").first()
             if super_admin_role:
                 from src.models.rbac import UserRole
 

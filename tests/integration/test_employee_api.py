@@ -96,9 +96,7 @@ class TestEmployeeAPI:
         assert response.status_code == 400
         assert "employee_id" in response.json()["detail"].lower()
 
-    def test_create_employee_invalid_email(
-        self, client: TestClient, sample_employee_data
-    ):
+    def test_create_employee_invalid_email(self, client: TestClient, sample_employee_data):
         """Test creating employee with invalid email"""
         sample_employee_data["email"] = "invalid-email"
 
@@ -125,9 +123,7 @@ class TestEmployeeAPI:
         for field in required_fields:
             assert any(field in str(error).lower() for error in error_detail)
 
-    def test_get_employee_by_id(
-        self, client: TestClient, db_session, sample_employee_data
-    ):
+    def test_get_employee_by_id(self, client: TestClient, db_session, sample_employee_data):
         """Test retrieving employee by ID"""
         # Create employee
         employee = Employee(**sample_employee_data, date_joined=date.today())
@@ -188,9 +184,7 @@ class TestEmployeeAPI:
         assert data["page"] == 1
         assert data["size"] == 5
 
-    def test_update_employee(
-        self, client: TestClient, db_session, sample_employee_data
-    ):
+    def test_update_employee(self, client: TestClient, db_session, sample_employee_data):
         """Test updating employee information"""
         # Create employee
         employee = Employee(**sample_employee_data, date_joined=date.today())
@@ -312,9 +306,7 @@ class TestEmployeeAPI:
         assert data["base_location"]["name"] == test_location.name
         assert data["project"]["name"] == test_project.name
 
-    def test_employee_status_change(
-        self, client: TestClient, db_session, sample_employee_data
-    ):
+    def test_employee_status_change(self, client: TestClient, db_session, sample_employee_data):
         """Test employee status changes"""
         # Create active employee
         employee = Employee(**sample_employee_data, date_joined=date.today())
@@ -462,16 +454,14 @@ class TestEmployeeAPI:
         response = client.get("/api/v1/employees/?employment_type=FULL_TIME")
         assert response.status_code == 200
         data = response.json()
-        fulltime_employees = [
-            emp for emp in data["items"] if emp["employment_type"] == "FULL_TIME"
-        ]
+        fulltime_employees = [emp for emp in data["items"] if emp["employment_type"] == "FULL_TIME"]
         assert len(fulltime_employees) >= 1
 
         # Test filter by manager flag
         response = client.get("/api/v1/employees/?is_manager=true")
         assert response.status_code == 200
         data = response.json()
-        managers = [emp for emp in data["items"] if emp["is_manager"] == True]
+        managers = [emp for emp in data["items"] if emp["is_manager"] is True]
         assert len(managers) >= 1
 
     def test_employee_statistics(self, client: TestClient, db_session):
@@ -486,13 +476,9 @@ class TestEmployeeAPI:
                 email=f"stats{i}@company.com",
                 username=f"stats.employee{i}",
                 date_joined=date.today(),
-                status=(
-                    EmployeeStatusEnum.ACTIVE if i < 15 else EmployeeStatusEnum.INACTIVE
-                ),
+                status=(EmployeeStatusEnum.ACTIVE if i < 15 else EmployeeStatusEnum.INACTIVE),
                 employment_type=(
-                    EmploymentTypeEnum.FULL_TIME
-                    if i < 10
-                    else EmploymentTypeEnum.CONTRACT
+                    EmploymentTypeEnum.FULL_TIME if i < 10 else EmploymentTypeEnum.CONTRACT
                 ),
                 is_manager=(i % 5 == 0),
             )

@@ -1,28 +1,27 @@
 """Seed national holidays for 2025"""
 
-import asyncio
 from datetime import date
-from typing import List, Dict, Any
-from sqlalchemy.ext.asyncio import AsyncSession
+from typing import Any, Dict, List
 
 from seeds.scripts.base_seeder import BaseSeeder, run_seeder_sync
+
 from src.models.leave import Holiday, HolidayType
 
 
 class Holidays2025Seeder(BaseSeeder):
     """Seeder for 2025 national holidays"""
-    
+
     @property
     def name(self) -> str:
         return "2025 National Holidays"
-    
+
     @property
     def model_class(self):
         return Holiday
-    
+
     def get_unique_constraint_fields(self) -> List[str]:
         return ["name", "holiday_date"]
-    
+
     async def get_seed_data(self) -> List[Dict[str, Any]]:
         """Return major Indian national holidays for 2025"""
         return [
@@ -33,7 +32,7 @@ class Holidays2025Seeder(BaseSeeder):
                 "type": HolidayType.ALL,
                 "location_id": None,  # Company-wide holiday
                 "is_active": True,
-                "is_recurring": True
+                "is_recurring": True,
             },
             {
                 "name": "Republic Day",
@@ -42,7 +41,7 @@ class Holidays2025Seeder(BaseSeeder):
                 "type": HolidayType.ALL,
                 "location_id": None,
                 "is_active": True,
-                "is_recurring": True
+                "is_recurring": True,
             },
             {
                 "name": "Holi",
@@ -51,7 +50,7 @@ class Holidays2025Seeder(BaseSeeder):
                 "type": HolidayType.ALL,
                 "location_id": None,
                 "is_active": True,
-                "is_recurring": True
+                "is_recurring": True,
             },
             {
                 "name": "Good Friday",
@@ -60,7 +59,7 @@ class Holidays2025Seeder(BaseSeeder):
                 "type": HolidayType.ALL,
                 "location_id": None,
                 "is_active": True,
-                "is_recurring": True
+                "is_recurring": True,
             },
             {
                 "name": "Ram Navami",
@@ -69,7 +68,7 @@ class Holidays2025Seeder(BaseSeeder):
                 "type": HolidayType.OPTIONAL,
                 "location_id": None,
                 "is_active": True,
-                "is_recurring": True
+                "is_recurring": True,
             },
             {
                 "name": "Independence Day",
@@ -78,7 +77,7 @@ class Holidays2025Seeder(BaseSeeder):
                 "type": HolidayType.ALL,
                 "location_id": None,
                 "is_active": True,
-                "is_recurring": True
+                "is_recurring": True,
             },
             {
                 "name": "Gandhi Jayanti",
@@ -87,7 +86,7 @@ class Holidays2025Seeder(BaseSeeder):
                 "type": HolidayType.ALL,
                 "location_id": None,
                 "is_active": True,
-                "is_recurring": True
+                "is_recurring": True,
             },
             {
                 "name": "Dussehra",
@@ -96,7 +95,7 @@ class Holidays2025Seeder(BaseSeeder):
                 "type": HolidayType.ALL,
                 "location_id": None,
                 "is_active": True,
-                "is_recurring": True
+                "is_recurring": True,
             },
             {
                 "name": "Karva Chauth",
@@ -105,7 +104,7 @@ class Holidays2025Seeder(BaseSeeder):
                 "type": HolidayType.OPTIONAL,
                 "location_id": None,
                 "is_active": True,
-                "is_recurring": True
+                "is_recurring": True,
             },
             {
                 "name": "Diwali",
@@ -114,7 +113,7 @@ class Holidays2025Seeder(BaseSeeder):
                 "type": HolidayType.ALL,
                 "location_id": None,
                 "is_active": True,
-                "is_recurring": True
+                "is_recurring": True,
             },
             {
                 "name": "Govardhan Puja",
@@ -123,7 +122,7 @@ class Holidays2025Seeder(BaseSeeder):
                 "type": HolidayType.OPTIONAL,
                 "location_id": None,
                 "is_active": True,
-                "is_recurring": True
+                "is_recurring": True,
             },
             {
                 "name": "Bhai Dooj",
@@ -132,7 +131,7 @@ class Holidays2025Seeder(BaseSeeder):
                 "type": HolidayType.OPTIONAL,
                 "location_id": None,
                 "is_active": True,
-                "is_recurring": True
+                "is_recurring": True,
             },
             {
                 "name": "Guru Nanak Jayanti",
@@ -141,7 +140,7 @@ class Holidays2025Seeder(BaseSeeder):
                 "type": HolidayType.OPTIONAL,
                 "location_id": None,
                 "is_active": True,
-                "is_recurring": True
+                "is_recurring": True,
             },
             {
                 "name": "Christmas Day",
@@ -150,19 +149,19 @@ class Holidays2025Seeder(BaseSeeder):
                 "type": HolidayType.ALL,
                 "location_id": None,
                 "is_active": True,
-                "is_recurring": True
-            }
+                "is_recurring": True,
+            },
         ]
-    
+
     def prepare_record(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Prepare holiday record for insertion"""
         # Use the base preparation
         prepared_data = super().prepare_record(data)
-        
+
         # Use holiday_id instead of id for Holiday model
-        if 'id' in prepared_data:
-            prepared_data['holiday_id'] = prepared_data.pop('id')
-        
+        if "id" in prepared_data:
+            prepared_data["holiday_id"] = prepared_data.pop("id")
+
         return prepared_data
 
 

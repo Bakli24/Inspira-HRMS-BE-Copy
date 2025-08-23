@@ -313,9 +313,7 @@ def require_admin_access(
 
 
 # Context builders for common scenarios
-def employee_context_builder(
-    current_user: Employee, kwargs: dict, request: Request = None
-) -> dict:
+def employee_context_builder(current_user: Employee, kwargs: dict, request: Request = None) -> dict:
     """Build context for employee-related operations"""
     context = {}
 
@@ -349,16 +347,12 @@ def department_context_builder(
     return context
 
 
-def leave_context_builder(
-    current_user: Employee, kwargs: dict, request: Request = None
-) -> dict:
+def leave_context_builder(current_user: Employee, kwargs: dict, request: Request = None) -> dict:
     """Build context for leave-related operations"""
     context = {}
 
     # For leave requests, check if it's user's own leave
-    leave_id = kwargs.get("leave_id") or (
-        request.path_params.get("leave_id") if request else None
-    )
+    leave_id = kwargs.get("leave_id") or (request.path_params.get("leave_id") if request else None)
     if leave_id:
         # This would need to query the leave record to get the owner
         # For now, we'll assume it's passed in context

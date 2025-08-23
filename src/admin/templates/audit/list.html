@@ -26,8 +26,8 @@
         </div>
         <div class="header-controls">
             <form method="get" class="search-form">
-                <input type="text" 
-                       class="search-input" 
+                <input type="text"
+                       class="search-input"
                        name="employee_id"
                        value="{{ employee_id or '' }}"
                        placeholder="Search by employee ID or email...">
@@ -40,13 +40,13 @@
                     <option value="LOGIN" {% if action_filter == "LOGIN" %}selected{% endif %}>Login</option>
                     <option value="LOGOUT" {% if action_filter == "LOGOUT" %}selected{% endif %}>Logout</option>
                 </select>
-                <input type="date" 
-                       class="search-input date-input" 
+                <input type="date"
+                       class="search-input date-input"
                        name="date_from"
                        value="{{ date_from or '' }}"
                        placeholder="From date">
-                <input type="date" 
-                       class="search-input date-input" 
+                <input type="date"
+                       class="search-input date-input"
                        name="date_to"
                        value="{{ date_to or '' }}"
                        placeholder="To date">
@@ -54,7 +54,7 @@
             </form>
         </div>
     </div>
-    
+
     <div class="table-container">
         <table class="data-table" id="audit-logs-table">
             <thead>
@@ -135,7 +135,7 @@
             </tbody>
         </table>
     </div>
-    
+
     <!-- Pagination -->
     {% set item_type = "audit logs" %}
     {% include "components/pagination.html" %}
@@ -464,10 +464,10 @@
 document.addEventListener('DOMContentLoaded', function() {
     const searchInput = document.querySelector('input[name="employee_id"]');
     const searchForm = document.querySelector('.search-form');
-    
+
     if (searchInput && searchForm) {
         let searchTimeout;
-        
+
         searchInput.addEventListener('input', function() {
             clearTimeout(searchTimeout);
             searchTimeout = setTimeout(() => {

@@ -1,16 +1,15 @@
 """Roles and permissions management routes for admin portal"""
 
-from fastapi import APIRouter, Depends, Request, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select, func
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from src.admin.dependencies.auth import require_admin
 from src.db.database import get_async_session
 from src.models.employee import Employee, EmployeeRole
-from src.models.rbac import Role, Permission, RolePermission
+from src.models.rbac import Permission, Role, RolePermission
 
 router = APIRouter()
 templates = Jinja2Templates(directory="src/admin/templates")
@@ -23,32 +22,37 @@ async def roles_list(
     db: AsyncSession = Depends(get_async_session),
 ):
     """List all roles and permissions"""
-    
+
     # Get all roles with counts using optimized query
     roles_query = (
         select(
             Role,
             func.count(func.distinct(EmployeeRole.employee_id)).label("employee_count"),
-            func.count(func.distinct(RolePermission.permission_id)).label("permission_count")
+            func.count(func.distinct(RolePermission.permission_id)).label("permission_count"),
         )
-        .outerjoin(EmployeeRole, (EmployeeRole.role_id == Role.id) & (EmployeeRole.is_active == True))
-        .outerjoin(RolePermission, (RolePermission.role_id == Role.id) & (RolePermission.is_granted == True))
-        .where(Role.is_active == True)
+        .outerjoin(
+            EmployeeRole, (EmployeeRole.role_id == Role.id) & (EmployeeRole.is_active is True)
+        )
+        .outerjoin(
+            RolePermission,
+            (RolePermission.role_id == Role.id) & (RolePermission.is_granted is True),
+        )
+        .where(Role.is_active is True)
         .group_by(Role.id)
         .order_by(Role.created_at.desc())
     )
-    
+
     roles_result = await db.execute(roles_query)
     roles_with_counts = roles_result.all()
-    
+
     # Get all permissions
     permissions_result = await db.execute(
         select(Permission)
-        .where(Permission.is_active == True)
+        .where(Permission.is_active is True)
         .order_by(Permission.module, Permission.action)
     )
     permissions = permissions_result.scalars().all()
-    
+
     # Prepare roles data
     roles_data = []
     for role, employee_count, permission_count in roles_with_counts:
@@ -65,7 +69,7 @@ async def roles_list(
             "created_at": role.created_at,
         }
         roles_data.append(role_data)
-    
+
     # Prepare permissions data
     permissions_data = []
     for permission in permissions:
@@ -102,7 +106,7 @@ async def role_detail(
     db: AsyncSession = Depends(get_async_session),
 ):
     """View detailed information about a specific role"""
-    
+
     # Get the role
     role_result = await db.execute(select(Role).where(Role.id == role_id))
     role = role_result.scalar_one_or_none()
@@ -189,11 +193,9 @@ async def permission_detail(
     db: AsyncSession = Depends(get_async_session),
 ):
     """View detailed information about a specific permission"""
-    
+
     # Get the permission
-    permission_result = await db.execute(
-        select(Permission).where(Permission.id == permission_id)
-    )
+    permission_result = await db.execute(select(Permission).where(Permission.id == permission_id))
     permission = permission_result.scalar_one_or_none()
 
     if not permission:

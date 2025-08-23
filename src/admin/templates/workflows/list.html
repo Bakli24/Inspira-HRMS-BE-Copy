@@ -25,10 +25,10 @@
         </div>
         <div class="header-controls">
             <form method="GET" class="d-flex gap-3" id="filter-form">
-                <input type="text" 
+                <input type="text"
                        name="search"
-                       class="search-input" 
-                       placeholder="Search workflows..." 
+                       class="search-input"
+                       placeholder="Search workflows..."
                        value="{{ request.query_params.get('search', '') }}">
                 <select name="status" class="filter-select">
                     <option value="">All Status</option>
@@ -48,7 +48,7 @@
             </form>
         </div>
     </div>
-    
+
     <div class="table-container">
         <table class="data-table">
             <thead>

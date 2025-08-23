@@ -5,31 +5,33 @@ Creates basic project structure for HRMS system
 """
 
 import asyncio
-import sys
 import os
-from datetime import datetime, date, timedelta
+import sys
+from datetime import date, datetime, timedelta
 from uuid import uuid4
 
 # Add project root to path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '.'))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "."))
 
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
-from sqlalchemy.orm import sessionmaker
 from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.orm import sessionmaker
+
 from src.core.config import get_settings
 from src.models.project import Project
 
 settings = get_settings()
+
 
 async def create_projects():
     """Create basic project structure"""
     async_db_url = settings.database_url.replace("postgresql://", "postgresql+asyncpg://")
     engine = create_async_engine(async_db_url)
     AsyncSessionLocal = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    
+
     # Current date for realistic project timelines
     today = date.today()
-    
+
     # Simplified project data matching the Project model
     projects_data = [
         {
@@ -45,7 +47,7 @@ async def create_projects():
             "contract_value": 2500000.00,
             "currency": "USD",
             "planned_team_size": 12,
-            "current_team_size": 10
+            "current_team_size": 10,
         },
         {
             "name": "Mobile App Redesign",
@@ -56,11 +58,11 @@ async def create_projects():
             "domain": "Mobile Development",
             "start_date": today - timedelta(days=60),
             "planned_end_date": today + timedelta(days=120),
-            "status": "ACTIVE", 
+            "status": "ACTIVE",
             "contract_value": 800000.00,
             "currency": "USD",
             "planned_team_size": 6,
-            "current_team_size": 5
+            "current_team_size": 5,
         },
         {
             "name": "Enterprise Client Alpha Integration",
@@ -73,9 +75,9 @@ async def create_projects():
             "planned_end_date": today + timedelta(days=75),
             "status": "ACTIVE",
             "contract_value": 1500000.00,
-            "currency": "USD", 
+            "currency": "USD",
             "planned_team_size": 8,
-            "current_team_size": 7
+            "current_team_size": 7,
         },
         {
             "name": "Cloud Infrastructure Migration",
@@ -90,7 +92,7 @@ async def create_projects():
             "contract_value": 750000.00,
             "currency": "USD",
             "planned_team_size": 5,
-            "current_team_size": 4
+            "current_team_size": 4,
         },
         {
             "name": "API V2 Migration",
@@ -106,11 +108,11 @@ async def create_projects():
             "contract_value": 450000.00,
             "currency": "USD",
             "planned_team_size": 4,
-            "current_team_size": 0
+            "current_team_size": 0,
         },
         {
             "name": "Global Expansion - EMEA",
-            "project_code": "EMEA-EXP", 
+            "project_code": "EMEA-EXP",
             "description": "Market expansion strategy for European markets",
             "client_name": "Internal - Business Development",
             "client_contact_email": "bizdev@inspira.com",
@@ -121,7 +123,7 @@ async def create_projects():
             "contract_value": 600000.00,
             "currency": "USD",
             "planned_team_size": 3,
-            "current_team_size": 0
+            "current_team_size": 0,
         },
         {
             "name": "Blockchain Integration R&D",
@@ -136,16 +138,16 @@ async def create_projects():
             "contract_value": 800000.00,
             "currency": "USD",
             "planned_team_size": 4,
-            "current_team_size": 0
-        }
+            "current_team_size": 0,
+        },
     ]
-    
+
     async with AsyncSessionLocal() as session:
         print("🚀 Creating Project Portfolio")
         print("=" * 50)
-        
+
         created_projects = []
-        
+
         for proj_data in projects_data:
             # Check if project already exists
             existing_proj = await session.execute(
@@ -154,7 +156,7 @@ async def create_projects():
             if existing_proj.scalar_one_or_none():
                 print(f"  ⏭️  Project {proj_data['name']} already exists")
                 continue
-            
+
             try:
                 # Create project
                 project = Project(
@@ -173,41 +175,45 @@ async def create_projects():
                     currency=proj_data["currency"],
                     planned_team_size=proj_data["planned_team_size"],
                     current_team_size=proj_data["current_team_size"],
-                    created_at=datetime.utcnow()
+                    created_at=datetime.utcnow(),
                 )
-                
+
                 session.add(project)
-                created_projects.append((proj_data["name"], proj_data["status"], proj_data["contract_value"]))
-                
+                created_projects.append(
+                    (proj_data["name"], proj_data["status"], proj_data["contract_value"])
+                )
+
                 print(f"  ✅ Created: {proj_data['name']} ({proj_data['status']})")
-                
+
             except Exception as e:
                 print(f"  ❌ Failed to create {proj_data['name']}: {str(e)[:100]}...")
-        
+
         await session.commit()
-        
+
         # Final summary
         from sqlalchemy import func
+
         total_projects = await session.scalar(select(func.count(Project.id)))
-        
+
         print(f"\n🎉 Project Creation Complete!")
         print(f"📊 Summary:")
         print(f"   - Created {len(created_projects)} new projects")
         print(f"   - Total projects in system: {total_projects}")
-        
+
         # Project statistics
         project_statuses = {}
         total_value = 0
-        
+
         for name, status, value in created_projects:
             project_statuses[status] = project_statuses.get(status, 0) + 1
             total_value += value
-        
+
         print(f"\n💰 Total Portfolio Value: ${total_value:,.2f}")
-        
+
         print(f"\n📊 Projects by Status:")
         for status, count in project_statuses.items():
             print(f"   📋 {status}: {count} projects")
+
 
 if __name__ == "__main__":
     asyncio.run(create_projects())

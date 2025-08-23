@@ -14,8 +14,6 @@ from src.models.leave import (
     LeaveStatus,
     LeaveType,
 )
-from src.services.base_service import BaseService
-from src.utils.validators import CommonValidators as validate
 from src.schemas.leave_schemas import (
     HolidayCreate,
     HolidayUpdate,
@@ -24,6 +22,8 @@ from src.schemas.leave_schemas import (
     LeaveBalanceCreate,
     LeaveBalanceUpdate,
 )
+from src.services.base_service import BaseService
+from src.utils.validators import CommonValidators as validate
 
 
 class LeaveService(BaseService[LeaveApplication]):
@@ -34,9 +34,7 @@ class LeaveService(BaseService[LeaveApplication]):
         self.db = db  # Keep for backward compatibility
 
     # Holiday Management
-    async def create_holiday(
-        self, holiday_data: HolidayCreate, created_by_id: UUID
-    ) -> Holiday:
+    async def create_holiday(self, holiday_data: HolidayCreate, created_by_id: UUID) -> Holiday:
         """Create a new holiday"""
         holiday = Holiday(
             name=holiday_data.name,
@@ -74,9 +72,7 @@ class LeaveService(BaseService[LeaveApplication]):
         limit: int = 100,
     ) -> tuple[list[Holiday], int]:
         """Get holidays with filtering"""
-        query = select(Holiday).options(
-            selectinload(Holiday.created_by)
-        )
+        query = select(Holiday).options(selectinload(Holiday.created_by))
 
         # Apply filters
         conditions = []
@@ -150,14 +146,11 @@ class LeaveService(BaseService[LeaveApplication]):
         """Get upcoming holidays"""
         end_date = date.today() + timedelta(days=days_ahead)
 
-        query = (
-            select(Holiday)
-            .where(
-                and_(
-                    Holiday.holiday_date >= date.today(),
-                    Holiday.holiday_date <= end_date,
-                    Holiday.is_active == True,
-                )
+        query = select(Holiday).where(
+            and_(
+                Holiday.holiday_date >= date.today(),
+                Holiday.holiday_date <= end_date,
+                Holiday.is_active == True,
             )
         )
 
@@ -169,9 +162,7 @@ class LeaveService(BaseService[LeaveApplication]):
         return list(result.scalars().all())
 
     # Leave Balance Management
-    async def create_leave_balance(
-        self, balance_data: LeaveBalanceCreate
-    ) -> LeaveBalance:
+    async def create_leave_balance(self, balance_data: LeaveBalanceCreate) -> LeaveBalance:
         """Create leave balance"""
         balance = LeaveBalance(
             employee_id=UUID(balance_data.employee_id),
@@ -193,9 +184,7 @@ class LeaveService(BaseService[LeaveApplication]):
     ) -> list[LeaveBalance]:
         """Get leave balances for employee"""
         query = select(LeaveBalance).where(
-            and_(
-                LeaveBalance.employee_id == employee_id, LeaveBalance.is_active == True
-            )
+            and_(LeaveBalance.employee_id == employee_id, LeaveBalance.is_active == True)
         )
 
         if year:
@@ -211,9 +200,7 @@ class LeaveService(BaseService[LeaveApplication]):
         self, balance_id: UUID, balance_data: LeaveBalanceUpdate
     ) -> LeaveBalance | None:
         """Update leave balance"""
-        result = await self.db.execute(
-            select(LeaveBalance).where(LeaveBalance.id == balance_id)
-        )
+        result = await self.db.execute(select(LeaveBalance).where(LeaveBalance.id == balance_id))
         balance = result.scalar_one_or_none()
 
         if not balance:
@@ -255,19 +242,17 @@ class LeaveService(BaseService[LeaveApplication]):
         self, employee_id: UUID, application_data: LeaveApplicationCreate
     ) -> LeaveApplication:
         """Create leave application with validation"""
-        
+
         # ADD VALIDATION
         employee_id = validate.validate_uuid(employee_id, "Employee ID")
         start_date, end_date = validate.validate_date_range(
             application_data.start_date,
             application_data.end_date,
-            max_days=30  # Maximum 30 days leave at once
+            max_days=30,  # Maximum 30 days leave at once
         )
-        
+
         # Calculate working days (simplified - excludes weekends and holidays)
-        working_days = await self._calculate_working_days(
-            start_date, end_date, employee_id
-        )
+        working_days = await self._calculate_working_days(start_date, end_date, employee_id)
 
         if application_data.is_half_day:
             working_days = 0.5
@@ -293,9 +278,7 @@ class LeaveService(BaseService[LeaveApplication]):
 
         return application
 
-    async def get_leave_application(
-        self, application_id: UUID
-    ) -> LeaveApplication | None:
+    async def get_leave_application(self, application_id: UUID) -> LeaveApplication | None:
         """Get leave application by ID"""
         result = await self.db.execute(
             select(LeaveApplication)
@@ -361,9 +344,7 @@ class LeaveService(BaseService[LeaveApplication]):
         total = total_result.scalar()
 
         # Get paginated results
-        query = (
-            query.order_by(LeaveApplication.applied_on.desc()).offset(skip).limit(limit)
-        )
+        query = query.order_by(LeaveApplication.applied_on.desc()).offset(skip).limit(limit)
         result = await self.db.execute(query)
         applications = result.scalars().all()
 
@@ -426,9 +407,7 @@ class LeaveService(BaseService[LeaveApplication]):
     ) -> float:
         """Calculate working days excluding weekends and holidays"""
         # Get employee's location to check location-specific holidays
-        employee_result = await self.db.execute(
-            select(Employee).where(Employee.id == employee_id)
-        )
+        employee_result = await self.db.execute(select(Employee).where(Employee.id == employee_id))
         employee = employee_result.scalar_one_or_none()
 
         # Get holidays in the date range
@@ -478,9 +457,7 @@ class LeaveService(BaseService[LeaveApplication]):
             balance.available = max(0, balance.available - application.working_days)
             await self.db.commit()
 
-    async def _restore_leave_balance_on_cancellation(
-        self, application: LeaveApplication
-    ):
+    async def _restore_leave_balance_on_cancellation(self, application: LeaveApplication):
         """Restore leave balance when approved application is cancelled"""
         # Get current balance
         balance_result = await self.db.execute(

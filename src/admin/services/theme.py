@@ -1,7 +1,8 @@
 """Theme management service for admin portal"""
 
-from fastapi import Request, Response
 from typing import Literal, Optional
+
+from fastapi import Request, Response
 
 ThemeMode = Literal["light", "dark", "auto"]
 
@@ -24,7 +25,7 @@ def set_theme(response: Response, theme: ThemeMode) -> None:
         value=theme,
         max_age=365 * 24 * 60 * 60,  # 1 year
         httponly=True,
-        samesite="lax"
+        samesite="lax",
     )
 
 
@@ -56,6 +57,6 @@ def get_theme_config(theme: ThemeMode) -> dict:
         "auto": {
             "name": "auto",
             # Auto theme will use system preference via CSS media queries
-        }
+        },
     }
     return themes.get(theme, themes[DEFAULT_THEME])

@@ -22,7 +22,7 @@
             <h3 class="card-title">Database Status</h3>
             <div class="badge badge-success">Connected</div>
         </div>
-        
+
         <div class="health-metric">
             <div class="metric-icon success">
                 <i class="fas fa-database"></i>
@@ -33,20 +33,20 @@
                 <div class="metric-detail">Connection pool active</div>
             </div>
         </div>
-        
+
         <div class="terminal">
             <div>$ psql -h localhost -d InspiraHRDB -c "SELECT version();"</div>
             <div style="color: #00ff00;">PostgreSQL 15.x on x86_64-pc-linux-gnu</div>
         </div>
     </div>
-    
+
     <!-- API Status -->
     <div class="card">
         <div class="card-header">
             <h3 class="card-title">API Status</h3>
             <div class="badge badge-success">Operational</div>
         </div>
-        
+
         <div class="health-metric">
             <div class="metric-icon success">
                 <i class="fas fa-server"></i>
@@ -57,7 +57,7 @@
                 <div class="metric-detail">All endpoints responding</div>
             </div>
         </div>
-        
+
         <div class="api-endpoints">
             <div class="endpoint-item">
                 <span class="endpoint-status success"></span>
@@ -84,7 +84,7 @@
         <h3 class="card-title">Database Tables</h3>
         <p class="card-subtitle">Table statistics and row counts</p>
     </div>
-    
+
     <div class="table-grid">
         {% for table_name, table_data in health_data.tables.items() %}
         <div class="table-stat-card">
@@ -112,7 +112,7 @@
         <div class="card-header">
             <h3 class="card-title">Performance Metrics</h3>
         </div>
-        
+
         <div class="metrics-list">
             <div class="metric-row">
                 <span>Average Response Time</span>
@@ -131,7 +131,7 @@
                 <span class="metric-value text-warning">256MB</span>
             </div>
         </div>
-        
+
         <!-- Mini Performance Chart -->
         <div class="performance-chart">
             <div class="chart-label">Response Time (Last 10 minutes)</div>
@@ -147,12 +147,12 @@
             </div>
         </div>
     </div>
-    
+
     <div class="card">
         <div class="card-header">
             <h3 class="card-title">System Information</h3>
         </div>
-        
+
         <div class="system-info">
             <div class="info-group">
                 <h4>Application</h4>
@@ -169,7 +169,7 @@
                     <code>2024-07-23 10:30:15</code>
                 </div>
             </div>
-            
+
             <div class="info-group">
                 <h4>Dependencies</h4>
                 <div class="info-item">
@@ -186,7 +186,7 @@
                 </div>
             </div>
         </div>
-        
+
         <div class="system-actions mt-3">
             <button class="btn btn-sm btn-secondary" onclick="runHealthCheck()">
                 <i class="fas fa-stethoscope"></i>
@@ -206,7 +206,7 @@
         <h3 class="card-title">Live Activity Feed</h3>
         <span class="badge badge-info">Auto-refresh: 5s</span>
     </div>
-    
+
     <div class="activity-feed">
         <div class="activity-item">
             <span class="activity-time">10:45:32</span>
@@ -484,7 +484,7 @@ function refreshHealth() {
     const originalText = btn.innerHTML;
     btn.innerHTML = '<div class="spinner"></div> Refreshing...';
     btn.disabled = true;
-    
+
     setTimeout(() => {
         location.reload();
     }, 1000);
@@ -499,10 +499,10 @@ function runHealthCheck() {
         '✅ File system: Accessible',
         '✅ Cache: Redis connected'
     ];
-    
+
     const output = results.join('\n');
     console.log('🏥 Health Check Results:\n' + output);
-    
+
     // Show in modal or alert
     alert('Health Check Complete!\n\n' + output);
 }
@@ -519,15 +519,15 @@ function exportHealthData() {
             memory_usage: '256MB'
         }
     };
-    
+
     const blob = new Blob([JSON.stringify(healthData, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
-    
+
     const a = document.createElement('a');
     a.href = url;
     a.download = `health-report-${new Date().toISOString().split('T')[0]}.json`;
     a.click();
-    
+
     URL.revokeObjectURL(url);
     console.log('📊 Health data exported');
 }

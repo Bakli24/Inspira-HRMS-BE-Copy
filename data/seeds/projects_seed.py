@@ -5,31 +5,33 @@ Creates comprehensive project structure for HRMS system
 """
 
 import asyncio
-import sys
 import os
-from datetime import datetime, date, timedelta
+import sys
+from datetime import date, datetime, timedelta
 from uuid import uuid4
 
 # Add project root to path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '.'))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "."))
 
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
-from sqlalchemy.orm import sessionmaker
 from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.orm import sessionmaker
+
 from src.core.config import get_settings
 from src.models.project import Project
 
 settings = get_settings()
+
 
 async def create_projects():
     """Create comprehensive project structure"""
     async_db_url = settings.database_url.replace("postgresql://", "postgresql+asyncpg://")
     engine = create_async_engine(async_db_url)
     AsyncSessionLocal = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    
+
     # Current date for realistic project timelines
     today = date.today()
-    
+
     # Project data with realistic development projects
     projects_data = [
         # Active Core Product Projects
@@ -48,7 +50,7 @@ async def create_projects():
             "is_billable": False,
             "is_active": True,
             "requires_timesheet": True,
-            "allows_overtime": True
+            "allows_overtime": True,
         },
         {
             "name": "mobile_app_redesign",
@@ -65,7 +67,7 @@ async def create_projects():
             "is_billable": False,
             "is_active": True,
             "requires_timesheet": True,
-            "allows_overtime": False
+            "allows_overtime": False,
         },
         {
             "name": "ai_analytics_engine",
@@ -82,9 +84,8 @@ async def create_projects():
             "is_billable": False,
             "is_active": True,
             "requires_timesheet": True,
-            "allows_overtime": True
+            "allows_overtime": True,
         },
-        
         # Client Projects
         {
             "name": "enterprise_client_alpha",
@@ -101,7 +102,7 @@ async def create_projects():
             "is_billable": True,
             "is_active": True,
             "requires_timesheet": True,
-            "allows_overtime": True
+            "allows_overtime": True,
         },
         {
             "name": "fintech_integration",
@@ -118,9 +119,8 @@ async def create_projects():
             "is_billable": True,
             "is_active": True,
             "requires_timesheet": True,
-            "allows_overtime": False
+            "allows_overtime": False,
         },
-        
         # Infrastructure Projects
         {
             "name": "cloud_migration",
@@ -137,7 +137,7 @@ async def create_projects():
             "is_billable": False,
             "is_active": True,
             "requires_timesheet": True,
-            "allows_overtime": True
+            "allows_overtime": True,
         },
         {
             "name": "security_compliance_2024",
@@ -154,9 +154,8 @@ async def create_projects():
             "is_billable": False,
             "is_active": True,
             "requires_timesheet": True,
-            "allows_overtime": False
+            "allows_overtime": False,
         },
-        
         # Marketing & Business Projects
         {
             "name": "global_expansion_emea",
@@ -173,7 +172,7 @@ async def create_projects():
             "is_billable": False,
             "is_active": True,
             "requires_timesheet": False,
-            "allows_overtime": False
+            "allows_overtime": False,
         },
         {
             "name": "brand_refresh_2024",
@@ -190,9 +189,8 @@ async def create_projects():
             "is_billable": False,
             "is_active": True,
             "requires_timesheet": False,
-            "allows_overtime": False
+            "allows_overtime": False,
         },
-        
         # Completed Projects
         {
             "name": "api_v2_migration",
@@ -209,7 +207,7 @@ async def create_projects():
             "is_billable": False,
             "is_active": False,
             "requires_timesheet": True,
-            "allows_overtime": True
+            "allows_overtime": True,
         },
         {
             "name": "hr_system_implementation",
@@ -226,9 +224,8 @@ async def create_projects():
             "is_billable": False,
             "is_active": False,
             "requires_timesheet": True,
-            "allows_overtime": False
+            "allows_overtime": False,
         },
-        
         # On Hold Projects
         {
             "name": "blockchain_integration",
@@ -245,9 +242,8 @@ async def create_projects():
             "is_billable": False,
             "is_active": False,
             "requires_timesheet": False,
-            "allows_overtime": False
+            "allows_overtime": False,
         },
-        
         # Maintenance Projects
         {
             "name": "platform_maintenance_2024",
@@ -264,7 +260,7 @@ async def create_projects():
             "is_billable": False,
             "is_active": True,
             "requires_timesheet": True,
-            "allows_overtime": False
+            "allows_overtime": False,
         },
         {
             "name": "customer_support_tools",
@@ -281,16 +277,16 @@ async def create_projects():
             "is_billable": False,
             "is_active": True,
             "requires_timesheet": True,
-            "allows_overtime": False
-        }
+            "allows_overtime": False,
+        },
     ]
-    
+
     async with AsyncSessionLocal() as session:
         print("🚀 Creating Project Portfolio")
         print("=" * 50)
-        
+
         created_projects = []
-        
+
         for proj_data in projects_data:
             # Check if project already exists
             existing_proj = await session.execute(
@@ -299,7 +295,7 @@ async def create_projects():
             if existing_proj.scalar_one_or_none():
                 print(f"  ⏭️  Project {proj_data['display_name']} already exists")
                 continue
-            
+
             try:
                 # Create project
                 project = Project(
@@ -319,52 +315,63 @@ async def create_projects():
                     is_active=proj_data["is_active"],
                     requires_timesheet=proj_data["requires_timesheet"],
                     allows_overtime=proj_data["allows_overtime"],
-                    created_at=datetime.utcnow()
+                    created_at=datetime.utcnow(),
                 )
-                
+
                 session.add(project)
-                created_projects.append((proj_data["display_name"], proj_data["project_type"], proj_data["status"], proj_data["budget"]))
-                
-                print(f"  ✅ Created: {proj_data['display_name']} ({proj_data['project_type']}) - {proj_data['status']}")
-                
+                created_projects.append(
+                    (
+                        proj_data["display_name"],
+                        proj_data["project_type"],
+                        proj_data["status"],
+                        proj_data["budget"],
+                    )
+                )
+
+                print(
+                    f"  ✅ Created: {proj_data['display_name']} ({proj_data['project_type']}) - {proj_data['status']}"
+                )
+
             except Exception as e:
                 print(f"  ❌ Failed to create {proj_data['display_name']}: {str(e)[:100]}...")
-        
+
         await session.commit()
-        
+
         # Final summary
         from sqlalchemy import func
+
         total_projects = await session.scalar(select(func.count(Project.id)))
-        
+
         print(f"\n🎉 Project Creation Complete!")
         print(f"📊 Summary:")
         print(f"   - Created {len(created_projects)} new projects")
         print(f"   - Total projects in system: {total_projects}")
-        
+
         # Project statistics
         project_types = {}
         project_statuses = {}
         total_budget = 0
-        
+
         for name, proj_type, status, budget in created_projects:
             project_types[proj_type] = project_types.get(proj_type, 0) + 1
             project_statuses[status] = project_statuses.get(status, 0) + 1
             total_budget += budget
-        
+
         print(f"\n💰 Total Portfolio Budget: ${total_budget:,.2f}")
-        
+
         print(f"\n📈 Projects by Type:")
         for proj_type, count in project_types.items():
             print(f"   🏷️  {proj_type}: {count} projects")
-        
+
         print(f"\n📋 Projects by Status:")
         for status, count in project_statuses.items():
             print(f"   📊 {status}: {count} projects")
-        
+
         print(f"\n🚀 Active Projects:")
         active_projects = [name for name, _, status, _ in created_projects if status == "ACTIVE"]
         for i, proj_name in enumerate(active_projects, 1):
             print(f"   {i:2d}. {proj_name}")
+
 
 if __name__ == "__main__":
     asyncio.run(create_projects())

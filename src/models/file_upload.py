@@ -17,18 +17,12 @@ class UploadedFile(Base):
 
     __tablename__ = "uploaded_files"
 
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     # File identification
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
-    stored_filename: Mapped[str] = mapped_column(
-        String(255), nullable=False, unique=True
-    )
-    file_hash: Mapped[str] = mapped_column(
-        String(64), nullable=False, index=True
-    )  # SHA-256 hash
+    stored_filename: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    file_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)  # SHA-256 hash
 
     # File metadata
     file_path: Mapped[str] = mapped_column(String(500), nullable=False)
@@ -44,12 +38,8 @@ class UploadedFile(Base):
     size_mb: Mapped[float] = mapped_column(nullable=False)
 
     # Upload information
-    uploaded_by: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("employees.id")
-    )
-    uploaded_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow, nullable=False
-    )
+    uploaded_by: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
 
     # Processing status
     is_valid: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -66,9 +56,7 @@ class UploadedFile(Base):
     # File lifecycle
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime)
-    deleted_by: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("employees.id")
-    )
+    deleted_by: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"))
     deletion_reason: Mapped[str | None] = mapped_column(Text)
 
     # Audit fields
@@ -78,9 +66,7 @@ class UploadedFile(Base):
     )
 
     # Additional metadata (JSON-like storage for flexible data)
-    file_metadata: Mapped[str | None] = mapped_column(
-        Text
-    )  # JSON string for additional info
+    file_metadata: Mapped[str | None] = mapped_column(Text)  # JSON string for additional info
 
     # Relationships
     uploaded_by_user = relationship("Employee", foreign_keys=[uploaded_by])
@@ -124,9 +110,7 @@ class ShiftScheduleUpload(Base):
 
     __tablename__ = "shift_schedule_uploads"
 
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     # Reference to the uploaded file
     file_id: Mapped[UUID] = mapped_column(
@@ -136,9 +120,7 @@ class ShiftScheduleUpload(Base):
     # Schedule metadata
     schedule_month: Mapped[int | None] = mapped_column(Integer)  # 1-12
     schedule_year: Mapped[int | None] = mapped_column(Integer)  # e.g., 2025
-    schedule_period: Mapped[str | None] = mapped_column(
-        String(50)
-    )  # "May 2025", "2025-05"
+    schedule_period: Mapped[str | None] = mapped_column(String(50))  # "May 2025", "2025-05"
 
     # Processing results
     total_employees: Mapped[int | None] = mapped_column(Integer)
@@ -148,9 +130,7 @@ class ShiftScheduleUpload(Base):
 
     # Validation results
     validation_errors: Mapped[str | None] = mapped_column(Text)  # JSON string of errors
-    validation_warnings: Mapped[str | None] = mapped_column(
-        Text
-    )  # JSON string of warnings
+    validation_warnings: Mapped[str | None] = mapped_column(Text)  # JSON string of warnings
 
     # Status tracking
     import_status: Mapped[str] = mapped_column(

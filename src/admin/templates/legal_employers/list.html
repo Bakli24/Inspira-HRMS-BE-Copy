@@ -29,8 +29,8 @@
         </div>
         <div class="header-controls">
             <form method="get" class="search-form">
-                <input type="text" 
-                       class="search-input" 
+                <input type="text"
+                       class="search-input"
                        name="search"
                        value="{{ current_search }}"
                        placeholder="Search legal employers...">
@@ -38,7 +38,7 @@
             </form>
         </div>
     </div>
-    
+
     <div class="table-container">
         <table class="data-table" id="legal-employers-table">
             <thead>
@@ -75,17 +75,17 @@
                     </td>
                     <td>
                         <div class="action-buttons">
-                            <a href="/admin/legal-employers/{{ legal_employer.id }}" 
+                            <a href="/admin/legal-employers/{{ legal_employer.id }}"
                                class="table-action view"
                                title="View Details">
                                 <i class="fas fa-eye"></i>
                             </a>
-                            <a href="/admin/legal-employers/{{ legal_employer.id }}/edit" 
+                            <a href="/admin/legal-employers/{{ legal_employer.id }}/edit"
                                class="table-action edit"
                                title="Edit">
                                 <i class="fas fa-edit"></i>
                             </a>
-                            <button class="table-action delete" 
+                            <button class="table-action delete"
                                     onclick="deleteLegalEmployer('{{ legal_employer.id }}', '{{ legal_employer.name }}')"
                                     title="Delete">
                                 <i class="fas fa-trash"></i>
@@ -111,7 +111,7 @@
             </tbody>
         </table>
     </div>
-    
+
     <!-- Pagination -->
     {% set item_type = "legal employers" %}
     {% include "components/pagination.html" %}
@@ -144,10 +144,10 @@ function deleteLegalEmployer(id, name) {
 document.addEventListener('DOMContentLoaded', function() {
     const searchInput = document.querySelector('input[name="search"]');
     const searchForm = document.querySelector('.search-form');
-    
+
     if (searchInput && searchForm) {
         let searchTimeout;
-        
+
         searchInput.addEventListener('input', function() {
             clearTimeout(searchTimeout);
             searchTimeout = setTimeout(() => {

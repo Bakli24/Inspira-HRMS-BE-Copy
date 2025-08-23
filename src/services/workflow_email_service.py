@@ -2,33 +2,35 @@
 
 import asyncio
 import logging
-from datetime import datetime, date
-from typing import Optional, Dict, Any, List
+from datetime import date, datetime
+from typing import Any, Dict, List, Optional
 from uuid import UUID
 
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from src.models.employee import Employee
-from src.models.approval import ApprovalRequest
-from src.models.regularization import RegularizationRequest
-from src.models.compoff import CompoffCreditRequest, CompoffAvailRequest
-from src.services.email_service import EmailService
 from src.core.config import get_settings
+from src.models.approval import ApprovalRequest
+from src.models.compoff import CompoffAvailRequest, CompoffCreditRequest
+from src.models.employee import Employee
+from src.models.regularization import RegularizationRequest
+from src.services.email_service import EmailService
 
 logger = logging.getLogger(__name__)
 
 
 class WorkflowEmailService:
     """Service for sending workflow-related email notifications"""
-    
+
     def __init__(self, session: AsyncSession):
         self.session = session
         self.email_service = EmailService()
         self.settings = get_settings()
-    
-    async def _get_employee_with_manager(self, employee_id: UUID) -> tuple[Employee, Optional[Employee]]:
+
+    async def _get_employee_with_manager(
+        self, employee_id: UUID
+    ) -> tuple[Employee, Optional[Employee]]:
         """Get employee and their manager details"""
         result = await self.session.execute(
             select(Employee)
@@ -36,222 +38,274 @@ class WorkflowEmailService:
             .where(Employee.id == employee_id)
         )
         employee = result.scalar_one_or_none()
-        
+
         if not employee:
             raise ValueError(f"Employee {employee_id} not found")
-        
-        manager = employee.manager_l1 if hasattr(employee, 'manager_l1') else None
+
+        manager = employee.manager_l1 if hasattr(employee, "manager_l1") else None
         return employee, manager
-    
+
     async def send_regularization_request_submitted(
-        self, 
+        self,
         regularization_request: RegularizationRequest,
         employee: Optional[Employee] = None,
-        manager: Optional[Employee] = None
+        manager: Optional[Employee] = None,
     ) -> bool:
         """Send email notification when regularization request is submitted"""
         try:
             # Get employee and manager if not provided
             if not employee or not manager:
-                employee, manager = await self._get_employee_with_manager(regularization_request.employee_id)
-            
+                employee, manager = await self._get_employee_with_manager(
+                    regularization_request.employee_id
+                )
+
             if not manager or not manager.email:
-                logger.warning(f"Manager not found or has no email for employee {regularization_request.employee_id}")
+                logger.warning(
+                    f"Manager not found or has no email for employee {regularization_request.employee_id}"
+                )
                 return False
-            
+
             # Prepare template data
             template_data = {
-                'date': regularization_request.regularization_date.strftime('%B %d, %Y'),
-                'reason': regularization_request.reason_code.value if regularization_request.reason_code else 'Not specified',
-                'location': regularization_request.location or 'Not specified',
-                'submission_date': regularization_request.created_at.strftime('%B %d, %Y at %I:%M %p'),
-                'approval_link': f"{self.settings.frontend_url}/approvals/regularization/{regularization_request.id}" if hasattr(self.settings, 'frontend_url') else "#"
+                "date": regularization_request.regularization_date.strftime("%B %d, %Y"),
+                "reason": (
+                    regularization_request.reason_code.value
+                    if regularization_request.reason_code
+                    else "Not specified"
+                ),
+                "location": regularization_request.location or "Not specified",
+                "submission_date": regularization_request.created_at.strftime(
+                    "%B %d, %Y at %I:%M %p"
+                ),
+                "approval_link": (
+                    f"{self.settings.frontend_url}/approvals/regularization/{regularization_request.id}"
+                    if hasattr(self.settings, "frontend_url")
+                    else "#"
+                ),
             }
-            
+
             # Send email to manager
             success = await self.email_service.send_workflow_email(
-                template_name='regularization_request_submitted',
+                template_name="regularization_request_submitted",
                 to_employee=manager,
                 template_data=template_data,
-                manager=manager
+                manager=manager,
             )
-            
+
             if success:
-                logger.info(f"Regularization request email sent to manager {manager.email} for request {regularization_request.id}")
+                logger.info(
+                    f"Regularization request email sent to manager {manager.email} for request {regularization_request.id}"
+                )
             else:
-                logger.error(f"Failed to send regularization request email to manager {manager.email}")
-            
+                logger.error(
+                    f"Failed to send regularization request email to manager {manager.email}"
+                )
+
             return success
-            
+
         except Exception as e:
             logger.error(f"Error sending regularization request email: {str(e)}")
             return False
-    
+
     async def send_compoff_request_submitted(
         self,
         compoff_request: CompoffCreditRequest,
         employee: Optional[Employee] = None,
-        manager: Optional[Employee] = None
+        manager: Optional[Employee] = None,
     ) -> bool:
         """Send email notification when comp-off request is submitted"""
         try:
             # Get employee and manager if not provided
             if not employee or not manager:
-                employee, manager = await self._get_employee_with_manager(compoff_request.employee_id)
-            
+                employee, manager = await self._get_employee_with_manager(
+                    compoff_request.employee_id
+                )
+
             if not manager or not manager.email:
-                logger.warning(f"Manager not found or has no email for employee {compoff_request.employee_id}")
+                logger.warning(
+                    f"Manager not found or has no email for employee {compoff_request.employee_id}"
+                )
                 return False
-            
+
             # Determine work context
             work_context = "Holiday/Weekend"
             if compoff_request.is_holiday:
                 work_context = "Holiday"
             elif compoff_request.is_weekend:
                 work_context = "Weekend"
-            elif hasattr(compoff_request, 'is_wo_shift') and compoff_request.is_wo_shift:
+            elif hasattr(compoff_request, "is_wo_shift") and compoff_request.is_wo_shift:
                 work_context = "Outside Shift Hours"
-            
+
             # Prepare template data
             template_data = {
-                'work_date': compoff_request.work_date.strftime('%B %d, %Y'),
-                'work_context': work_context,
-                'employee_remarks': compoff_request.employee_comment or 'No remarks provided',
-                'requested_date': compoff_request.work_date.strftime('%B %d, %Y'),  # Assuming same date for now
-                'credits_requested': str(compoff_request.credits_earned),
-                'portal_link': f"{self.settings.frontend_url}/approvals/compoff/{compoff_request.id}" if hasattr(self.settings, 'frontend_url') else "#"
+                "work_date": compoff_request.work_date.strftime("%B %d, %Y"),
+                "work_context": work_context,
+                "employee_remarks": compoff_request.employee_comment or "No remarks provided",
+                "requested_date": compoff_request.work_date.strftime(
+                    "%B %d, %Y"
+                ),  # Assuming same date for now
+                "credits_requested": str(compoff_request.credits_earned),
+                "portal_link": (
+                    f"{self.settings.frontend_url}/approvals/compoff/{compoff_request.id}"
+                    if hasattr(self.settings, "frontend_url")
+                    else "#"
+                ),
             }
-            
+
             # Send email to manager
             success = await self.email_service.send_workflow_email(
-                template_name='compoff_request_submitted',
+                template_name="compoff_request_submitted",
                 to_employee=manager,
                 template_data=template_data,
-                manager=manager
+                manager=manager,
             )
-            
+
             if success:
-                logger.info(f"Comp-off request email sent to manager {manager.email} for request {compoff_request.id}")
+                logger.info(
+                    f"Comp-off request email sent to manager {manager.email} for request {compoff_request.id}"
+                )
             else:
                 logger.error(f"Failed to send comp-off request email to manager {manager.email}")
-            
+
             return success
-            
+
         except Exception as e:
             logger.error(f"Error sending comp-off request email: {str(e)}")
             return False
-    
+
     async def send_compoff_approved(
         self,
         compoff_request: CompoffCreditRequest,
         employee: Optional[Employee] = None,
         manager: Optional[Employee] = None,
-        approval_date: Optional[datetime] = None
+        approval_date: Optional[datetime] = None,
     ) -> bool:
         """Send email notification when comp-off is approved"""
         try:
             # Get employee if not provided
             if not employee:
                 employee, _ = await self._get_employee_with_manager(compoff_request.employee_id)
-            
+
             if not employee.email:
                 logger.warning(f"Employee {compoff_request.employee_id} has no email address")
                 return False
-            
+
             # Get manager if not provided
             if not manager:
                 _, manager = await self._get_employee_with_manager(compoff_request.employee_id)
-            
+
             # Prepare template data
             template_data = {
-                'work_date': compoff_request.work_date.strftime('%B %d, %Y'),
-                'requested_date': compoff_request.work_date.strftime('%B %d, %Y'),  # Assuming same date
-                'credits_approved': str(compoff_request.credits_earned),
-                'manager_name': f"{manager.first_name} {manager.last_name}".strip() if manager else 'Your Manager',
-                'approval_date': (approval_date or datetime.now()).strftime('%B %d, %Y at %I:%M %p')
+                "work_date": compoff_request.work_date.strftime("%B %d, %Y"),
+                "requested_date": compoff_request.work_date.strftime(
+                    "%B %d, %Y"
+                ),  # Assuming same date
+                "credits_approved": str(compoff_request.credits_earned),
+                "manager_name": (
+                    f"{manager.first_name} {manager.last_name}".strip()
+                    if manager
+                    else "Your Manager"
+                ),
+                "approval_date": (approval_date or datetime.now()).strftime(
+                    "%B %d, %Y at %I:%M %p"
+                ),
             }
-            
+
             # Send email to employee
             success = await self.email_service.send_workflow_email(
-                template_name='compoff_approved',
+                template_name="compoff_approved",
                 to_employee=employee,
                 template_data=template_data,
-                manager=manager
+                manager=manager,
             )
-            
+
             if success:
-                logger.info(f"Comp-off approval email sent to employee {employee.email} for request {compoff_request.id}")
+                logger.info(
+                    f"Comp-off approval email sent to employee {employee.email} for request {compoff_request.id}"
+                )
             else:
                 logger.error(f"Failed to send comp-off approval email to employee {employee.email}")
-            
+
             return success
-            
+
         except Exception as e:
             logger.error(f"Error sending comp-off approval email: {str(e)}")
             return False
-    
+
     async def send_compoff_rejected(
         self,
         compoff_request: CompoffCreditRequest,
         rejection_comments: str,
         employee: Optional[Employee] = None,
         manager: Optional[Employee] = None,
-        rejection_date: Optional[datetime] = None
+        rejection_date: Optional[datetime] = None,
     ) -> bool:
         """Send email notification when comp-off is rejected"""
         try:
             # Get employee if not provided
             if not employee:
                 employee, _ = await self._get_employee_with_manager(compoff_request.employee_id)
-            
+
             if not employee.email:
                 logger.warning(f"Employee {compoff_request.employee_id} has no email address")
                 return False
-            
+
             # Get manager if not provided
             if not manager:
                 _, manager = await self._get_employee_with_manager(compoff_request.employee_id)
-            
+
             # Prepare template data
             template_data = {
-                'work_date': compoff_request.work_date.strftime('%B %d, %Y'),
-                'requested_date': compoff_request.work_date.strftime('%B %d, %Y'),  # Assuming same date
-                'manager_name': f"{manager.first_name} {manager.last_name}".strip() if manager else 'Your Manager',
-                'rejection_date': (rejection_date or datetime.now()).strftime('%B %d, %Y at %I:%M %p'),
-                'rejection_comments': rejection_comments or 'No specific reason provided'
+                "work_date": compoff_request.work_date.strftime("%B %d, %Y"),
+                "requested_date": compoff_request.work_date.strftime(
+                    "%B %d, %Y"
+                ),  # Assuming same date
+                "manager_name": (
+                    f"{manager.first_name} {manager.last_name}".strip()
+                    if manager
+                    else "Your Manager"
+                ),
+                "rejection_date": (rejection_date or datetime.now()).strftime(
+                    "%B %d, %Y at %I:%M %p"
+                ),
+                "rejection_comments": rejection_comments or "No specific reason provided",
             }
-            
+
             # Send email to employee
             success = await self.email_service.send_workflow_email(
-                template_name='compoff_rejected',
+                template_name="compoff_rejected",
                 to_employee=employee,
                 template_data=template_data,
-                manager=manager
+                manager=manager,
             )
-            
+
             if success:
-                logger.info(f"Comp-off rejection email sent to employee {employee.email} for request {compoff_request.id}")
+                logger.info(
+                    f"Comp-off rejection email sent to employee {employee.email} for request {compoff_request.id}"
+                )
             else:
-                logger.error(f"Failed to send comp-off rejection email to employee {employee.email}")
-            
+                logger.error(
+                    f"Failed to send comp-off rejection email to employee {employee.email}"
+                )
+
             return success
-            
+
         except Exception as e:
             logger.error(f"Error sending comp-off rejection email: {str(e)}")
             return False
-    
+
     async def send_approval_status_update(
         self,
         approval_request: ApprovalRequest,
         new_status: str,
         comments: Optional[str] = None,
-        approver: Optional[Employee] = None
+        approver: Optional[Employee] = None,
     ) -> bool:
         """Send appropriate email based on approval status change"""
         try:
             entity_type = approval_request.entity_type.lower()
-            
-            if entity_type in ['compoff', 'compoff_credit']:
+
+            if entity_type in ["compoff", "compoff_credit"]:
                 # Get comp-off request
                 result = await self.session.execute(
                     select(CompoffCreditRequest).where(
@@ -259,76 +313,68 @@ class WorkflowEmailService:
                     )
                 )
                 compoff_request = result.scalar_one_or_none()
-                
+
                 if not compoff_request:
                     logger.error(f"Comp-off request {approval_request.entity_id} not found")
                     return False
-                
-                if new_status.upper() == 'APPROVED':
+
+                if new_status.upper() == "APPROVED":
                     return await self.send_compoff_approved(
                         compoff_request=compoff_request,
                         manager=approver,
-                        approval_date=datetime.now()
+                        approval_date=datetime.now(),
                     )
-                elif new_status.upper() == 'REJECTED':
+                elif new_status.upper() == "REJECTED":
                     return await self.send_compoff_rejected(
                         compoff_request=compoff_request,
-                        rejection_comments=comments or 'Request was rejected',
+                        rejection_comments=comments or "Request was rejected",
                         manager=approver,
-                        rejection_date=datetime.now()
+                        rejection_date=datetime.now(),
                     )
-            
+
             # Add similar logic for regularization and other request types
-            elif entity_type == 'regularization':
+            elif entity_type == "regularization":
                 # For now, just log - can be extended later
-                logger.info(f"Regularization request {approval_request.entity_id} status updated to {new_status}")
+                logger.info(
+                    f"Regularization request {approval_request.entity_id} status updated to {new_status}"
+                )
                 return True
-            
+
             return True
-            
+
         except Exception as e:
             logger.error(f"Error sending approval status update email: {str(e)}")
             return False
 
 
-# Helper function to send workflow emails asynchronously 
-async def send_workflow_email_async(
-    session: AsyncSession,
-    template_name: str,
-    **kwargs
-) -> bool:
+# Helper function to send workflow emails asynchronously
+async def send_workflow_email_async(session: AsyncSession, template_name: str, **kwargs) -> bool:
     """Helper function to send workflow emails asynchronously"""
     try:
         workflow_email_service = WorkflowEmailService(session)
-        
-        if template_name == 'regularization_request_submitted':
+
+        if template_name == "regularization_request_submitted":
             return await workflow_email_service.send_regularization_request_submitted(**kwargs)
-        elif template_name == 'compoff_request_submitted':
+        elif template_name == "compoff_request_submitted":
             return await workflow_email_service.send_compoff_request_submitted(**kwargs)
-        elif template_name == 'compoff_approved':
+        elif template_name == "compoff_approved":
             return await workflow_email_service.send_compoff_approved(**kwargs)
-        elif template_name == 'compoff_rejected':
+        elif template_name == "compoff_rejected":
             return await workflow_email_service.send_compoff_rejected(**kwargs)
         else:
             logger.error(f"Unknown email template: {template_name}")
             return False
-            
+
     except Exception as e:
         logger.error(f"Error in send_workflow_email_async: {str(e)}")
         return False
 
 
 # Fire-and-forget email sending (non-blocking)
-def send_workflow_email_background(
-    session: AsyncSession,
-    template_name: str,
-    **kwargs
-):
+def send_workflow_email_background(session: AsyncSession, template_name: str, **kwargs):
     """Send workflow email in background (fire-and-forget)"""
     try:
         # Create a new task to send email without blocking
-        asyncio.create_task(
-            send_workflow_email_async(session, template_name, **kwargs)
-        )
+        asyncio.create_task(send_workflow_email_async(session, template_name, **kwargs))
     except Exception as e:
         logger.error(f"Error creating background email task: {str(e)}")

@@ -62,9 +62,7 @@ class DeviceInfoRequest(BaseModel):
     """Schema for device information"""
 
     device_type: str = Field(..., description="Device type: MOBILE, WEB, KIOSK")
-    device_info: str | None = Field(
-        None, description="Device details (user agent, model, etc.)"
-    )
+    device_info: str | None = Field(None, description="Device details (user agent, model, etc.)")
     app_version: str | None = Field(None, description="App version if applicable")
 
 
@@ -99,9 +97,7 @@ class PunchOutRequest(BaseModel):
 
     location: PunchLocationRequest
     device: DeviceInfoRequest
-    break_time_taken: float | None = Field(
-        None, ge=0, le=24, description="Break time in hours"
-    )
+    break_time_taken: float | None = Field(None, ge=0, le=24, description="Break time in hours")
     notes: str | None = Field(None, max_length=500, description="Optional punch notes")
     punch_time: datetime | None = Field(
         None,

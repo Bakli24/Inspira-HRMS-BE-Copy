@@ -3,20 +3,9 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import (
-    JSON,
-    Boolean,
-    Date,
-    DateTime,
-    ForeignKey,
-    Index,
-    Integer,
-    String,
-    Text,
-)
-from sqlalchemy import (
-    Enum as SQLEnum,
-)
+from sqlalchemy import JSON, Boolean, Date, DateTime
+from sqlalchemy import Enum as SQLEnum
+from sqlalchemy import ForeignKey, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -53,9 +42,7 @@ class RosterSubmission(Base):
     __tablename__ = "roster_submissions"
 
     # Primary identification
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     # Submission metadata
     title: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
@@ -78,9 +65,7 @@ class RosterSubmission(Base):
     )
 
     # Validation and processing results
-    validation_errors: Mapped[dict | None] = mapped_column(
-        JSON
-    )  # Store validation errors as JSON
+    validation_errors: Mapped[dict | None] = mapped_column(JSON)  # Store validation errors as JSON
     processing_logs: Mapped[dict | None] = mapped_column(JSON)  # Store processing logs
 
     # Statistics
@@ -88,9 +73,7 @@ class RosterSubmission(Base):
     failed_entries: Mapped[int] = mapped_column(Integer, default=0)
 
     # Week-off configuration used for this roster
-    week_off_config: Mapped[dict | None] = mapped_column(
-        JSON
-    )  # Store week-off days configuration
+    week_off_config: Mapped[dict | None] = mapped_column(JSON)  # Store week-off days configuration
 
     # Submission tracking
     submitted_by_id: Mapped[UUID] = mapped_column(
@@ -125,9 +108,7 @@ class RosterSubmission(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
 
     # Relationships
-    submitted_by: Mapped["Employee"] = relationship(
-        "Employee", foreign_keys=[submitted_by_id]
-    )
+    submitted_by: Mapped["Employee"] = relationship("Employee", foreign_keys=[submitted_by_id])
     processed_by: Mapped[Optional["Employee"]] = relationship(
         "Employee", foreign_keys=[processed_by_id]
     )
@@ -137,9 +118,7 @@ class RosterSubmission(Base):
 
     # Database indexes for performance
     __table_args__ = (
-        Index(
-            "ix_roster_submissions_date_range", "roster_start_date", "roster_end_date"
-        ),
+        Index("ix_roster_submissions_date_range", "roster_start_date", "roster_end_date"),
         Index("ix_roster_submissions_submitter_status", "submitted_by_id", "status"),
         Index("ix_roster_submissions_status_date", "status", "submitted_at"),
         Index("ix_roster_submissions_active_date", "is_active", "submitted_at"),
@@ -176,9 +155,7 @@ class RosterEntry(Base):
     __tablename__ = "roster_entries"
 
     # Primary identification
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     # Link to roster submission
     roster_submission_id: Mapped[UUID] = mapped_column(
@@ -290,9 +267,7 @@ class RosterProcessingLog(Base):
     __tablename__ = "roster_processing_logs"
 
     # Primary identification
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     # Link to roster submission
     roster_submission_id: Mapped[UUID] = mapped_column(
@@ -312,9 +287,7 @@ class RosterProcessingLog(Base):
     )  # INFO, WARNING, ERROR
 
     # Additional context
-    context_data: Mapped[dict | None] = mapped_column(
-        JSON
-    )  # Additional context as JSON
+    context_data: Mapped[dict | None] = mapped_column(JSON)  # Additional context as JSON
 
     # Timing
     logged_at: Mapped[datetime] = mapped_column(

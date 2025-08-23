@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 
 {% block title %}{{ shift.name }} - Shift Details{% endblock %}
-{% block page_title %}{{ shift.name }} 
+{% block page_title %}{{ shift.name }}
     <span class="badge" style="background-color: var(--text-muted); margin-left: 0.5rem;">{{ shift.code }}</span>
     {% if shift.is_default %}
     <span class="badge" style="background-color: var(--warning); margin-left: 0.5rem;">Default</span>
@@ -40,7 +40,7 @@
                             </div>
                         </div>
                     </div>
-                    
+
                     <div class="card" style="background: linear-gradient(135deg, var(--accent-primary), rgba(52, 152, 219, 0.1));">
                         <div class="card-body" style="color: white;">
                             <div class="d-flex align-items-center">

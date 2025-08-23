@@ -8,9 +8,9 @@ Create Date: 2025-07-23 10:43:18.767986
 
 from typing import Sequence, Union
 
-from alembic import op
 import sqlalchemy as sa
 
+from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "ff0340ea493c"
@@ -22,18 +22,22 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     # Drop legacy user_roles table as it's replaced by employee_roles
     # (users table was already dropped during the unified migration)
-    
+
     # Check if table exists before dropping
     connection = op.get_bind()
-    result = connection.execute(sa.text("""
+    result = connection.execute(
+        sa.text(
+            """
         SELECT EXISTS (
-            SELECT FROM information_schema.tables 
-            WHERE table_schema = 'public' 
+            SELECT FROM information_schema.tables
+            WHERE table_schema = 'public'
             AND table_name = 'user_roles'
         );
-    """))
+    """
+        )
+    )
     table_exists = result.scalar()
-    
+
     if table_exists:
         op.drop_table("user_roles")
 

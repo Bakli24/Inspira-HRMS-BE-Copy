@@ -1,16 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import (
-    Boolean,
-    DateTime,
-    Enum,
-    ForeignKey,
-    Index,
-    String,
-    Text,
-    UniqueConstraint,
-)
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -31,23 +22,15 @@ class Role(Base):
 
     __tablename__ = "roles"
 
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    name: Mapped[str] = mapped_column(
-        String(100), unique=True, nullable=False, index=True
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
     display_name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     role_type: Mapped[RoleTypeEnum] = mapped_column(Enum(RoleTypeEnum), nullable=False)
 
     # Role hierarchy
-    parent_role_id: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("roles.id")
-    )
-    is_system_role: Mapped[bool] = mapped_column(
-        Boolean, default=False
-    )  # Cannot be deleted
+    parent_role_id: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("roles.id"))
+    is_system_role: Mapped[bool] = mapped_column(Boolean, default=False)  # Cannot be deleted
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     # Audit fields
@@ -55,9 +38,7 @@ class Role(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
-    created_by: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("employees.id")
-    )
+    created_by: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"))
 
     # Relationships
     parent_role = relationship(
@@ -66,9 +47,7 @@ class Role(Base):
         foreign_keys=[parent_role_id],
         back_populates="child_roles",
     )
-    child_roles = relationship(
-        "Role", foreign_keys=[parent_role_id], back_populates="parent_role"
-    )
+    child_roles = relationship("Role", foreign_keys=[parent_role_id], back_populates="parent_role")
     employee_roles = relationship(
         "EmployeeRole", foreign_keys="EmployeeRole.role_id", back_populates="role"
     )
@@ -83,9 +62,7 @@ class Role(Base):
     @property
     def employees(self) -> list["Employee"]:
         """Get all employees assigned to this role"""
-        return [
-            emp_role.employee for emp_role in self.employee_roles if emp_role.is_active
-        ]
+        return [emp_role.employee for emp_role in self.employee_roles if emp_role.is_active]
 
 
 class Permission(Base):
@@ -93,12 +70,8 @@ class Permission(Base):
 
     __tablename__ = "permissions"
 
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    name: Mapped[str] = mapped_column(
-        String(100), unique=True, nullable=False, index=True
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
     display_name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -108,20 +81,14 @@ class Permission(Base):
         nullable=False,
         index=True,
     )
-    action: Mapped[PermissionLevelEnum] = mapped_column(
-        Enum(PermissionLevelEnum), nullable=False
-    )
-    scope: Mapped[PermissionScopeEnum] = mapped_column(
-        Enum(PermissionScopeEnum), nullable=False
-    )
+    action: Mapped[PermissionLevelEnum] = mapped_column(Enum(PermissionLevelEnum), nullable=False)
+    scope: Mapped[PermissionScopeEnum] = mapped_column(Enum(PermissionScopeEnum), nullable=False)
 
     # Resource specification (optional)
     resource_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
     resource_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
-    is_system_permission: Mapped[bool] = mapped_column(
-        Boolean, default=False
-    )  # Cannot be deleted
+    is_system_permission: Mapped[bool] = mapped_column(Boolean, default=False)  # Cannot be deleted
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     # Audit fields
@@ -129,9 +96,7 @@ class Permission(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
-    created_by: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("employees.id")
-    )
+    created_by: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"))
 
     # Relationships
     role_permissions = relationship(
@@ -168,9 +133,7 @@ class RolePermission(Base):
 
     __tablename__ = "role_permissions"
 
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     role_id: Mapped[UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("roles.id"), nullable=False
     )
@@ -179,12 +142,8 @@ class RolePermission(Base):
     )
 
     # Permission modifiers
-    is_granted: Mapped[bool] = mapped_column(
-        Boolean, default=True
-    )  # True=grant, False=deny
-    is_inherited: Mapped[bool] = mapped_column(
-        Boolean, default=False
-    )  # Inherited from parent role
+    is_granted: Mapped[bool] = mapped_column(Boolean, default=True)  # True=grant, False=deny
+    is_inherited: Mapped[bool] = mapped_column(Boolean, default=False)  # Inherited from parent role
 
     # Context restrictions
     context_restrictions: Mapped[str | None] = mapped_column(
@@ -202,14 +161,10 @@ class RolePermission(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
-    created_by: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("employees.id")
-    )
+    created_by: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"))
 
     # Relationships
-    role = relationship(
-        "Role", foreign_keys=[role_id], back_populates="role_permissions"
-    )
+    role = relationship("Role", foreign_keys=[role_id], back_populates="role_permissions")
     permission = relationship(
         "Permission", foreign_keys=[permission_id], back_populates="role_permissions"
     )
@@ -227,9 +182,7 @@ class ResourcePermission(Base):
 
     __tablename__ = "resource_permissions"
 
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     employee_id: Mapped[UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("employees.id"), nullable=False
     )
@@ -245,9 +198,7 @@ class ResourcePermission(Base):
 
     # Permission modifiers
     is_granted: Mapped[bool] = mapped_column(Boolean, default=True)
-    conditions: Mapped[str | None] = mapped_column(
-        Text, nullable=True
-    )  # JSON conditions
+    conditions: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON conditions
 
     # Time-based permissions
     effective_from: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -260,9 +211,7 @@ class ResourcePermission(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
-    created_by: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("employees.id")
-    )
+    created_by: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"))
 
     # Relationships
     employee = relationship("Employee", foreign_keys=[employee_id])
@@ -291,12 +240,8 @@ class AuditLog(Base):
 
     __tablename__ = "audit_logs"
 
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    employee_id: Mapped[UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("employees.id")
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    employee_id: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"))
 
     # Action details
     action: Mapped[AuditActionEnum] = mapped_column(
@@ -308,9 +253,7 @@ class AuditLog(Base):
     # Context
     module: Mapped[ModuleEnum | None] = mapped_column(Enum(ModuleEnum), nullable=True)
     permission_checked: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    result: Mapped[str | None] = mapped_column(
-        String(20), nullable=True
-    )  # 'GRANTED', 'DENIED'
+    result: Mapped[str | None] = mapped_column(String(20), nullable=True)  # 'GRANTED', 'DENIED'
 
     # Additional details
     details: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON details
@@ -318,14 +261,10 @@ class AuditLog(Base):
     user_agent: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     # Timestamp
-    timestamp: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow, index=True
-    )
+    timestamp: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
 
     # Relationships
-    employee = relationship(
-        "Employee", foreign_keys=[employee_id], back_populates="audit_logs"
-    )
+    employee = relationship("Employee", foreign_keys=[employee_id], back_populates="audit_logs")
 
     __table_args__ = (
         Index("ix_audit_log_employee_action", "employee_id", "action"),

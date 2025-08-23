@@ -11,9 +11,7 @@ def test_create_access_token():
 
 
 def test_create_access_token_with_expires_delta():
-    token = create_access_token(
-        subject="test@example.com", expires_delta=timedelta(minutes=15)
-    )
+    token = create_access_token(subject="test@example.com", expires_delta=timedelta(minutes=15))
     assert token is not None
     assert isinstance(token, str)
 

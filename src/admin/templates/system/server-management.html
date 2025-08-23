@@ -13,26 +13,26 @@
         box-shadow: var(--shadow-sm);
         text-align: center;
     }
-    
+
     .control-icon {
         font-size: 3rem;
         margin-bottom: 1rem;
         display: block;
     }
-    
+
     .control-title {
         font-size: 1.5rem;
         font-weight: 600;
         color: var(--text-primary);
         margin-bottom: 0.5rem;
     }
-    
+
     .control-description {
         color: var(--text-secondary);
         margin-bottom: 1.5rem;
         line-height: 1.5;
     }
-    
+
     .btn-kill {
         background: var(--error);
         color: white;
@@ -46,12 +46,12 @@
         gap: 0.5rem;
         transition: all 0.2s;
     }
-    
+
     .btn-kill:hover {
         background: var(--error-light);
         transform: translateY(-1px);
     }
-    
+
     .btn-restart {
         background: var(--warning);
         color: white;
@@ -65,12 +65,12 @@
         gap: 0.5rem;
         transition: all 0.2s;
     }
-    
+
     .btn-restart:hover {
         background: #b45309;
         transform: translateY(-1px);
     }
-    
+
     .warning-box {
         background: rgba(210, 153, 34, 0.1);
         border: 1px solid var(--warning);
@@ -78,7 +78,7 @@
         padding: 1rem;
         margin-bottom: 2rem;
     }
-    
+
     .warning-box .warning-title {
         color: var(--warning);
         font-weight: 600;
@@ -87,12 +87,12 @@
         align-items: center;
         gap: 0.5rem;
     }
-    
+
     .warning-box .warning-text {
         color: var(--text-secondary);
         font-size: 0.9rem;
     }
-    
+
     .server-info {
         background: var(--bg-tertiary);
         border: 1px solid var(--border-color);
@@ -100,13 +100,13 @@
         padding: 1rem;
         margin-bottom: 2rem;
     }
-    
+
     .server-info-title {
         color: var(--text-primary);
         font-weight: 600;
         margin-bottom: 0.5rem;
     }
-    
+
     .server-info-item {
         display: flex;
         justify-content: space-between;
@@ -114,38 +114,38 @@
         font-size: 0.9rem;
         margin-bottom: 0.25rem;
     }
-    
+
     .server-info-value {
         color: var(--text-primary);
         font-weight: 500;
     }
-    
+
     .controls-grid {
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 2rem;
         margin-top: 2rem;
     }
-    
+
     @media (max-width: 768px) {
         .controls-grid {
             grid-template-columns: 1fr;
         }
     }
-    
+
     .btn:disabled {
         opacity: 0.6;
         cursor: not-allowed;
         transform: none !important;
     }
-    
+
     .loading-spinner {
         display: none;
         margin: 1rem auto;
         text-align: center;
         color: var(--text-secondary);
     }
-    
+
     .loading-spinner.show {
         display: block;
     }
@@ -168,7 +168,7 @@
             Development Environment Only
         </div>
         <div class="warning-text">
-            These server controls are only available in development environment for safety. 
+            These server controls are only available in development environment for safety.
             Production servers should be managed through proper deployment pipelines and infrastructure tools.
         </div>
     </div>
@@ -207,7 +207,7 @@
             <i class="fas fa-power-off control-icon" style="color: var(--error);"></i>
             <div class="control-title">Kill Server</div>
             <div class="control-description">
-                Immediately terminate the development server process. 
+                Immediately terminate the development server process.
                 This will stop the server completely and you'll need to restart it manually.
             </div>
             <button onclick="killServer()" class="btn-kill" id="kill-btn">
@@ -221,7 +221,7 @@
             <i class="fas fa-redo-alt control-icon" style="color: var(--warning);"></i>
             <div class="control-title">Restart Server</div>
             <div class="control-description">
-                Gracefully restart the development server. 
+                Gracefully restart the development server.
                 The server will reload with any code changes and be available again shortly.
             </div>
             <button onclick="restartServer()" class="btn-restart" id="restart-btn">
@@ -385,16 +385,16 @@ function closeModal() {
 
 async function confirmAction() {
     if (!pendingAction) return;
-    
+
     closeModal();
-    
+
     // Show loading
     document.getElementById('loading').classList.add('show');
     document.getElementById('kill-btn').disabled = true;
     document.getElementById('restart-btn').disabled = true;
-    
+
     const endpoint = pendingAction === 'kill' ? '/admin/dev/kill-server' : '/admin/dev/restart-server';
-    
+
     try {
         const response = await fetch(endpoint, {
             method: 'POST',
@@ -402,12 +402,12 @@ async function confirmAction() {
                 'Content-Type': 'application/json',
             }
         });
-        
+
         const data = await response.json();
-        
+
         if (data.success) {
             showAlert('success', data.message);
-            
+
             if (pendingAction === 'kill') {
                 // Server will be killed, show message
                 setTimeout(() => {
@@ -422,7 +422,7 @@ async function confirmAction() {
         } else {
             showAlert('error', data.message || 'Server action failed');
         }
-        
+
     } catch (error) {
         console.error('Error:', error);
         if (pendingAction === 'kill') {
@@ -448,11 +448,11 @@ function showAlert(type, message) {
         <i class="fas fa-${type === 'success' ? 'check-circle' : type === 'error' ? 'exclamation-circle' : 'info-circle'}"></i>
         ${message}
     `;
-    
+
     const alertsContainer = document.getElementById('alerts');
     if (alertsContainer) {
         alertsContainer.appendChild(alertDiv);
-        
+
         // Auto-remove after 5 seconds
         setTimeout(() => {
             if (alertDiv.parentNode) {
