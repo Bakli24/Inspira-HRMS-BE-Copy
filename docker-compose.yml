@@ -1,35 +1,80 @@
-version: '3.8'
-
 services:
-  hrms-backend:
+  postgres:
+    image: postgres:15-alpine
+    container_name: postgres-uat
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_INITDB_ARGS=--data-checksums
+      - PGDATA=/var/lib/postgresql/data/pgdata
+    ports:
+      - "5432:5432"
+    volumes:
+      - /home/osboxes/workspace/hrms-portal/vault-setup/data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d
+      - /home/osboxes/workspace/hrms-portal/vault-setup/certs:/etc/ssl/certs/inspira
+    networks:
+      - oneinspira-uat
+    command: >
+      postgres
+      -c ssl=off
+      -c log_connections=on
+      -c log_disconnections=on
+      -c log_statement='all'
+      -c shared_preload_libraries='pg_stat_statements'
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  redis:
+    image: redis:7-alpine
+    container_name: redis-uat
+    restart: unless-stopped
+    command: redis-server --requirepass ${REDIS_PASSWORD}
+    ports:
+      - "6379:6379"
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    networks:
+      - oneinspira-uat
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  oneinspira-backend:
     build:
       context: .
       dockerfile: Dockerfile
-    image: inspira-hrms-backend:v22.08.25-fixed
-    container_name: hrms-backend-uat
+    image: oneinspira-backend:v23.08.25
+    container_name: oneinspira-backend-uat
     restart: unless-stopped
     ports:
       - "8000:8000"
     networks:
       - oneinspira-uat
+    depends_on:
+      - postgres
+      - redis
     environment:
-      - ENVIRONMENT=uat
+      - ENVIRONMENT=UAT
       - DEBUG=false
       - HOST=0.0.0.0
       - PORT=8000
       - LOG_LEVEL=info
 
       # Vault configuration for environment variables
-      - VAULT_ADDR=http://hrms_vault_prod:8200
+      - VAULT_ADDR=https://vault-server:8200/
       - VAULT_TOKEN=${VAULT_TOKEN}
-      - VAULT_SECRET_PATH=secret/UAT-backend
-      - RUN_MIGRATIONS=false
-
-      # Application settings
-      - APP_NAME=Inspira HRMS Backend - UAT
-      - SECRET_KEY=inspira-hrms-uat-secret-key-2025
-      - JWT_ALGORITHM=HS256
-      - ACCESS_TOKEN_EXPIRE_MINUTES=1440
+      - VAULT_SECRET_PATH=secret/oneinspira/backend-UAT
 
       # Python path and virtual environment activation
       - PYTHONPATH=/app
@@ -39,13 +84,17 @@ services:
       - ./logs:/app/logs
       - ./media:/app/media
     working_dir: /app
-    entrypoint: ["/app/docker-entrypoint-vault.sh"]
+    entrypoint: ["/app/entrypoint.sh"]
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 60s
+
+volumes:
+  redis_data:
+    driver: local
 
 networks:
   oneinspira-uat:

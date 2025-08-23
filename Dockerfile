@@ -65,8 +65,7 @@ COPY . .
 
 # Create non-root user and set permissions
 RUN useradd --create-home --shell /bin/bash app \
-    && chown -R app:app /app \
-    && chmod +x /app/deploy_secrets_to_vault.sh
+    && chown -R app:app /app 
 
 # Switch to non-root user
 USER app
@@ -82,11 +81,11 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD curl -f http://localhost:${PORT}/health || exit 1
 
 # Flexible entrypoint script
-COPY --chown=app:app docker-entrypoint.sh /app/
-RUN chmod +x /app/docker-entrypoint.sh
+COPY --chown=app:app entrypoint.sh /app/
+RUN chmod +x /app/entrypoint.sh
 
 # Use entrypoint for flexibility
-ENTRYPOINT ["/app/docker-entrypoint.sh"]
+ENTRYPOINT ["/app/entrypoint.sh"]
 
 # Default command (can be overridden)
 CMD ["uvicorn", "src.main:app"]

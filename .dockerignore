@@ -40,6 +40,7 @@ coverage.xml
 .pytest_cache
 
 # Virtual environments (exclude .env but keep it for reference)
+.env
 .env.local
 .env.development
 .env.test

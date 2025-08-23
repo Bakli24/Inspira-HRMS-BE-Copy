@@ -29,11 +29,11 @@ log_error() {
 }
 
 # Default values
-VAULT_ADDR="${VAULT_ADDR:-http://127.0.0.1:18200}"
-VAULT_SECRET_PATH="${VAULT_SECRET_PATH:-secret/UAT-backend}"
-ENVIRONMENT="${ENVIRONMENT:-production}"
+VAULT_ADDR="${VAULT_ADDR:-https://127.0.0.1:8200}"
+VAULT_SECRET_PATH="${VAULT_SECRET_PATH:-secret/oneinspira/backend-UAT}"
+ENVIRONMENT="${ENVIRONMENT:-UAT}"
 
-log_info "Starting Inspira HRMS Backend (${ENVIRONMENT})"
+log_info "Starting OneInspira Backend (${ENVIRONMENT})"
 log_info "Vault Address: ${VAULT_ADDR}"
 log_info "Secret Path: ${VAULT_SECRET_PATH}"
 
