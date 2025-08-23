@@ -68,8 +68,6 @@ media/
 
 
 # Alembic migration files (temporary migrations)
-alembic/versions/*
-!alembic/versions/__init__.py
 
 # Flask stuff:
 instance/
@@ -235,7 +233,8 @@ __marimo__/
 
 
 # Pair programmer setup
-CLAUDE.mdvault
+CLAUDE.md
+vault
 
 # Web scraping cookies and temporary files
 cookies.txt
