@@ -45,6 +45,8 @@ dependencies = [
     "apscheduler>=3.11.0",
     "pre-commit>=4.2.0",
     "isort>=6.0.1",
+    "havc>=1.4.0",
+    "hvac>=2.3.0",
 ]
 
 [project.optional-dependencies]

@@ -959,6 +959,18 @@ wheels = [
 ]
 
 [[package]]
+name = "havc"
+version = "1.4.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyyaml" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/88/cf/07dfca330fa907f5696b8f6d5ed91388dce2cf5b3ecf9deeb01562d2f581/havc-1.4.0.tar.gz", hash = "sha256:9874a998aa1a0b01a1222f5e6e7cd1b83a226f130fea16992881e364d11eea44", size = 17977, upload-time = "2024-10-09T22:30:35.558Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/57/6b/779ea272d17c3fe9e25a93a8dd5c3ae15340704e934bc962a0e00af5463a/havc-1.4.0-py3-none-any.whl", hash = "sha256:569304d9a2bdbed1b100fb4b6b0acc77e6400ff2335710c987281cc509294b21", size = 18978, upload-time = "2024-10-09T22:30:33.941Z" },
+]
+
+[[package]]
 name = "httpcore"
 version = "1.0.9"
 source = { registry = "https://pypi.org/simple" }
@@ -1016,6 +1028,18 @@ wheels = [
 ]
 
 [[package]]
+name = "hvac"
+version = "2.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "requests" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/48/a4/c0b698a7250b7a5c2956427406560701862215c646e079a7907846608f44/hvac-2.3.0.tar.gz", hash = "sha256:1b85e3320e8642dd82f234db63253cda169a817589e823713dc5fca83119b1e2", size = 332660, upload-time = "2024-06-18T14:46:09.748Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0b/34/56facf52e2ea14ce640f434ccf00311af6f3a1df0019d4682ba28ea09948/hvac-2.3.0-py3-none-any.whl", hash = "sha256:a3afc5710760b6ee9b3571769df87a0333da45da05a5f9f963e1d3925a84be7d", size = 155860, upload-time = "2024-06-18T14:46:05.399Z" },
+]
+
+[[package]]
 name = "identify"
 version = "2.6.12"
 source = { registry = "https://pypi.org/simple" }
@@ -1056,7 +1080,9 @@ dependencies = [
     { name = "defusedxml" },
     { name = "fastapi" },
     { name = "geopy" },
+    { name = "havc" },
     { name = "httpx" },
+    { name = "hvac" },
     { name = "isort" },
     { name = "jinja2" },
     { name = "openpyxl" },
@@ -1133,8 +1159,10 @@ requires-dist = [
     { name = "faker", marker = "extra == 'dev'", specifier = ">=20.0.0" },
     { name = "fastapi", specifier = ">=0.104.0" },
     { name = "geopy", specifier = ">=2.4.1" },
+    { name = "havc", specifier = ">=1.4.0" },
     { name = "httpx", specifier = ">=0.25.0" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.25.0" },
+    { name = "hvac", specifier = ">=2.3.0" },
     { name = "isort", specifier = ">=6.0.1" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "mkdocs", marker = "extra == 'docs'", specifier = ">=1.5.0" },
