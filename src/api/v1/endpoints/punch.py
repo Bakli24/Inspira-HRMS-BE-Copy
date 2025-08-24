@@ -151,8 +151,8 @@ async def is_week_off_or_holiday(
         and_(
             RosterEntry.employee_id == employee_id,
             RosterEntry.roster_date == target_date,
-            RosterEntry.is_processed is True,
-            RosterEntry.is_week_off is True,
+            RosterEntry.is_processed == True,
+            RosterEntry.is_week_off == True,
         )
     )
 
@@ -171,7 +171,7 @@ async def is_week_off_or_holiday(
         holiday_query = select(Holiday).where(
             and_(
                 Holiday.holiday_date == target_date,
-                Holiday.is_active is True,
+                Holiday.is_active == True,
                 or_(
                     Holiday.location_id.is_(None),  # Company-wide holiday
                     Holiday.location_id == employee.base_location_id,  # Location-specific

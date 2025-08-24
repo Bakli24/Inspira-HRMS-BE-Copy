@@ -258,7 +258,7 @@ async def get_employees_for_shift_management(
     query = (
         select(Employee)
         .options(selectinload(Employee.department), selectinload(Employee.manager_l1))
-        .where(Employee.is_active is True)
+        .where(Employee.is_active == True)
     )
 
     # Apply role-based filtering
@@ -310,7 +310,7 @@ async def get_employees_for_shift_management(
             .where(
                 and_(
                     EmployeeShiftMapping.employee_id == emp.id,
-                    EmployeeShiftMapping.is_active is True,
+                    EmployeeShiftMapping.is_active == True,
                     EmployeeShiftMapping.effective_from <= datetime.utcnow(),
                     or_(
                         EmployeeShiftMapping.effective_to.is_(None),
@@ -373,7 +373,7 @@ async def get_available_shifts(
     query = select(Shift)
 
     if active_only:
-        query = query.where(Shift.is_active is True)
+        query = query.where(Shift.is_active == True)
 
     query = query.order_by(Shift.name)
 
@@ -568,7 +568,7 @@ async def assign_employee_shift(
 
     # Validate shift exists
     shift_result = await db.execute(
-        select(Shift).where(and_(Shift.id == shift_uuid, Shift.is_active is True))
+        select(Shift).where(and_(Shift.id == shift_uuid, Shift.is_active == True))
     )
     shift = shift_result.scalar_one_or_none()
     if not shift:

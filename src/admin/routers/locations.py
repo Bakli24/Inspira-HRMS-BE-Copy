@@ -53,9 +53,9 @@ async def locations_list(
     # Apply status filter
     if status:
         if status.lower() == "active":
-            base_query = base_query.where(Location.is_active is True)
+            base_query = base_query.where(Location.is_active == True)
         elif status.lower() == "inactive":
-            base_query = base_query.where(Location.is_active is False)
+            base_query = base_query.where(Location.is_active == False)
 
     # Get total count
     count_query = select(func.count()).select_from(base_query.subquery())
@@ -73,7 +73,7 @@ async def locations_list(
     employee_counts_query = (
         select(Employee.base_location_id, func.count(Employee.id).label("employee_count"))
         .where(Employee.base_location_id.in_(location_ids))
-        .where(Employee.is_active is True)
+        .where(Employee.is_active == True)
         .group_by(Employee.base_location_id)
     )
 
@@ -151,7 +151,7 @@ async def location_detail(
     base_employees_result = await db.execute(
         select(Employee)
         .where(Employee.base_location_id == location.id)
-        .where(Employee.is_active is True)
+        .where(Employee.is_active == True)
         .order_by(Employee.first_name, Employee.last_name)
     )
     base_employees = base_employees_result.scalars().all()
@@ -160,7 +160,7 @@ async def location_detail(
     work_employees_result = await db.execute(
         select(Employee)
         .where(Employee.base_location_id == location.id)  # For now, same as base
-        .where(Employee.is_active is True)
+        .where(Employee.is_active == True)
     )
     work_employees = work_employees_result.scalars().all()
 
@@ -169,7 +169,7 @@ async def location_detail(
         select(Project)
         .options(selectinload(Project.project_manager), selectinload(Project.location))
         .where(Project.location_id == location.id)
-        .where(Project.is_active is True)
+        .where(Project.is_active == True)
         .order_by(Project.name)
     )
     projects = projects_result.scalars().all()

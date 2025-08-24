@@ -65,7 +65,7 @@ class EmployeeService(BaseService[Employee]):
         result = await self.db.execute(
             select(Employee)
             .options(selectinload(Employee.manager))
-            .where(and_(Employee.department_id == department_id, Employee.is_active is True))
+            .where(and_(Employee.department_id == department_id, Employee.is_active == True))
             .order_by(Employee.first_name, Employee.last_name)
         )
         return result.scalars().all()
@@ -94,7 +94,7 @@ class EmployeeService(BaseService[Employee]):
 
         result = await self.db.execute(
             select(Employee)
-            .where(and_(Employee.manager_id == manager_id, Employee.is_active is True))
+            .where(and_(Employee.manager_id == manager_id, Employee.is_active == True))
             .order_by(Employee.first_name, Employee.last_name)
         )
         return result.scalars().all()
@@ -175,7 +175,7 @@ class EmployeeService(BaseService[Employee]):
             .options(selectinload(Employee.department), selectinload(Employee.location))
             .where(
                 and_(
-                    Employee.is_active is True,
+                    Employee.is_active == True,
                     or_(
                         Employee.first_name.ilike(search_pattern),
                         Employee.last_name.ilike(search_pattern),
@@ -217,7 +217,7 @@ class DepartmentService(BaseService[Department]):
         logger.debug("Fetching all departments from database")
 
         result = await self.db.execute(
-            select(Department).where(Department.is_active is True).order_by(Department.name)
+            select(Department).where(Department.is_active == True).order_by(Department.name)
         )
         return result.scalars().all()
 
@@ -257,7 +257,7 @@ class LocationService(BaseService[Location]):
         logger.debug("Fetching all locations from database")
 
         result = await self.db.execute(
-            select(Location).where(Location.is_active is True).order_by(Location.name)
+            select(Location).where(Location.is_active == True).order_by(Location.name)
         )
         return result.scalars().all()
 

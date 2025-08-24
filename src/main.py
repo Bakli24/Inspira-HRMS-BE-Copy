@@ -302,7 +302,7 @@ async def generate_jwt_standalone(
     try:
         # Find and authenticate the user
         result = await db.execute(
-            select(Employee).where(and_(Employee.email == email, Employee.is_active is True))
+            select(Employee).where(and_(Employee.email == email, Employee.is_active == True))
         )
         user = result.scalar_one_or_none()
 

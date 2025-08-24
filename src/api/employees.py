@@ -49,7 +49,7 @@ async def list_employees(
     )
 
     # Apply base filters
-    filters = [Employee.is_active is True]  # Only show active employees
+    filters = [Employee.is_active == True]  # Only show active employees
 
     # Apply permission-based filtering
     if not (current_user.is_admin or current_user.is_hr):
@@ -126,7 +126,7 @@ async def lookup_employee(
         raise HTTPException(status_code=400, detail="Either email or employee_id must be provided")
 
     # Build query conditions
-    conditions = [Employee.is_active is True]
+    conditions = [Employee.is_active == True]
     search_type = None
     search_term = None
 
@@ -333,7 +333,7 @@ async def search_employees(
 
     # Define search conditions once for reuse
     search_conditions = and_(
-        Employee.is_active is True,
+        Employee.is_active == True,
         (
             Employee.first_name.ilike(search_filter)
             | Employee.last_name.ilike(search_filter)
@@ -398,7 +398,7 @@ async def list_countries(
 
     # Get total count
     count_result = await session.execute(
-        select(func.count(Country.id)).where(Country.is_active is True)
+        select(func.count(Country.id)).where(Country.is_active == True)
     )
     total_count = count_result.scalar()
 
@@ -406,7 +406,7 @@ async def list_countries(
     offset, limit = get_offset_limit(pagination.page, pagination.page_size)
     result = await session.execute(
         select(Country)
-        .where(Country.is_active is True)
+        .where(Country.is_active == True)
         .order_by(Country.name)
         .offset(offset)
         .limit(limit)
@@ -444,7 +444,7 @@ async def list_locations(
 
     # Get total count
     count_result = await session.execute(
-        select(func.count(Location.id)).where(Location.is_active is True)
+        select(func.count(Location.id)).where(Location.is_active == True)
     )
     total_count = count_result.scalar()
 
@@ -453,7 +453,7 @@ async def list_locations(
     result = await session.execute(
         select(Location)
         .options(selectinload(Location.country))
-        .where(Location.is_active is True)
+        .where(Location.is_active == True)
         .order_by(Location.name)
         .offset(offset)
         .limit(limit)
@@ -493,7 +493,7 @@ async def list_grades(
 
     # Get total count
     count_result = await session.execute(
-        select(func.count(Grade.id)).where(Grade.is_active is True)
+        select(func.count(Grade.id)).where(Grade.is_active == True)
     )
     total_count = count_result.scalar()
 
@@ -501,7 +501,7 @@ async def list_grades(
     offset, limit = get_offset_limit(pagination.page, pagination.page_size)
     result = await session.execute(
         select(Grade)
-        .where(Grade.is_active is True)
+        .where(Grade.is_active == True)
         .order_by(Grade.sort_order, Grade.name)
         .offset(offset)
         .limit(limit)
@@ -538,7 +538,7 @@ async def list_projects(
 
     # Get total count
     count_result = await session.execute(
-        select(func.count(Project.id)).where(Project.is_active is True)
+        select(func.count(Project.id)).where(Project.is_active == True)
     )
     total_count = count_result.scalar()
 
@@ -546,7 +546,7 @@ async def list_projects(
     offset, limit = get_offset_limit(pagination.page, pagination.page_size)
     result = await session.execute(
         select(Project)
-        .where(Project.is_active is True)
+        .where(Project.is_active == True)
         .order_by(Project.name)
         .offset(offset)
         .limit(limit)
@@ -583,14 +583,14 @@ async def get_employee_stats(
 
     # Get total active employees - USE COUNT, not loading all records
     total_result = await session.execute(
-        select(func.count(Employee.id)).where(Employee.is_active is True)
+        select(func.count(Employee.id)).where(Employee.is_active == True)
     )
     total_employees = total_result.scalar()
 
     # Get employees by status - USE GROUP BY for aggregation
     status_result = await session.execute(
         select(Employee.status, func.count(Employee.id))
-        .where(Employee.is_active is True)
+        .where(Employee.is_active == True)
         .group_by(Employee.status)
     )
     status_counts = dict(status_result.all())
@@ -599,7 +599,7 @@ async def get_employee_stats(
     ninety_days_ago = datetime.now().date() - timedelta(days=90)
     new_hires_result = await session.execute(
         select(func.count(Employee.id)).where(
-            and_(Employee.is_active is True, Employee.date_joined >= ninety_days_ago)
+            and_(Employee.is_active == True, Employee.date_joined >= ninety_days_ago)
         )
     )
     new_hires = new_hires_result.scalar()

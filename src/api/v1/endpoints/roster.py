@@ -91,13 +91,13 @@ async def validate_roster_data(
 
     # Get all existing employee IDs for batch validation
     employee_result = await db.execute(
-        select(Employee.employee_id).where(Employee.is_active is True)
+        select(Employee.employee_id).where(Employee.is_active == True)
     )
     existing_employee_ids = set(employee_result.scalars().all())
 
     # Get all valid shift codes
     shift_result = await db.execute(
-        select(Shift.code).where(and_(Shift.is_active is True, Shift.code.isnot(None)))
+        select(Shift.code).where(and_(Shift.is_active == True, Shift.code.isnot(None)))
     )
     valid_shift_codes = set(shift_result.scalars().all())
 
@@ -108,7 +108,7 @@ async def validate_roster_data(
 
     # Get all valid location codes
     location_result = await db.execute(
-        select(Location.location_code).where(Location.is_active is True)
+        select(Location.location_code).where(Location.is_active == True)
     )
     valid_location_codes = set(location_result.scalars().all())
 
@@ -710,7 +710,7 @@ async def get_validation_schema(
 
     # Get valid shift codes
     shift_result = await db.execute(
-        select(Shift.code).where(and_(Shift.is_active is True, Shift.code.isnot(None)))
+        select(Shift.code).where(and_(Shift.is_active == True, Shift.code.isnot(None)))
     )
     shift_codes = list(shift_result.scalars().all())
     shift_codes.extend(
@@ -719,13 +719,13 @@ async def get_validation_schema(
 
     # Get valid locations
     location_result = await db.execute(
-        select(Location.location_code).where(Location.is_active is True)
+        select(Location.location_code).where(Location.is_active == True)
     )
     location_codes = list(location_result.scalars().all())
 
     # Get sample employee IDs (first 10 for reference)
     employee_result = await db.execute(
-        select(Employee.employee_id).where(Employee.is_active is True).limit(10)
+        select(Employee.employee_id).where(Employee.is_active == True).limit(10)
     )
     sample_employee_ids = list(employee_result.scalars().all())
 
@@ -769,7 +769,7 @@ async def get_holidays_for_roster(
         )
 
     # Build query conditions
-    conditions = [Holiday.is_active is True]
+    conditions = [Holiday.is_active == True]
 
     # Default to current year if not specified
     if year is None:
@@ -789,7 +789,7 @@ async def get_holidays_for_roster(
     # Location filtering - temporarily disabled due to model mismatch
     # The Holiday model uses 'state' field instead of 'location_id'
     # For now, show all active holidays
-    conditions.append(Holiday.is_active is True)
+    conditions.append(Holiday.is_active == True)
 
     # Execute query
     query = select(Holiday).where(and_(*conditions)).order_by(Holiday.holiday_date)
@@ -911,13 +911,13 @@ async def validate_roster_override(
 
         # Get all existing employee IDs for batch validation
         employee_result = await db.execute(
-            select(Employee.employee_id).where(Employee.is_active is True)
+            select(Employee.employee_id).where(Employee.is_active == True)
         )
         existing_employee_ids = set(employee_result.scalars().all())
 
         # Get all valid shift codes
         shift_result = await db.execute(
-            select(Shift.code).where(and_(Shift.is_active is True, Shift.code.isnot(None)))
+            select(Shift.code).where(and_(Shift.is_active == True, Shift.code.isnot(None)))
         )
         valid_shift_codes = set(shift_result.scalars().all())
         valid_shift_codes.update(
@@ -926,7 +926,7 @@ async def validate_roster_override(
 
         # Get all valid location codes
         location_result = await db.execute(
-            select(Location.location_code).where(Location.is_active is True)
+            select(Location.location_code).where(Location.is_active == True)
         )
         valid_location_codes = set(location_result.scalars().all())
 

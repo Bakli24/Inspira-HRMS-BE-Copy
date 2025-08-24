@@ -94,7 +94,7 @@ class RosterService(BaseService[RosterSubmission]):
         )
 
         # Apply filters
-        conditions = [RosterSubmission.is_active is True]
+        conditions = [RosterSubmission.is_active == True]
 
         # Access control: non-HR users can only see their own submissions
         if not is_hr_or_admin and current_user_id:
@@ -700,7 +700,7 @@ class RosterService(BaseService[RosterSubmission]):
                         RosterEntry.effective_to.is_(None),
                         RosterEntry.effective_to >= target_date,
                     ),
-                    RosterEntry.is_processed is True,
+                    RosterEntry.is_processed == True,
                 )
             )
             .order_by(RosterEntry.created_at.desc())
@@ -722,7 +722,7 @@ class RosterService(BaseService[RosterSubmission]):
         # Get submission counts by status
         status_query = select(
             RosterSubmission.status, func.count(RosterSubmission.id).label("count")
-        ).where(RosterSubmission.is_active is True)
+        ).where(RosterSubmission.is_active == True)
 
         if access_conditions:
             status_query = status_query.where(and_(*access_conditions))
@@ -735,7 +735,7 @@ class RosterService(BaseService[RosterSubmission]):
         recent_query = (
             select(RosterSubmission)
             .options(selectinload(RosterSubmission.submitted_by))
-            .where(RosterSubmission.is_active is True)
+            .where(RosterSubmission.is_active == True)
         )
 
         if access_conditions:
@@ -764,7 +764,7 @@ class RosterService(BaseService[RosterSubmission]):
             ).label("avg_success_rate"),
         ).where(
             and_(
-                RosterSubmission.is_active is True,
+                RosterSubmission.is_active == True,
                 RosterSubmission.processed_at.isnot(None),
                 RosterSubmission.status.in_([RosterStatus.COMPLETED, RosterStatus.FAILED]),
             )
@@ -790,7 +790,7 @@ class RosterService(BaseService[RosterSubmission]):
                         RosterEntry.effective_to.is_(None),
                         RosterEntry.effective_to >= date.today(),
                     ),
-                    RosterSubmission.is_active is True,
+                    RosterSubmission.is_active == True,
                 )
             )
         )
@@ -963,7 +963,7 @@ class RosterService(BaseService[RosterSubmission]):
                     if change.to_value and change.to_value not in ["WO", "Holiday", "Comp OFF", ""]:
                         shift_result = await self.db.execute(
                             select(Shift).where(
-                                and_(Shift.code == change.to_value, Shift.is_active is True)
+                                and_(Shift.code == change.to_value, Shift.is_active == True)
                             )
                         )
                         shift = shift_result.scalar_one_or_none()
@@ -1327,8 +1327,8 @@ class RosterService(BaseService[RosterSubmission]):
         night_shift_result = await self.db.execute(
             select(Shift).where(
                 and_(
-                    Shift.is_active is True,
-                    or_(Shift.shift_type == "NIGHT", Shift.is_overnight is True),
+                    Shift.is_active == True,
+                    or_(Shift.shift_type == "NIGHT", Shift.is_overnight == True),
                 )
             )
         )
@@ -1398,7 +1398,7 @@ class RosterService(BaseService[RosterSubmission]):
                         RosterEntry.employee_id == employee.id,
                         RosterEntry.roster_date >= analysis_start,
                         RosterEntry.roster_date <= analysis_end,
-                        RosterEntry.is_processed is True,
+                        RosterEntry.is_processed == True,
                     )
                 )
                 .order_by(RosterEntry.roster_date)

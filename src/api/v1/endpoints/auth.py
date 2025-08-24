@@ -220,8 +220,8 @@ async def refresh_token(
             .where(
                 and_(
                     Employee.id == user_id,
-                    Employee.is_active is True,
-                    Employee.is_system_user is True,
+                    Employee.is_active == True,
+                    Employee.is_system_user == True,
                 )
             )
         )
@@ -350,8 +350,8 @@ async def get_comprehensive_user_profile(
             .where(
                 and_(
                     EmployeeRole.employee_id == user.id,
-                    EmployeeRole.is_active is True,
-                    Role.is_active is True,
+                    EmployeeRole.is_active == True,
+                    Role.is_active == True,
                 )
             )
         )
@@ -383,7 +383,7 @@ async def get_comprehensive_user_profile(
             .where(
                 and_(
                     EmployeeShiftMapping.employee_id == user.id,
-                    EmployeeShiftMapping.is_active is True,
+                    EmployeeShiftMapping.is_active == True,
                 )
             )
             .order_by(EmployeeShiftMapping.effective_from.desc())
@@ -690,7 +690,7 @@ async def get_organization_structure(
                     Employee.department_id == user.department_id,
                     Employee.manager_l1_id == user.manager_l1_id,
                     Employee.id != user.id,
-                    Employee.is_active is True,
+                    Employee.is_active == True,
                 )
             )
             .limit(10)  # Limit to avoid too many peers

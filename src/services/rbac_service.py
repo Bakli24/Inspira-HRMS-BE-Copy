@@ -148,8 +148,8 @@ class PermissionEvaluator(BaseService[Permission]):
             .where(
                 and_(
                     EmployeeRole.user_id == user.id,
-                    EmployeeRole.is_active is True,
-                    Role.is_active is True,
+                    EmployeeRole.is_active == True,
+                    Role.is_active == True,
                     or_(
                         EmployeeRole.effective_from.is_(None),
                         EmployeeRole.effective_from <= current_time,
@@ -171,9 +171,9 @@ class PermissionEvaluator(BaseService[Permission]):
                 .where(
                     and_(
                         RolePermission.role_id == user_role.role_id,
-                        RolePermission.is_active is True,
-                        RolePermission.is_granted is True,
-                        Permission.is_active is True,
+                        RolePermission.is_active == True,
+                        RolePermission.is_granted == True,
+                        Permission.is_active == True,
                         or_(
                             RolePermission.effective_from.is_(None),
                             RolePermission.effective_from <= current_time,
@@ -438,9 +438,9 @@ class PermissionEvaluator(BaseService[Permission]):
                     ResourcePermission.user_id == user_id,
                     ResourcePermission.resource_type == resource_type,
                     ResourcePermission.resource_id == resource_id,
-                    ResourcePermission.is_active is True,
+                    ResourcePermission.is_active == True,
                     Permission.module == module,
-                    Permission.is_active is True,
+                    Permission.is_active == True,
                     or_(
                         ResourcePermission.effective_from.is_(None),
                         ResourcePermission.effective_from <= current_time,
@@ -576,7 +576,7 @@ class RBACService(BaseService[EmployeeRole]):
                         EmployeeRole.role_id == role_id,
                         EmployeeRole.context_type == context_type,
                         EmployeeRole.context_id == context_id,
-                        EmployeeRole.is_active is True,
+                        EmployeeRole.is_active == True,
                     )
                 )
             )
@@ -634,7 +634,7 @@ class RBACService(BaseService[EmployeeRole]):
                         EmployeeRole.role_id == role_id,
                         EmployeeRole.context_type == context_type,
                         EmployeeRole.context_id == context_id,
-                        EmployeeRole.is_active is True,
+                        EmployeeRole.is_active == True,
                     )
                 )
             )

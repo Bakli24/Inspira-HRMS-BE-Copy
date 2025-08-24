@@ -49,9 +49,9 @@ async def departments_list(
     # Apply status filter
     if status:
         if status.lower() == "active":
-            base_query = base_query.where(Department.is_active is True)
+            base_query = base_query.where(Department.is_active == True)
         elif status.lower() == "inactive":
-            base_query = base_query.where(Department.is_active is False)
+            base_query = base_query.where(Department.is_active == False)
 
     # Get total count
     count_query = select(func.count()).select_from(base_query.subquery())
@@ -69,7 +69,7 @@ async def departments_list(
     employee_counts_query = (
         select(Employee.department_id, func.count(Employee.id).label("employee_count"))
         .where(Employee.department_id.in_(department_ids))
-        .where(Employee.is_active is True)
+        .where(Employee.is_active == True)
         .group_by(Employee.department_id)
     )
 
