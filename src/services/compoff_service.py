@@ -12,7 +12,7 @@ from src.core.enums import AuditActionEnum, ModuleEnum
 from src.models.approval import ApprovalRequest, ApprovalStatus, ApprovalType, ApprovalWorkflow
 from src.models.compoff import CompOff, CompoffAvailRequest, CompOffBalance, CompoffCreditRequest
 from src.models.employee import Employee
-from src.models.leave import LeaveApplication, LeaveStatus, LeaveType
+from src.models.leave import Holiday, LeaveApplication, LeaveStatus, LeaveType
 from src.models.punch import PunchRecord
 from src.services.base_service import BaseService
 from src.utils.validators import CommonValidators as validate
@@ -569,6 +569,63 @@ async def validate_compoff_avail_request(
                 errors.append(
                     f"Cannot avail comp-off for a date ({start_date}) before the earliest earned date ({earliest_balance.earned_date})"
                 )
+
+    # NEW VALIDATION: Check for existing approved leave applications on the requested dates
+    leave_conflict_query = await session.execute(
+        select(LeaveApplication)
+        .where(
+            and_(
+                LeaveApplication.employee_id == employee_id,
+                LeaveApplication.status == LeaveStatus.APPROVED,
+                or_(
+                    and_(
+                        LeaveApplication.start_date <= end_date,
+                        LeaveApplication.end_date >= start_date,
+                    )
+                ),
+            )
+        )
+        .limit(1)
+    )
+    existing_leave = leave_conflict_query.scalar_one_or_none()
+    
+    if existing_leave:
+        if existing_leave.start_date == existing_leave.end_date == start_date == end_date:
+            # Single day conflict
+            errors.append(f"You already have an approved leave on {start_date}")
+        else:
+            # Date range conflict
+            conflict_start = max(existing_leave.start_date, start_date)
+            conflict_end = min(existing_leave.end_date, end_date)
+            if conflict_start == conflict_end:
+                errors.append(f"You already have an approved leave on {conflict_start}")
+            else:
+                errors.append(f"You already have approved leave from {conflict_start} to {conflict_end}")
+
+    # NEW VALIDATION: Check for public holidays on the requested dates  
+    current_check_date = start_date
+    holiday_conflicts = []
+    while current_check_date <= end_date:
+        holiday_query = await session.execute(
+            select(Holiday)
+            .where(
+                and_(
+                    Holiday.holiday_date == current_check_date,
+                    Holiday.is_active == True,
+                )
+            )
+            .limit(1)
+        )
+        holiday = holiday_query.scalar_one_or_none()
+        if holiday:
+            holiday_conflicts.append(f"{current_check_date} ({holiday.name})")
+        current_check_date += timedelta(days=1)
+    
+    if holiday_conflicts:
+        if len(holiday_conflicts) == 1:
+            errors.append(f"You cannot apply for comp-off on a public holiday: {holiday_conflicts[0]}")
+        else:
+            errors.append(f"You cannot apply for comp-off on public holidays: {', '.join(holiday_conflicts)}")
 
     return len(errors) == 0, errors, warnings
 
