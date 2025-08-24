@@ -487,17 +487,23 @@ class UltraOptimizedDatabaseLoader:
                         logger.debug(f"Failed to parse updated_at '{location.updated_at}': {e}")
                         updated_at = current_time
 
+                # Handle required fields with defaults for null values
+                address_line1 = location.address_line1 or "N/A"
+                city = location.city or "Unknown City"
+                state = location.state or "Unknown State" 
+                postal_code = location.postal_code or "00000"
+                
                 # Prepare row data
                 row_data = (
                     uuid.uuid4(),  # id
                     location.name,  # name
                     location.location_code,  # location_code
                     location_type,  # location_type
-                    location.address_line1,  # address_line1
+                    address_line1,  # address_line1 (required, default "N/A")
                     location.address_line2,  # address_line2
-                    location.city,  # city
-                    location.state,  # state
-                    location.postal_code,  # postal_code
+                    city,  # city (required, default "Unknown City")
+                    state,  # state (required, default "Unknown State")
+                    postal_code,  # postal_code (required, default "00000")
                     uuid.UUID(country_id),  # country_id
                     location.latitude,  # latitude
                     location.longitude,  # longitude
@@ -529,15 +535,29 @@ class UltraOptimizedDatabaseLoader:
         """Perform bulk upsert operations"""
         logger.info(f"Starting bulk upsert for {len(locations)} location records")
 
-        # Prepare bulk data
-        insert_data = self.prepare_bulk_data(locations, country_cache, admin_id)
+        # Deduplicate locations by location_code within the batch
+        unique_locations = {}
+        duplicates_in_batch = 0
+        
+        for location in locations:
+            if location.location_code not in unique_locations:
+                unique_locations[location.location_code] = location
+            else:
+                duplicates_in_batch += 1
+                logger.debug(f"Skipping duplicate location_code in batch: {location.location_code}")
+        
+        deduplicated_locations = list(unique_locations.values())
+        logger.info(f"Deduplicated {duplicates_in_batch} duplicate location codes within batch. Processing {len(deduplicated_locations)} unique locations.")
+
+        # Prepare bulk data for unique locations only
+        insert_data = self.prepare_bulk_data(deduplicated_locations, country_cache, admin_id)
 
         # Filter out existing locations
         new_locations = []
         skipped_existing = 0
         skipped_missing_country = 0
 
-        for i, location in enumerate(locations):
+        for i, location in enumerate(deduplicated_locations):
             if location.location_code in location_cache:
                 skipped_existing += 1
             elif i >= len(insert_data):
@@ -546,7 +566,7 @@ class UltraOptimizedDatabaseLoader:
                 new_locations.append(insert_data[i])
 
         logger.info(
-            f"Processing breakdown: {len(new_locations)} new, {skipped_existing} existing, {skipped_missing_country} filtered out"
+            f"Processing breakdown: {len(new_locations)} new, {skipped_existing} existing, {skipped_missing_country} filtered out, {duplicates_in_batch} duplicates in batch"
         )
 
         stats = {"inserts": 0, "updates": 0, "errors": 0}

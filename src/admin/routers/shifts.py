@@ -27,7 +27,7 @@ async def shifts_list(
     """Shifts management page"""
     try:
         # Get all shifts
-        query = select(Shift).where(Shift.is_active is True).order_by(Shift.start_time)
+        query = select(Shift).where(Shift.is_active == True).order_by(Shift.start_time)
         result = await db.execute(query)
         shifts = result.scalars().all()
 

@@ -237,15 +237,14 @@ def import_departments_robust(df: pd.DataFrame):
     try:
         stats = {"total": len(df), "success": 0, "skipped": 0, "failed": 0, "errors": []}
 
-        # Track used codes to avoid duplicates within this import
+        # Track used codes within this import session to avoid duplicates in the same run
         used_codes = set()
 
-        # Get existing codes from database
+        # Get count of existing departments for reporting
         with engine.connect() as conn:
-            result = conn.execute(text("SELECT code FROM departments"))
-            existing_codes = {row[0] for row in result.fetchall()}
-            used_codes.update(existing_codes)
-            print(f"Found {len(existing_codes)} existing department codes")
+            result = conn.execute(text("SELECT COUNT(*) FROM departments"))
+            existing_count = result.scalar()
+            print(f"Found {existing_count} existing departments in database")
 
         # Process each row individually with separate transactions
         for index, row in df.iterrows():
@@ -268,7 +267,7 @@ def import_departments_robust(df: pd.DataFrame):
                             stats["failed"] += 1
                             continue
 
-                        # Generate unique code
+                        # Generate unique code within this import session
                         if code == "nan" or not code or code == "COMMON":
                             base_code = (
                                 name.upper()
@@ -282,7 +281,7 @@ def import_departments_robust(df: pd.DataFrame):
                                 code = f"{base_code}_{counter}"[:20]
                                 counter += 1
                         else:
-                            # Handle case where provided code already exists
+                            # Handle case where provided code already exists within this session
                             original_code = code
                             counter = 1
                             while code in used_codes:
@@ -320,8 +319,8 @@ def import_departments_robust(df: pd.DataFrame):
                         # Generate UUID
                         dept_id = str(uuid.uuid4())
 
-                        # Insert using individual transaction
-                        insert_sql = text(
+                        # Upsert using INSERT ... ON CONFLICT DO UPDATE
+                        upsert_sql = text(
                             """
                             INSERT INTO departments (
                                 id, name, code, description, is_active,
@@ -330,11 +329,16 @@ def import_departments_robust(df: pd.DataFrame):
                                 :id, :name, :code, :description, :is_active,
                                 :created_at, :updated_at
                             )
+                            ON CONFLICT (code) DO UPDATE SET
+                                name = EXCLUDED.name,
+                                description = EXCLUDED.description,
+                                is_active = EXCLUDED.is_active,
+                                updated_at = EXCLUDED.updated_at
                         """
                         )
 
                         conn.execute(
-                            insert_sql,
+                            upsert_sql,
                             {
                                 "id": dept_id,
                                 "name": name,
@@ -348,7 +352,7 @@ def import_departments_robust(df: pd.DataFrame):
 
                         trans.commit()
                         stats["success"] += 1
-                        print(f"Row {index}: Imported '{name}' with code '{code}'")
+                        print(f"Row {index}: Upserted '{name}' with code '{code}'")
 
                     except Exception as e:
                         trans.rollback()
@@ -381,16 +385,21 @@ def import_departments_robust(df: pd.DataFrame):
                 print(f"  - {error}")
 
         if stats["success"] > 0:
-            print(f"\nSuccessfully imported {stats['success']} departments!")
+            print(f"\nSuccessfully processed (upserted) {stats['success']} departments!")
 
-            # Show all departments
+            # Show total count after upsert
             with engine.connect() as conn:
+                result = conn.execute(text("SELECT COUNT(*) FROM departments"))
+                final_count = result.scalar()
+                print(f"\nTotal departments in database after upsert: {final_count}")
+                
+                # Show sample of departments
                 result = conn.execute(
-                    text("SELECT name, code, is_active FROM departments ORDER BY name")
+                    text("SELECT name, code, is_active FROM departments ORDER BY updated_at DESC LIMIT 10")
                 )
-                all_depts = result.fetchall()
-                print(f"\nAll departments in database ({len(all_depts)}):")
-                for dept in all_depts:
+                recent_depts = result.fetchall()
+                print(f"\nMost recently updated departments:")
+                for dept in recent_depts:
                     status = "Active" if dept[2] else "Inactive"
                     print(f"  - {dept[0]} ({dept[1]}) - {status}")
 
