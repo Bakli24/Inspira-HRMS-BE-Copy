@@ -84,10 +84,10 @@ services:
       # Python path and virtual environment activation
       - PYTHONPATH=/app
 
-    volumes:
-      - .:/app
-      - ./logs:/app/logs
-      - ./media:/app/media
+    # volumes:
+    #   - .:/app
+    #   - ./logs:/app/logs
+    #   - ./media:/app/media
     working_dir: /app
     entrypoint: ["/app/entrypoint.sh"]
     healthcheck:

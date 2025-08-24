@@ -94,9 +94,18 @@ load_vault_secrets() {
     echo "$SECRETS_JSON" | jq -r '.data.data | to_entries[] | "export \(.key)=\"\(.value)\""' > /tmp/vault_secrets.env
 
     if [[ -s /tmp/vault_secrets.env ]]; then
+        # Source and then explicitly export all variables
         source /tmp/vault_secrets.env
+        
+        # Ensure all variables are exported for child processes
+        while IFS='=' read -r key value; do
+            if [[ -n "$key" && -n "$value" ]]; then
+                export "$key"="$value"
+            fi
+        done < <(echo "$SECRETS_JSON" | jq -r '.data.data | to_entries[] | "\(.key)=\(.value)"')
+        
         rm -f /tmp/vault_secrets.env
-        log_success "Successfully loaded secrets from Vault"
+        log_success "Successfully loaded and exported secrets from Vault"
 
         # Verify critical variables
         local critical_vars=("DATABASE_URL" "SECRET_KEY" "REDIS_URL")

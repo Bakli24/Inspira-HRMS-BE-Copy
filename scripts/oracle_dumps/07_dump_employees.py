@@ -302,12 +302,19 @@ CSV_FILE_PATH = "scripts/oracle_data_dump/employee/excel_creation/oracle_hcm_com
 
 
 async def get_admin_employee_id(session: AsyncSession) -> uuid.UUID:
-    """Fetches the employee ID for the 'admin' user."""
-    result = await session.execute(select(Employee.id).where(Employee.username == "admin"))
+    """Fetches the employee ID for the admin user from SUPERADMIN_EMAIL env variable."""
+    import os
+    admin_email = os.getenv("SUPERADMIN_EMAIL")
+    if not admin_email:
+        raise ValueError("SUPERADMIN_EMAIL environment variable not set.")
+    
+    result = await session.execute(
+        select(Employee.id).where(Employee.email == admin_email)
+    )
     admin_id = result.scalar_one_or_none()
     if not admin_id:
-        raise ValueError("Admin user not found in the database.")
-    logger.info(f"Found admin user ID: {admin_id}")
+        raise ValueError(f"Admin user with email '{admin_email}' not found in the database.")
+    logger.info(f"Found admin user ID: {admin_id} for email: {admin_email}")
     return admin_id
 
 

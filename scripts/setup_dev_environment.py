@@ -256,7 +256,7 @@ class DevEnvironmentSetup:
                 "-U",
                 db_config["username"],
                 "-d",
-                "postgres",  # Connect to default database
+                db_config["database"],  # Connect to actual target database
                 "-c",
                 "SELECT version();",
             ]

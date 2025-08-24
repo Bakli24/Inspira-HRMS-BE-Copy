@@ -79,7 +79,7 @@ tests/
 htmlcov/
 
 # Development files
-scripts/
+# scripts/  # Commented out to include scripts in container
 .pre-commit-config.yaml
 docker-compose*.yml
 Dockerfile.*
