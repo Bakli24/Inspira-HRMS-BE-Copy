@@ -36,8 +36,8 @@ async def sync_employee_role_flags(employee: Employee, db: AsyncSession):
         select(Role)
         .join(EmployeeRole)
         .where(EmployeeRole.employee_id == employee.id)
-        .where(EmployeeRole.is_active is True)
-        .where(Role.is_active is True)
+        .where(EmployeeRole.is_active == True)
+        .where(Role.is_active == True)
     )
     active_roles = result.scalars().all()
 
@@ -140,8 +140,8 @@ async def employees_list(
         select(EmployeeRole.employee_id, Role)
         .join(Role, Role.id == EmployeeRole.role_id)
         .where(EmployeeRole.employee_id.in_(employee_ids))
-        .where(EmployeeRole.is_active is True)
-        .where(Role.is_active is True)
+        .where(EmployeeRole.is_active == True)
+        .where(Role.is_active == True)
         .order_by(Role.display_name)
     )
     roles_result = await db.execute(roles_query)
@@ -162,7 +162,7 @@ async def employees_list(
 
     # Get departments for filter dropdown
     departments_result = await db.execute(
-        select(Department).where(Department.is_active is True).order_by(Department.name)
+        select(Department).where(Department.is_active == True).order_by(Department.name)
     )
     departments = departments_result.scalars().all()
 
@@ -376,7 +376,7 @@ async def get_available_roles(
 
         # Get all active roles
         all_roles_result = await db.execute(
-            select(Role).where(Role.is_active is True).order_by(Role.display_name)
+            select(Role).where(Role.is_active == True).order_by(Role.display_name)
         )
         all_roles = all_roles_result.scalars().all()
 
@@ -385,7 +385,7 @@ async def get_available_roles(
             select(Role.id)
             .join(EmployeeRole, Role.id == EmployeeRole.role_id)
             .where(EmployeeRole.employee_id == employee_id)
-            .where(EmployeeRole.is_active is True)
+            .where(EmployeeRole.is_active == True)
         )
         assigned_role_ids = {str(row[0]) for row in assigned_roles_result.all()}
 
@@ -533,7 +533,7 @@ async def revoke_role_from_employee(
             select(EmployeeRole)
             .where(EmployeeRole.employee_id == employee_id)
             .where(EmployeeRole.role_id == role_id)
-            .where(EmployeeRole.is_active is True)
+            .where(EmployeeRole.is_active == True)
         )
         assignment = assignment_result.scalar_one_or_none()
 
