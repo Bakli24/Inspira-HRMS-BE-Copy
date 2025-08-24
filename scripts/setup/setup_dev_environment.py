@@ -73,46 +73,98 @@ class DevEnvironmentSetup:
         print("\n✅ All prerequisites found!")
         return True
 
-    def check_env_file(self):
-        """Check if .env file exists and has required variables"""
+    def check_environment_configuration(self):
+        """Check environment configuration from variables or .env file"""
         self.print_step(2, "Checking Environment Configuration")
 
-        env_path = ".env"
-        if not os.path.exists(env_path):
-            print(f"❌ .env file not found!")
-            print("Please copy .env.example to .env and configure it.")
-            return False
+        # First check if required environment variables are set directly
+        required_env_vars = [
+            "DATABASE_URL",
+            "SECRET_KEY", 
+            "SUPERADMIN_EMAIL",
+            "SUPERADMIN_PASSWORD",
+            "SUPERADMIN_FIRST_NAME",
+            "SUPERADMIN_LAST_NAME",
+            "ENVIRONMENT"
+        ]
 
-        print("✅ .env file found")
+        env_vars_available = []
+        missing_env_vars = []
 
-        # Load settings to validate
-        try:
-            self.settings = get_settings()
-            print("✅ Environment variables loaded successfully")
+        print("🔍 Checking environment variables...")
+        for var in required_env_vars:
+            value = os.environ.get(var)
+            if value and value != "change-me":
+                print(f"✅ {var}: Available from environment")
+                env_vars_available.append(var)
+            else:
+                missing_env_vars.append(var)
 
-            # Check critical variables
-            critical_vars = {
-                "DATABASE_URL": self.settings.database_url,
-                "SECRET_KEY": self.settings.secret_key,
-            }
-
-            missing_vars = []
-            for var_name, var_value in critical_vars.items():
-                if not var_value or var_value == "change-me":
-                    missing_vars.append(var_name)
-                    print(f"❌ {var_name}: Not configured properly")
-                else:
-                    print(f"✅ {var_name}: Configured")
-
-            if missing_vars:
-                print(f"\n❌ Please configure: {', '.join(missing_vars)}")
+        # If all required variables are available from environment, proceed
+        if not missing_env_vars:
+            print("✅ All required environment variables are set")
+            try:
+                self.settings = get_settings()
+                print("✅ Environment configuration loaded successfully")
+                return True
+            except Exception as e:
+                print(f"❌ Error loading environment configuration: {str(e)}")
                 return False
 
-            return True
+        # Check if .env file exists
+        env_path = ".env"
+        env_file_exists = os.path.exists(env_path)
 
-        except Exception as e:
-            print(f"❌ Error loading environment: {str(e)}")
-            return False
+        if env_file_exists:
+            print("📄 .env file found, checking configuration...")
+            
+            # Load settings to validate
+            try:
+                self.settings = get_settings()
+                print("✅ Environment variables loaded from .env file")
+
+                # Check critical variables
+                critical_vars = {
+                    "DATABASE_URL": self.settings.database_url,
+                    "SECRET_KEY": self.settings.secret_key,
+                    "SUPERADMIN_EMAIL": getattr(self.settings, 'superadmin_email', None),
+                    "SUPERADMIN_PASSWORD": getattr(self.settings, 'superadmin_password', None),
+                    "SUPERADMIN_FIRST_NAME": getattr(self.settings, 'superadmin_first_name', None),
+                    "SUPERADMIN_LAST_NAME": getattr(self.settings, 'superadmin_last_name', None),
+                    "ENVIRONMENT": getattr(self.settings, 'environment', None),
+                }
+
+                missing_vars = []
+                for var_name, var_value in critical_vars.items():
+                    if not var_value or var_value == "change-me":
+                        missing_vars.append(var_name)
+                        print(f"❌ {var_name}: Not configured properly")
+                    else:
+                        print(f"✅ {var_name}: Configured")
+
+                if missing_vars:
+                    print(f"\n❌ Please configure in .env file: {', '.join(missing_vars)}")
+                    return False
+
+                return True
+
+            except Exception as e:
+                print(f"❌ Error loading .env file: {str(e)}")
+                return False
+
+        # Neither environment variables nor .env file are properly configured
+        print("\n❌ Configuration not found!")
+        print("You have two options to configure the application:")
+        print("\n🔧 Option 1 - Set environment variables:")
+        for var in required_env_vars:
+            print(f"   export {var}=<value>")
+        
+        print("\n📄 Option 2 - Create .env file:")
+        print("   cp config/examples/env.example .env")
+        print("   # Edit .env file with your configuration")
+        
+        print(f"\n💡 Missing environment variables: {', '.join(missing_env_vars)}")
+        return False
 
     def parse_database_url(self, database_url):
         """Parse database URL into components"""
@@ -201,8 +253,8 @@ class DevEnvironmentSetup:
             if result.stdout.strip() == "1":
                 print(f"✅ Database '{database_name}' already exists")
 
-                # For development, ask if user wants to recreate the database (skip if running non-interactively)
-                if self.settings.environment == "development":
+                # For development/UAT, ask if user wants to recreate the database (skip if running non-interactively)
+                if self.settings.environment.lower() in ["development", "uat"]:
                     try:
                         recreate = (
                             input("🔄 Recreate database for clean setup? (y/N): ").strip().lower()
@@ -540,262 +592,262 @@ class DevEnvironmentSetup:
                         "name": "employee_read_self",
                         "display_name": "Read Own Profile",
                         "description": "View own employee profile",
-                        "module": "employee",
-                        "action": "READ",
-                        "scope": "SELF",
+                        "module": ModuleEnum.EMPLOYEE.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.SELF.value,
                     },
                     {
                         "name": "employee_write_self",
                         "display_name": "Update Own Profile",
                         "description": "Update own employee profile",
-                        "module": "employee",
-                        "action": "READ_WRITE",
-                        "scope": "SELF",
+                        "module": ModuleEnum.EMPLOYEE.value,
+                        "action": PermissionLevelEnum.READ_WRITE.value,
+                        "scope": PermissionScopeEnum.SELF.value,
                     },
                     {
                         "name": "employee_read_team",
                         "display_name": "Read Team Employees",
                         "description": "View team member profiles",
-                        "module": "employee",
-                        "action": "READ",
-                        "scope": "TEAM",
+                        "module": ModuleEnum.EMPLOYEE.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.TEAM.value,
                     },
                     {
                         "name": "employee_read_department",
                         "display_name": "Read Department Employees",
                         "description": "View department employee profiles",
-                        "module": "employee",
-                        "action": "READ",
-                        "scope": "DEPARTMENT",
+                        "module": ModuleEnum.EMPLOYEE.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.DEPARTMENT.value,
                     },
                     {
                         "name": "employee_read_organization",
                         "display_name": "Read All Employees",
                         "description": "View all employee records",
-                        "module": "employee",
-                        "action": "READ",
-                        "scope": "ORGANIZATION",
+                        "module": ModuleEnum.EMPLOYEE.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.ORGANIZATION.value,
                     },
                     {
                         "name": "employee_write_organization",
                         "display_name": "Manage All Employees",
                         "description": "Create, update employee records",
-                        "module": "employee",
-                        "action": "READ_WRITE",
-                        "scope": "ORGANIZATION",
+                        "module": ModuleEnum.EMPLOYEE.value,
+                        "action": PermissionLevelEnum.READ_WRITE.value,
+                        "scope": PermissionScopeEnum.ORGANIZATION.value,
                     },
                     {
                         "name": "employee_delete_organization",
                         "display_name": "Delete Employees",
                         "description": "Delete employee records",
-                        "module": "employee",
-                        "action": "DELETE",
-                        "scope": "ORGANIZATION",
+                        "module": ModuleEnum.EMPLOYEE.value,
+                        "action": PermissionLevelEnum.DELETE.value,
+                        "scope": PermissionScopeEnum.ORGANIZATION.value,
                     },
                     # Leave Management Permissions
                     {
                         "name": "leaves_read_self",
                         "display_name": "View Own Leaves",
                         "description": "View own leave requests",
-                        "module": "leaves",
-                        "action": "READ",
-                        "scope": "SELF",
+                        "module": ModuleEnum.LEAVES.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.SELF.value,
                     },
                     {
                         "name": "leaves_write_self",
                         "display_name": "Manage Own Leaves",
                         "description": "Create and manage own leave requests",
-                        "module": "leaves",
-                        "action": "READ_WRITE",
-                        "scope": "SELF",
+                        "module": ModuleEnum.LEAVES.value,
+                        "action": PermissionLevelEnum.READ_WRITE.value,
+                        "scope": PermissionScopeEnum.SELF.value,
                     },
                     {
                         "name": "leaves_read_team",
                         "display_name": "View Team Leaves",
                         "description": "View team member leave requests",
-                        "module": "leaves",
-                        "action": "READ",
-                        "scope": "TEAM",
+                        "module": ModuleEnum.LEAVES.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.TEAM.value,
                     },
                     {
                         "name": "leaves_approve_team",
                         "display_name": "Approve Team Leaves",
                         "description": "Approve team member leave requests",
-                        "module": "leaves",
-                        "action": "APPROVE",
-                        "scope": "TEAM",
+                        "module": ModuleEnum.LEAVES.value,
+                        "action": PermissionLevelEnum.APPROVE.value,
+                        "scope": PermissionScopeEnum.TEAM.value,
                     },
                     {
                         "name": "leaves_read_department",
                         "display_name": "View Department Leaves",
                         "description": "View department leave requests",
-                        "module": "leaves",
-                        "action": "READ",
-                        "scope": "DEPARTMENT",
+                        "module": ModuleEnum.LEAVES.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.DEPARTMENT.value,
                     },
                     {
                         "name": "leaves_approve_department",
                         "display_name": "Approve Department Leaves",
                         "description": "Approve department leave requests",
-                        "module": "leaves",
-                        "action": "APPROVE",
-                        "scope": "DEPARTMENT",
+                        "module": ModuleEnum.LEAVES.value,
+                        "action": PermissionLevelEnum.APPROVE.value,
+                        "scope": PermissionScopeEnum.DEPARTMENT.value,
                     },
                     {
                         "name": "leaves_read_organization",
                         "display_name": "View All Leaves",
                         "description": "View all leave requests",
-                        "module": "leaves",
-                        "action": "READ",
-                        "scope": "ORGANIZATION",
+                        "module": ModuleEnum.LEAVES.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.ORGANIZATION.value,
                     },
                     {
                         "name": "leaves_approve_organization",
                         "display_name": "Approve All Leaves",
                         "description": "Approve any leave request",
-                        "module": "leaves",
-                        "action": "APPROVE",
-                        "scope": "ORGANIZATION",
+                        "module": ModuleEnum.LEAVES.value,
+                        "action": PermissionLevelEnum.APPROVE.value,
+                        "scope": PermissionScopeEnum.ORGANIZATION.value,
                     },
                     # Punch/Attendance Permissions
                     {
                         "name": "punch_read_self",
                         "display_name": "View Own Attendance",
                         "description": "View own punch records",
-                        "module": "punch",
-                        "action": "READ",
-                        "scope": "SELF",
+                        "module": ModuleEnum.PUNCH.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.SELF.value,
                     },
                     {
                         "name": "punch_write_self",
                         "display_name": "Manage Own Attendance",
                         "description": "Punch in/out for self",
-                        "module": "punch",
-                        "action": "READ_WRITE",
-                        "scope": "SELF",
+                        "module": ModuleEnum.PUNCH.value,
+                        "action": PermissionLevelEnum.READ_WRITE.value,
+                        "scope": PermissionScopeEnum.SELF.value,
                     },
                     {
                         "name": "punch_read_team",
                         "display_name": "View Team Attendance",
                         "description": "View team attendance records",
-                        "module": "punch",
-                        "action": "READ",
-                        "scope": "TEAM",
+                        "module": ModuleEnum.PUNCH.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.TEAM.value,
                     },
                     {
                         "name": "punch_read_department",
                         "display_name": "View Department Attendance",
                         "description": "View department attendance records",
-                        "module": "punch",
-                        "action": "READ",
-                        "scope": "DEPARTMENT",
+                        "module": ModuleEnum.PUNCH.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.DEPARTMENT.value,
                     },
                     {
                         "name": "punch_read_organization",
                         "display_name": "View All Attendance",
                         "description": "View all attendance records",
-                        "module": "punch",
-                        "action": "READ",
-                        "scope": "ORGANIZATION",
+                        "module": ModuleEnum.PUNCH.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.ORGANIZATION.value,
                     },
                     # Shift Management Permissions
                     {
                         "name": "shift_read_self",
                         "display_name": "View Own Shifts",
                         "description": "View own shift assignments",
-                        "module": "shift",
-                        "action": "READ",
-                        "scope": "SELF",
+                        "module": ModuleEnum.SHIFT.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.SELF.value,
                     },
                     {
                         "name": "shift_read_team",
                         "display_name": "View Team Shifts",
                         "description": "View team shift assignments",
-                        "module": "shift",
-                        "action": "READ",
-                        "scope": "TEAM",
+                        "module": ModuleEnum.SHIFT.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.TEAM.value,
                     },
                     {
                         "name": "shift_write_team",
                         "display_name": "Manage Team Shifts",
                         "description": "Assign shifts to team members",
-                        "module": "shift",
-                        "action": "READ_WRITE",
-                        "scope": "TEAM",
+                        "module": ModuleEnum.SHIFT.value,
+                        "action": PermissionLevelEnum.READ_WRITE.value,
+                        "scope": PermissionScopeEnum.TEAM.value,
                     },
                     {
                         "name": "shift_read_department",
                         "display_name": "View Department Shifts",
                         "description": "View department shift assignments",
-                        "module": "shift",
-                        "action": "READ",
-                        "scope": "DEPARTMENT",
+                        "module": ModuleEnum.SHIFT.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.DEPARTMENT.value,
                     },
                     {
                         "name": "shift_write_department",
                         "display_name": "Manage Department Shifts",
                         "description": "Assign shifts in department",
-                        "module": "shift",
-                        "action": "READ_WRITE",
-                        "scope": "DEPARTMENT",
+                        "module": ModuleEnum.SHIFT.value,
+                        "action": PermissionLevelEnum.READ_WRITE.value,
+                        "scope": PermissionScopeEnum.DEPARTMENT.value,
                     },
                     {
                         "name": "shift_read_organization",
                         "display_name": "View All Shifts",
                         "description": "View all shift assignments",
-                        "module": "shift",
-                        "action": "READ",
-                        "scope": "ORGANIZATION",
+                        "module": ModuleEnum.SHIFT.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.ORGANIZATION.value,
                     },
                     {
                         "name": "shift_write_organization",
                         "display_name": "Manage All Shifts",
                         "description": "Assign any shifts",
-                        "module": "shift",
-                        "action": "READ_WRITE",
-                        "scope": "ORGANIZATION",
+                        "module": ModuleEnum.SHIFT.value,
+                        "action": PermissionLevelEnum.READ_WRITE.value,
+                        "scope": PermissionScopeEnum.ORGANIZATION.value,
                     },
                     # Reports Permissions
                     {
                         "name": "reports_read_team",
                         "display_name": "View Team Reports",
                         "description": "View team reports",
-                        "module": "reports",
-                        "action": "READ",
-                        "scope": "TEAM",
+                        "module": ModuleEnum.REPORTS.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.TEAM.value,
                     },
                     {
                         "name": "reports_read_department",
                         "display_name": "View Department Reports",
                         "description": "View department reports",
-                        "module": "reports",
-                        "action": "READ",
-                        "scope": "DEPARTMENT",
+                        "module": ModuleEnum.REPORTS.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.DEPARTMENT.value,
                     },
                     {
                         "name": "reports_read_organization",
                         "display_name": "View All Reports",
                         "description": "View all system reports",
-                        "module": "reports",
-                        "action": "READ",
-                        "scope": "ORGANIZATION",
+                        "module": ModuleEnum.REPORTS.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.ORGANIZATION.value,
                     },
                     # System Administration
                     {
                         "name": "settings_read_organization",
                         "display_name": "View System Settings",
                         "description": "View system configuration",
-                        "module": "settings",
-                        "action": "READ",
-                        "scope": "ORGANIZATION",
+                        "module": ModuleEnum.SETTINGS.value,
+                        "action": PermissionLevelEnum.READ.value,
+                        "scope": PermissionScopeEnum.ORGANIZATION.value,
                     },
                     {
                         "name": "settings_admin_organization",
                         "display_name": "System Administration",
                         "description": "Full system administration access",
-                        "module": "settings",
-                        "action": "ADMIN",
-                        "scope": "ORGANIZATION",
+                        "module": ModuleEnum.SETTINGS.value,
+                        "action": PermissionLevelEnum.ADMIN.value,
+                        "scope": PermissionScopeEnum.ORGANIZATION.value,
                     },
                 ]
 
@@ -1214,7 +1266,7 @@ async def main():
     # Run setup steps
     steps = [
         (1, setup.check_prerequisites),
-        (2, setup.check_env_file),
+        (2, setup.check_environment_configuration),
         (3, setup.check_database_connection),
         (4, setup.create_database_if_not_exists),
         (5, setup.install_dependencies),

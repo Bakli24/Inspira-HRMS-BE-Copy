@@ -71,6 +71,7 @@ load_vault_secrets() {
     # Configure Vault
     export VAULT_ADDR
     export VAULT_TOKEN
+    export VAULT_SKIP_VERIFY=true
 
     # Test connection
     if ! vault token lookup >/dev/null 2>&1; then
@@ -118,7 +119,7 @@ wait_for_services() {
     # Wait for PostgreSQL
     if [[ -n "${DATABASE_URL}" ]]; then
         log_info "Waiting for PostgreSQL..."
-        until pg_isready -d "${DATABASE_URL}" >/dev/null 2>&1; do
+        until pg_isready -h postgres-uat -p 5432 -U postgres >/dev/null 2>&1; do
             log_info "PostgreSQL is unavailable - sleeping"
             sleep 2
         done
@@ -128,10 +129,7 @@ wait_for_services() {
     # Wait for Redis
     if [[ -n "${REDIS_URL}" ]]; then
         log_info "Waiting for Redis..."
-        REDIS_HOST=$(echo "${REDIS_URL}" | sed 's|redis://||' | cut -d':' -f1)
-        REDIS_PORT=$(echo "${REDIS_URL}" | sed 's|redis://||' | cut -d':' -f2 | cut -d'/' -f1)
-
-        until nc -z "${REDIS_HOST}" "${REDIS_PORT}" >/dev/null 2>&1; do
+        until nc -z redis-uat 6379 >/dev/null 2>&1; do
             log_info "Redis is unavailable - sleeping"
             sleep 2
         done
@@ -170,6 +168,8 @@ start_application() {
     HOST="${HOST:-0.0.0.0}"
     PORT="${PORT:-8000}"
     WORKERS="${WORKERS:-4}"
+    LOG_LEVEL="${LOG_LEVEL:-info}"
+    LOG_LEVEL=$(echo "${LOG_LEVEL}" | tr '[:upper:]' '[:lower:]')
 
     if [[ "${ENVIRONMENT}" == "production" ]]; then
         log_info "Starting production server with ${WORKERS} workers"
@@ -184,13 +184,13 @@ start_application() {
             --preload \
             --access-logfile - \
             --error-logfile - \
-            --log-level "${LOG_LEVEL:-info}"
+            --log-level "${LOG_LEVEL}"
     else
         log_info "Starting development server"
         exec uv run uvicorn src.main:app \
             --host "${HOST}" \
             --port "${PORT}" \
-            --log-level "${LOG_LEVEL:-info}" \
+            --log-level "${LOG_LEVEL}" \
             ${RELOAD:+--reload}
     fi
 }

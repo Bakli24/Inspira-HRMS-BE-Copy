@@ -31,13 +31,13 @@ async def roles_list(
             func.count(func.distinct(RolePermission.permission_id)).label("permission_count"),
         )
         .outerjoin(
-            EmployeeRole, (EmployeeRole.role_id == Role.id) & (EmployeeRole.is_active is True)
+            EmployeeRole, (EmployeeRole.role_id == Role.id) & (EmployeeRole.is_active == True)
         )
         .outerjoin(
             RolePermission,
-            (RolePermission.role_id == Role.id) & (RolePermission.is_granted is True),
+            (RolePermission.role_id == Role.id) & (RolePermission.is_granted == True),
         )
-        .where(Role.is_active is True)
+        .where(Role.is_active == True)
         .group_by(Role.id)
         .order_by(Role.created_at.desc())
     )
@@ -48,7 +48,7 @@ async def roles_list(
     # Get all permissions
     permissions_result = await db.execute(
         select(Permission)
-        .where(Permission.is_active is True)
+        .where(Permission.is_active == True)
         .order_by(Permission.module, Permission.action)
     )
     permissions = permissions_result.scalars().all()

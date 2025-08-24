@@ -25,10 +25,11 @@ from src.core.security import get_password_hash
 
 
 class DevEnvironmentSetup:
-    def __init__(self, silent=False):
+    def __init__(self, silent=False, debug=False):
         self.settings = None
         self.db_engine = None
         self.silent = silent
+        self.debug = debug
 
     def print_header(self, title):
         """Print formatted section header"""
@@ -104,46 +105,120 @@ class DevEnvironmentSetup:
         print("\n✅ All essential prerequisites found!")
         return True
 
-    def check_env_file(self):
-        """Check if .env file exists and has required variables"""
+
+    def check_environment_configuration(self):
+        """Check environment configuration from variables or .env file"""
         self.print_step(2, "Checking Environment Configuration")
 
-        env_path = ".env"
-        if not os.path.exists(env_path):
-            print(f"❌ .env file not found!")
-            print("Please copy .env.example to .env and configure it.")
-            return False
+        # First check if required environment variables are set directly
+        required_env_vars = [
+            "DATABASE_URL",
+            "SECRET_KEY", 
+            "SUPERADMIN_EMAIL",
+            "SUPERADMIN_PASSWORD",
+            "SUPERADMIN_FIRST_NAME",
+            "SUPERADMIN_LAST_NAME",
+            "ENVIRONMENT"
+        ]
 
-        print("✅ .env file found")
+        env_vars_available = []
+        missing_env_vars = []
 
-        # Load settings to validate
-        try:
-            self.settings = get_settings()
-            print("✅ Environment variables loaded successfully")
+        print("🔍 Checking environment variables...")
+        if self.debug:
+            print("🐛 DEBUG: Checking required environment variables:")
+        for var in required_env_vars:
+            value = os.environ.get(var)
+            if value and value != "change-me":
+                print(f"✅ {var}: Available from environment")
+                if self.debug:
+                    if var in ['SECRET_KEY', 'SUPERADMIN_PASSWORD']:
+                        print(f"🐛 DEBUG: {var}={'*' * min(len(value), 8)}... (hidden)")
+                    else:
+                        print(f"🐛 DEBUG: {var}={value}")
+                env_vars_available.append(var)
+            else:
+                missing_env_vars.append(var)
+                if self.debug:
+                    print(f"🐛 DEBUG: {var}=<MISSING or 'change-me'>")
 
-            # Check critical variables
-            critical_vars = {
-                "DATABASE_URL": self.settings.database_url,
-                "SECRET_KEY": self.settings.secret_key,
-            }
-
-            missing_vars = []
-            for var_name, var_value in critical_vars.items():
-                if not var_value or var_value == "change-me":
-                    missing_vars.append(var_name)
-                    print(f"❌ {var_name}: Not configured properly")
-                else:
-                    print(f"✅ {var_name}: Configured")
-
-            if missing_vars:
-                print(f"\n❌ Please configure: {', '.join(missing_vars)}")
+        # If all required variables are available from environment, proceed
+        if not missing_env_vars:
+            print("✅ All required environment variables are set")
+            try:
+                self.settings = get_settings()
+                print("✅ Environment configuration loaded successfully")
+                return True
+            except Exception as e:
+                print(f"❌ Error loading environment configuration: {str(e)}")
                 return False
 
-            return True
+        # Check if .env file exists
+        env_path = ".env"
+        env_file_exists = os.path.exists(env_path)
 
-        except Exception as e:
-            print(f"❌ Error loading environment: {str(e)}")
-            return False
+        if env_file_exists:
+            print("📄 .env file found, checking configuration...")
+            
+            # Load settings to validate
+            try:
+                self.settings = get_settings()
+                print("✅ Environment variables loaded from .env file")
+
+                if self.debug:
+                    print("🐛 DEBUG: Settings object loaded successfully")
+                    print(f"🐛 DEBUG: Settings type: {type(self.settings)}")
+
+                # Check critical variables
+                critical_vars = {
+                    "DATABASE_URL": self.settings.database_url,
+                    "SECRET_KEY": self.settings.secret_key,
+                    "SUPERADMIN_EMAIL": getattr(self.settings, 'superadmin_email', None),
+                    "SUPERADMIN_PASSWORD": getattr(self.settings, 'superadmin_password', None),
+                    "SUPERADMIN_FIRST_NAME": getattr(self.settings, 'superadmin_first_name', None),
+                    "SUPERADMIN_LAST_NAME": getattr(self.settings, 'superadmin_last_name', None),
+                    "ENVIRONMENT": getattr(self.settings, 'environment', None),
+                }
+
+                missing_vars = []
+                for var_name, var_value in critical_vars.items():
+                    if not var_value or var_value == "change-me":
+                        missing_vars.append(var_name)
+                        print(f"❌ {var_name}: Not configured properly")
+                        if self.debug:
+                            print(f"🐛 DEBUG: {var_name}={var_value} (invalid)")
+                    else:
+                        print(f"✅ {var_name}: Configured")
+                        if self.debug:
+                            if var_name in ['SECRET_KEY', 'SUPERADMIN_PASSWORD']:
+                                print(f"🐛 DEBUG: {var_name}={'*' * min(len(str(var_value)), 8)}... (hidden)")
+                            else:
+                                print(f"🐛 DEBUG: {var_name}={var_value}")
+
+                if missing_vars:
+                    print(f"\n❌ Please configure in .env file: {', '.join(missing_vars)}")
+                    return False
+
+                return True
+
+            except Exception as e:
+                print(f"❌ Error loading .env file: {str(e)}")
+                return False
+
+        # Neither environment variables nor .env file are properly configured
+        print("\n❌ Configuration not found!")
+        print("You have two options to configure the application:")
+        print("\n🔧 Option 1 - Set environment variables:")
+        for var in required_env_vars:
+            print(f"   export {var}=<value>")
+        
+        print("\n📄 Option 2 - Create .env file:")
+        print("   cp config/examples/env.example .env")
+        print("   # Edit .env file with your configuration")
+        
+        print(f"\n💡 Missing environment variables: {', '.join(missing_env_vars)}")
+        return False
+
 
     def parse_database_url(self, database_url):
         """Parse database URL into components"""
@@ -155,6 +230,7 @@ class DevEnvironmentSetup:
             "password": parsed.password or "",
             "database": parsed.path.lstrip("/") if parsed.path else "",
         }
+    
 
     def check_database_connection(self):
         """Check if database server is accessible"""
@@ -661,7 +737,7 @@ class DevEnvironmentSetup:
             print("🔄 Running database migrations...")
 
             result = subprocess.run(
-                ["uv", "run", "alembic", "-c", "config/alembic.ini", "upgrade", "head"],
+                ["uv", "run", "alembic", "-c", "alembic.ini", "upgrade", "head"],
                 capture_output=True,
                 text=True,
                 timeout=120,
@@ -1622,7 +1698,7 @@ class DevEnvironmentSetup:
             print("📋 Running approval workflow population script...")
 
             # Check if the workflow script exists
-            workflow_script = "scripts/utilities/populate_approval_workflows.py"
+            workflow_script = "scripts/utilities/data_generation/populate_approval_workflows.py"
             if not os.path.exists(workflow_script):
                 print("⚠️  Workflow population script not found, skipping workflow setup")
                 return True
@@ -1867,6 +1943,14 @@ class DevEnvironmentSetup:
             admin_last_name = self.settings.superadmin_last_name
             admin_name = f"{admin_first_name} {admin_last_name}".strip()
 
+            if self.debug:
+                print("🐛 DEBUG: Superadmin settings retrieved:")
+                print(f"🐛 DEBUG: admin_email={admin_email}")
+                print(f"🐛 DEBUG: admin_password={'*' * min(len(str(admin_password)), 8) if admin_password else 'None'}... (hidden)")
+                print(f"🐛 DEBUG: admin_first_name={admin_first_name}")
+                print(f"🐛 DEBUG: admin_last_name={admin_last_name}")
+                print(f"🐛 DEBUG: admin_name={admin_name}")
+
             if not admin_email:
                 if self.silent:
                     admin_email = "admin@inspira.com"  # Default for silent mode
@@ -2087,7 +2171,7 @@ class DevEnvironmentSetup:
 
 async def main(debug: bool = False, silent: bool = False):
     """Main setup function"""
-    setup = DevEnvironmentSetup(silent=silent)
+    setup = DevEnvironmentSetup(silent=silent, debug=debug)
 
     setup.print_header("HRMS Development Environment Setup")
     print("This script will set up your development environment for the HRMS project.")
@@ -2095,6 +2179,35 @@ async def main(debug: bool = False, silent: bool = False):
 
     if debug:
         print("🐛 Debug mode enabled - detailed logging will be shown")
+        print("\n🔍 DEBUG: Environment Variables at Startup:")
+        debug_env_vars = [
+            'DATABASE_URL', 'SECRET_KEY', 'SUPERADMIN_EMAIL', 'SUPERADMIN_PASSWORD',
+            'SUPERADMIN_FIRST_NAME', 'SUPERADMIN_LAST_NAME', 'ENVIRONMENT', 'DEBUG',
+            'PYTHONPATH', 'PATH'
+        ]
+        for var in debug_env_vars:
+            value = os.environ.get(var)
+            if value:
+                if var in ['SECRET_KEY', 'SUPERADMIN_PASSWORD']:
+                    print(f"🐛 DEBUG: {var}={'*' * min(len(value), 8)}... (hidden)")
+                elif var == 'DATABASE_URL':
+                    # Hide password in database URL
+                    if '@' in value:
+                        parts = value.split('@')
+                        user_part = parts[0].split('//')[-1]
+                        if ':' in user_part:
+                            user, _ = user_part.split(':', 1)
+                            masked_url = value.replace(user_part, f"{user}:****")
+                            print(f"🐛 DEBUG: {var}={masked_url}")
+                        else:
+                            print(f"🐛 DEBUG: {var}={value}")
+                    else:
+                        print(f"🐛 DEBUG: {var}={value}")
+                else:
+                    print(f"🐛 DEBUG: {var}={value}")
+            else:
+                print(f"🐛 DEBUG: {var}=<NOT SET>")
+        print()
 
     if silent:
         print("🔇 Silent mode enabled - using default values for all prompts")
@@ -2102,7 +2215,7 @@ async def main(debug: bool = False, silent: bool = False):
     # Run setup steps
     steps = [
         (1, setup.check_prerequisites),
-        (2, setup.check_env_file),
+        (2, setup.check_environment_configuration),
         (3, setup.check_database_connection),
         (4, setup.create_database_if_not_exists),
         (5, setup.install_dependencies),
@@ -2112,7 +2225,7 @@ async def main(debug: bool = False, silent: bool = False):
         (9, setup.seed_permissions),  # This is async
         (10, setup.create_standard_shifts),  # This is async
         (11, setup.populate_approval_workflows),  # This is async
-        (12, lambda: setup.run_oracle_dumps(debug)),  # Pass debug flag
+        # (12, lambda: setup.run_oracle_dumps(debug)),  # Pass debug flag
         (13, setup.verify_setup),
     ]
 

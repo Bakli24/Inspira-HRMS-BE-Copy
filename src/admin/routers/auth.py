@@ -40,9 +40,9 @@ async def login_submit(
             select(Employee).where(
                 and_(
                     Employee.email == email,
-                    Employee.is_admin is True,
-                    Employee.is_system_user is True,
-                    Employee.is_active is True,
+                    Employee.is_admin == True,
+                    Employee.is_system_user == True,
+                    Employee.is_active == True,
                 )
             )
         )

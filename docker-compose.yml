@@ -76,6 +76,11 @@ services:
       - VAULT_TOKEN=${VAULT_TOKEN}
       - VAULT_SECRET_PATH=secret/oneinspira/backend-UAT
 
+      # Database configuration (fallback when Vault is not available)
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-uat:5432/InspiraHRDB
+      - TEST_DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-uat:5432/InspiraHRDB-Test
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis-uat:6379/0
+
       # Python path and virtual environment activation
       - PYTHONPATH=/app
 

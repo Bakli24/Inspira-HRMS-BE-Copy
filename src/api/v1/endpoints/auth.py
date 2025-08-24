@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 from src.api.v1.dependencies.auth import get_current_user
 from src.core.config import get_settings
 from src.core.enums import AuditActionEnum
-from src.core.security import create_access_token, verify_token
+from src.core.security import create_access_token, verify_token, verify_password
 from src.db.database import get_async_session
 from src.models.departments import Department
 from src.models.employee import Employee, EmployeeRole
@@ -81,8 +81,8 @@ async def login(
             .where(
                 and_(
                     Employee.email == clean_email,
-                    Employee.is_active is True,
-                    Employee.is_system_user is True,  # Only system users can login
+                    Employee.is_active == True,
+                    Employee.is_system_user == True,  # Only system users can login
                 )
             )
         )
@@ -108,8 +108,8 @@ async def login(
             )
 
         # Verify password
-        if not user.password_hash or not bcrypt.checkpw(
-            login_data.password.encode(), user.password_hash.encode()
+        if not user.password_hash or not verify_password(
+            login_data.password, user.password_hash
         ):
             # Audit failed login attempt (invalid password)
             audit_service = AuditService(db)
