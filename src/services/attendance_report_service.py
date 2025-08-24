@@ -697,11 +697,16 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         leave_result = await self.read_db.execute(leave_query)
         leaves = leave_result.scalars().all()
 
-        # Bulk load all comp-off requests for the period
+        # Bulk load all comp-off requests for the period (enhanced status matching)
         comp_off_query = select(CompoffAvailRequest).where(
             and_(
                 CompoffAvailRequest.employee_id.in_(employee_ids),
-                CompoffAvailRequest.status.ilike("approved"),
+                or_(
+                    CompoffAvailRequest.status.ilike("approved"),
+                    CompoffAvailRequest.status.ilike("%approved%"),
+                    CompoffAvailRequest.status == "APPROVED",
+                    CompoffAvailRequest.status == "Approved"
+                ),
                 or_(
                     and_(
                         CompoffAvailRequest.start_date <= end_date,
@@ -811,24 +816,10 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         while current_date <= end_date:
             day_key = f"{current_date.day:02d}"
 
-            # Check for approved leave (using pre-loaded data)
-            is_on_leave = False
-            for leave_data in employee_leaves:
-                leave = leave_data["record"]
-                if leave_data["start_date"] <= current_date <= leave_data["end_date"]:
-                    attendance_data_map[day_key] = "L"
-                    total_leave += 1
-                    is_on_leave = True
-                    break
-
-            if is_on_leave:
-                current_date += timedelta(days=1)
-                continue
-
-            # Check for comp off usage (using pre-loaded data)
+            # PRIORITY CHANGE: Check for comp off usage BEFORE regular leave (comp-off has higher priority)
             is_comp_off = False
 
-            # Check approved comp off avail requests
+            # Check approved comp off avail requests (enhanced status check)
             for comp_off_data in employee_comp_offs:
                 comp_off = comp_off_data["record"]
                 if comp_off_data["start_date"] <= current_date <= comp_off_data["end_date"]:
@@ -850,7 +841,37 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 current_date += timedelta(days=1)
                 continue
 
-            # Check for week off (using pre-loaded roster data)
+            # Check for approved leave (using pre-loaded data) - AFTER comp-off check
+            is_on_leave = False
+            for leave_data in employee_leaves:
+                leave = leave_data["record"]
+                if leave_data["start_date"] <= current_date <= leave_data["end_date"]:
+                    attendance_data_map[day_key] = "L"
+                    total_leave += 1
+                    is_on_leave = True
+                    break
+
+            if is_on_leave:
+                current_date += timedelta(days=1)
+                continue
+
+            # PRIORITY FIX: Check punch records BEFORE checking for week off
+            # This ensures that if someone punches in on a WO day, it shows as Present
+            if current_date in employee_punches:
+                punch_record = employee_punches[current_date]
+                attendance_code = self._get_attendance_code_from_punch(punch_record)
+                attendance_data_map[day_key] = attendance_code
+
+                if attendance_code == "P":
+                    total_present += 1
+                elif attendance_code == "0.5P":
+                    total_half_present += 1
+                else:
+                    total_absent += 1
+                current_date += timedelta(days=1)
+                continue
+
+            # Check for week off (using pre-loaded roster data) - AFTER punch check
             if current_date in employee_rosters:
                 roster_entry = employee_rosters[current_date]
                 if roster_entry.shift_code and roster_entry.shift_code.upper() in [
@@ -863,26 +884,13 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                     current_date += timedelta(days=1)
                     continue
 
-            # Check punch records (using pre-loaded data)
-            if current_date in employee_punches:
-                punch_record = employee_punches[current_date]
-                attendance_code = self._get_attendance_code_from_punch(punch_record)
-                attendance_data_map[day_key] = attendance_code
-
-                if attendance_code == "P":
-                    total_present += 1
-                elif attendance_code == "0.5P":
-                    total_half_present += 1
-                else:
-                    total_absent += 1
+            # No punch record found and no roster WO - check if weekend
+            if current_date.weekday() in [5, 6]:  # Saturday=5, Sunday=6
+                attendance_data_map[day_key] = "WO"
+                total_week_off += 1
             else:
-                # No punch record found - check if weekend
-                if current_date.weekday() in [5, 6]:  # Saturday=5, Sunday=6
-                    attendance_data_map[day_key] = "WO"
-                    total_week_off += 1
-                else:
-                    attendance_data_map[day_key] = "A"
-                    total_absent += 1
+                attendance_data_map[day_key] = "A"
+                total_absent += 1
 
             current_date += timedelta(days=1)
 
@@ -951,40 +959,21 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         while current_date <= end_date:
             day_key = f"{current_date.day:02d}"
 
-            # Check for approved leave
-            try:
-                leave_result = await self.db.execute(
-                    select(LeaveApplication)
-                    .where(
-                        and_(
-                            LeaveApplication.employee_id == emp.id,
-                            LeaveApplication.status == LeaveStatus.APPROVED,
-                            LeaveApplication.start_date <= current_date,
-                            LeaveApplication.end_date >= current_date,
-                        )
-                    )
-                    .limit(1)
-                )
-                leave = leave_result.scalar_one_or_none()
-
-                if leave:
-                    attendance_data_map[day_key] = "L"
-                    total_leave += 1
-                    current_date += timedelta(days=1)
-                    continue
-            except Exception:
-                pass
-
-            # Check for comp off usage (approved comp off redemption or roster mapping)
+            # PRIORITY CHANGE: Check for comp off usage BEFORE regular leave (comp-off has higher priority)
             is_comp_off = False
             try:
-                # Check approved comp off avail requests
+                # Check approved comp off avail requests (enhanced status matching)
                 comp_off_result = await self.db.execute(
                     select(CompoffAvailRequest)
                     .where(
                         and_(
                             CompoffAvailRequest.employee_id == emp.id,
-                            CompoffAvailRequest.status.ilike("approved"),  # Case insensitive
+                            or_(
+                                CompoffAvailRequest.status.ilike("approved"),
+                                CompoffAvailRequest.status.ilike("%approved%"),
+                                CompoffAvailRequest.status == "APPROVED",
+                                CompoffAvailRequest.status == "Approved"
+                            ),
                             CompoffAvailRequest.start_date <= current_date,
                             CompoffAvailRequest.end_date >= current_date,
                         )
@@ -1021,6 +1010,30 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 if is_comp_off:
                     attendance_data_map[day_key] = "CO"
                     total_comp_off += 1
+                    current_date += timedelta(days=1)
+                    continue
+            except Exception:
+                pass
+
+            # Check for approved leave - AFTER comp-off check
+            try:
+                leave_result = await self.db.execute(
+                    select(LeaveApplication)
+                    .where(
+                        and_(
+                            LeaveApplication.employee_id == emp.id,
+                            LeaveApplication.status == LeaveStatus.APPROVED,
+                            LeaveApplication.start_date <= current_date,
+                            LeaveApplication.end_date >= current_date,
+                        )
+                    )
+                    .limit(1)
+                )
+                leave = leave_result.scalar_one_or_none()
+
+                if leave:
+                    attendance_data_map[day_key] = "L"
+                    total_leave += 1
                     current_date += timedelta(days=1)
                     continue
             except Exception:
