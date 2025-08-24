@@ -1,3 +1,4 @@
+import os
 import time
 import traceback
 from datetime import timedelta
@@ -25,6 +26,7 @@ from src.core.security import create_access_token
 from src.db.database import get_async_session
 from src.middleware import CSRFProtectionMiddleware, InputSanitizationMiddleware
 from src.models.employee import Employee
+from src.utils.template_helpers import get_templates
 
 settings = get_settings()
 
@@ -32,7 +34,7 @@ settings = get_settings()
 app_logger = setup_logging(log_level=settings.log_level, log_dir="logs")
 
 # Templates for standalone JWT generator
-templates = Jinja2Templates(directory="src/admin/templates")
+templates = get_templates()
 
 app = FastAPI(
     title=settings.app_name,
@@ -232,7 +234,19 @@ app.include_router(api_router, prefix="/api/v1")
 app.include_router(admin_router)
 
 # Mount static files for admin portal
-app.mount("/admin/static", StaticFiles(directory="src/admin/static"), name="admin_static")
+static_dir = "src/admin/static"
+if os.path.exists(static_dir) and os.path.isdir(static_dir):
+    app.mount("/admin/static", StaticFiles(directory=static_dir), name="admin_static")
+    app_logger.info(f"✅ Admin static files mounted from {static_dir}")
+else:
+    app_logger.error(f"❌ Static directory not found: {static_dir}")
+    # Create the directory if it doesn't exist
+    try:
+        os.makedirs(static_dir, exist_ok=True)
+        app.mount("/admin/static", StaticFiles(directory=static_dir), name="admin_static")
+        app_logger.info(f"✅ Created and mounted static directory: {static_dir}")
+    except Exception as e:
+        app_logger.error(f"❌ Failed to create static directory: {e}")
 
 
 # Startup and shutdown events

@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
+
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -14,8 +14,9 @@ from src.models.employee import Employee
 from src.models.roster import RosterEntry, RosterProcessingLog, RosterStatus, RosterSubmission
 from src.utils.csrf_helpers import add_csrf_to_context
 
+from src.utils.template_helpers import get_templates
 router = APIRouter()
-templates = Jinja2Templates(directory="src/admin/templates")
+templates = get_templates()
 
 
 @router.get("", response_class=HTMLResponse)

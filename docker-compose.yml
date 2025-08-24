@@ -11,9 +11,9 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - /home/osboxes/workspace/hrms-portal/vault-setup/data:/var/lib/postgresql/data
+      - /HRMS/Project/data/pg15:/var/lib/postgresql/data
       - ./postgres-init:/docker-entrypoint-initdb.d
-      - /home/osboxes/workspace/hrms-portal/vault-setup/certs:/etc/ssl/certs/inspira
+      - /HRMS/Project/star_inspira_certs:/etc/ssl/certs/inspira
     networks:
       - oneinspira-uat
     command: >
@@ -54,7 +54,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: oneinspira-backend:v23.08.25
+    image: oneinspira-backend:v25.08.25
     container_name: oneinspira-backend-uat
     restart: unless-stopped
     ports:

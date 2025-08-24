@@ -5,7 +5,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
+
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,8 +16,9 @@ from src.models.rbac import AuditLog
 
 # Removed pagination import - using manual pagination
 
+from src.utils.template_helpers import get_templates
 router = APIRouter()
-templates = Jinja2Templates(directory="src/admin/templates")
+templates = get_templates()
 
 
 @router.get("/audit-logs", response_class=HTMLResponse)

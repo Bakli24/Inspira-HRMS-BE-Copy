@@ -5,7 +5,6 @@ from datetime import datetime, timedelta
 import bcrypt
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,9 +14,10 @@ from src.core.security import create_access_token
 from src.db.database import get_async_session
 from src.models.employee import Employee
 from src.models.rbac import AuditLog
+from src.utils.template_helpers import get_templates
 
 router = APIRouter()
-templates = Jinja2Templates(directory="src/admin/templates")
+templates = get_templates()
 
 
 @router.get("/login", response_class=HTMLResponse)

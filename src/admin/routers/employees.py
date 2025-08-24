@@ -6,7 +6,7 @@ from uuid import UUID
 import bcrypt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
-from fastapi.templating import Jinja2Templates
+
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,8 +24,9 @@ from src.models.project import Project
 from src.models.rbac import Role
 from src.services.audit_service import AuditService
 
+from src.utils.template_helpers import get_templates
 router = APIRouter()
-templates = Jinja2Templates(directory="src/admin/templates")
+templates = get_templates()
 logger = get_logger(__name__)
 
 

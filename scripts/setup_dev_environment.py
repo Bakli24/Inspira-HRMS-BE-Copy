@@ -233,7 +233,7 @@ class DevEnvironmentSetup:
     
 
     def check_database_connection(self):
-        """Check if database server is accessible"""
+        """Check if database server is accessible and optionally check target database"""
         self.print_step(3, "Checking Database Connection")
 
         db_config = self.parse_database_url(self.settings.database_url)
@@ -246,8 +246,9 @@ class DevEnvironmentSetup:
             psql_available = False
 
         if psql_available:
-            # Test PostgreSQL server connection using psql
-            test_cmd = [
+            # Step 1: Test PostgreSQL server connection using default 'postgres' database
+            print("🔍 Testing PostgreSQL server connectivity...")
+            server_test_cmd = [
                 "psql",
                 "-h",
                 db_config["host"],
@@ -256,7 +257,7 @@ class DevEnvironmentSetup:
                 "-U",
                 db_config["username"],
                 "-d",
-                db_config["database"],  # Connect to actual target database
+                "postgres",  # Connect to default postgres database first
                 "-c",
                 "SELECT version();",
             ]
@@ -267,14 +268,40 @@ class DevEnvironmentSetup:
 
             try:
                 result = subprocess.run(
-                    test_cmd, capture_output=True, text=True, env=env, timeout=10
+                    server_test_cmd, capture_output=True, text=True, env=env, timeout=10
                 )
 
                 if result.returncode == 0:
-                    print("✅ PostgreSQL server connection successful (via psql)")
+                    print("✅ PostgreSQL server connection successful")
                     print(
                         f"📊 Server info: {result.stdout.split()[1] if result.stdout else 'Unknown'}"
                     )
+                    
+                    # Step 2: Check if target database exists (don't fail if it doesn't)
+                    print(f"🔍 Checking if target database '{db_config['database']}' exists...")
+                    target_db_test_cmd = [
+                        "psql",
+                        "-h",
+                        db_config["host"],
+                        "-p",
+                        db_config["port"],
+                        "-U",
+                        db_config["username"],
+                        "-d",
+                        db_config["database"],  # Try to connect to target database
+                        "-c",
+                        "SELECT 1;",
+                    ]
+                    
+                    target_result = subprocess.run(
+                        target_db_test_cmd, capture_output=True, text=True, env=env, timeout=10
+                    )
+                    
+                    if target_result.returncode == 0:
+                        print(f"✅ Target database '{db_config['database']}' exists and is accessible")
+                    else:
+                        print(f"ℹ️  Target database '{db_config['database']}' does not exist (will be created in next step)")
+                    
                     return True
                 else:
                     print("❌ PostgreSQL server connection failed")

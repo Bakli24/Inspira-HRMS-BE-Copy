@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.admin.dependencies.auth import get_current_admin_user, require_admin
@@ -16,8 +16,9 @@ from src.services.scheduler_service import (
     scheduler_service,
 )
 
+from src.utils.template_helpers import get_templates
 router = APIRouter()
-templates = Jinja2Templates(directory="src/admin/templates")
+templates = get_templates()
 
 
 @router.get("/schedule", response_class=HTMLResponse)
