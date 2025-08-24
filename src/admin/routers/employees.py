@@ -3,9 +3,11 @@
 from datetime import datetime
 from uuid import UUID
 
+import bcrypt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -25,6 +27,11 @@ from src.services.audit_service import AuditService
 router = APIRouter()
 templates = Jinja2Templates(directory="src/admin/templates")
 logger = get_logger(__name__)
+
+
+class SetPasswordRequest(BaseModel):
+    """Request model for setting employee password"""
+    password: str = Field(..., min_length=8, max_length=128, description="New password for the employee")
 
 
 async def sync_employee_role_flags(employee: Employee, db: AsyncSession):
@@ -588,3 +595,64 @@ async def revoke_role_from_employee(
         await db.rollback()
         logger.error(f"Error revoking role: {e}")
         raise HTTPException(status_code=500, detail="Failed to revoke role")
+
+
+@router.post("/{employee_id}/set-password")
+async def set_employee_password(
+    employee_id: str,
+    password_data: SetPasswordRequest,
+    request: Request,
+    current_user: Employee = Depends(require_admin),
+    db: AsyncSession = Depends(get_async_session),
+):
+    """Set password for an employee"""
+    try:
+        # Verify employee exists
+        employee = await db.get(Employee, employee_id)
+        if not employee:
+            raise HTTPException(status_code=404, detail="Employee not found")
+
+        # Hash the new password
+        password_hash = bcrypt.hashpw(password_data.password.encode(), bcrypt.gensalt()).decode()
+
+        # Update employee password
+        employee.password_hash = password_hash
+        employee.is_password_set = True
+        employee.password_reset_token = None
+        employee.password_reset_expires = None
+
+        # Audit password change
+        await AuditService.log_data_access(
+            db=db,
+            employee_id=str(current_user.id),
+            action=AuditActionEnum.UPDATE,
+            resource_type="employee_password",
+            resource_id=employee_id,
+            module=ModuleEnum.USER_MANAGEMENT,
+            request=request,
+            details={
+                "action": "password_set",
+                "target_employee": employee.full_name,
+                "target_employee_id": employee_id,
+                "set_by": current_user.full_name,
+                "timestamp": datetime.utcnow().isoformat(),
+            },
+        )
+
+        await db.commit()
+
+        logger.info(f"Password set for employee {employee.full_name} ({employee_id}) by admin {current_user.full_name}")
+
+        return JSONResponse(
+            content={
+                "success": True,
+                "message": f"Password successfully set for {employee.full_name}",
+            }
+        )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        await db.rollback()
+        logger.error(f"Error setting employee password: {e}")
+        raise HTTPException(status_code=500, detail="Failed to set password") from e

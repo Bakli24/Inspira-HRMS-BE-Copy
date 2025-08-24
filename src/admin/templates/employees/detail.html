@@ -18,6 +18,10 @@
             <i class="fas fa-users"></i>
             Manager & HR Assignments
         </a>
+        <button class="btn btn-warning" onclick="showSetPasswordModal('{{ employee.id }}', '{{ employee.full_name }}')">
+            <i class="fas fa-key"></i>
+            Set Password
+        </button>
         <button class="btn btn-primary" onclick="editEmployee('{{ employee.id }}')">
             <i class="fas fa-edit"></i>
             Edit Employee
@@ -414,59 +418,137 @@
     </div>
 </div>
 
+<!-- Set Password Modal -->
+<div id="setPasswordModal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3><i class="fas fa-key text-warning"></i> Set Password</h3>
+            <button type="button" class="close" onclick="closeSetPasswordModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p>Set a new password for <strong id="employeeNameForPassword"></strong>:</p>
+            <form id="setPasswordForm">
+                <div class="form-group">
+                    <label for="newPassword" class="form-label">
+                        New Password <span class="text-danger">*</span>
+                    </label>
+                    <input type="password" 
+                           id="newPassword" 
+                           name="password" 
+                           class="form-control" 
+                           placeholder="Enter new password"
+                           minlength="8"
+                           required>
+                    <div class="password-strength-indicator">
+                        <div class="strength-bar">
+                            <div class="strength-fill"></div>
+                        </div>
+                        <small class="strength-text">Password strength: <span>Weak</span></small>
+                    </div>
+                    <small class="text-muted">Minimum 8 characters required</small>
+                </div>
+                <div class="form-group">
+                    <label for="confirmPassword" class="form-label">
+                        Confirm Password <span class="text-danger">*</span>
+                    </label>
+                    <input type="password" 
+                           id="confirmPassword" 
+                           class="form-control" 
+                           placeholder="Confirm new password"
+                           required>
+                    <small id="passwordMatchMessage" class="text-muted"></small>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="closeSetPasswordModal()">Cancel</button>
+            <button type="button" class="btn btn-warning" id="confirmSetPasswordBtn" onclick="confirmSetPassword()" disabled>
+                <i class="fas fa-key"></i> Set Password
+            </button>
+        </div>
+    </div>
+</div>
+
 <style>
-#assignRoleModal.modal,
-#revokeRoleModal.modal {
+/* Modal Overlay - High specificity to override any conflicts */
+.modal#assignRoleModal,
+.modal#revokeRoleModal,
+.modal#setPasswordModal {
     position: fixed !important;
-    z-index: 1050 !important;
+    z-index: 9999 !important;
     top: 0 !important;
     left: 0 !important;
-    right: 0 !important;
-    bottom: 0 !important;
-    inset: 0 !important;
     width: 100vw !important;
     height: 100vh !important;
-    background-color: rgba(0, 0, 0, 0.5) !important;
+    background: rgba(0, 0, 0, 0.6) !important;
     display: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+}
+
+.modal#assignRoleModal.show,
+.modal#revokeRoleModal.show,
+.modal#setPasswordModal.show {
+    display: flex !important;
     align-items: center !important;
     justify-content: center !important;
-    padding: var(--space-4) !important;
-    box-sizing: border-box !important;
-    margin: 0 !important;
-    transform: none !important;
-    translate: none !important;
 }
 
-#assignRoleModal.modal.show,
-#revokeRoleModal.modal.show {
-    display: flex !important;
-}
-
-#assignRoleModal .modal-content,
-#revokeRoleModal .modal-content {
-    background: var(--bg-surface) !important;
-    border: 1px solid var(--border-default) !important;
-    padding: 0 !important;
-    border-radius: var(--radius-lg) !important;
+/* Modal Content - Centered positioning */
+.modal#assignRoleModal .modal-content,
+.modal#revokeRoleModal .modal-content,
+.modal#setPasswordModal .modal-content {
+    background: white !important;
+    border: 1px solid #e5e7eb !important;
+    border-radius: 12px !important;
     width: 90% !important;
-    max-width: 600px !important;
-    box-shadow: var(--shadow-xl) !important;
-    max-height: calc(100vh - 3rem) !important;
-    overflow-y: auto !important;
-    position: relative !important;
+    max-width: 500px !important;
+    max-height: 90vh !important;
     margin: 0 !important;
-    flex-shrink: 0 !important;
-    transform: translateX(0) translateY(0) !important;
+    padding: 0 !important;
+    position: relative !important;
+    overflow: hidden !important;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    transform: none !important;
+    animation: modalSlideIn 0.3s ease-out !important;
+}
+
+@keyframes modalSlideIn {
+    from {
+        opacity: 0;
+        transform: scale(0.9) translateY(-20px);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+/* Responsive modal sizing */
+@media (max-width: 640px) {
+    .modal#assignRoleModal .modal-content,
+    .modal#revokeRoleModal .modal-content,
+    .modal#setPasswordModal .modal-content {
+        width: 95% !important;
+        max-width: 95% !important;
+        margin: 1rem !important;
+    }
 }
 
 .modal-header {
-    padding: var(--space-4) var(--space-6);
+    padding: 1.5rem 2rem;
     border-bottom: 1px solid var(--border-default);
     display: flex;
     justify-content: space-between;
     align-items: center;
     background: var(--bg-subtle);
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    flex-shrink: 0;
 }
 
 .modal-header h3 {
@@ -480,19 +562,22 @@
 }
 
 .modal-body {
-    padding: var(--space-6);
+    padding: 2rem;
     color: var(--text-primary);
     background: var(--bg-surface);
+    flex: 1;
+    overflow-y: auto;
 }
 
 .modal-footer {
-    padding: var(--space-4) var(--space-6);
+    padding: 1.5rem 2rem;
     border-top: 1px solid var(--border-default);
     display: flex;
     justify-content: flex-end;
-    gap: var(--space-2);
+    gap: 0.75rem;
     background: var(--bg-subtle);
     border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    flex-shrink: 0;
 }
 
 .close {
@@ -685,6 +770,88 @@
     display: flex;
     gap: var(--space-2);
 }
+
+/* Password Modal Specific Styling */
+#setPasswordModal .form-group {
+    margin-bottom: 1.5rem;
+}
+
+#setPasswordModal .form-group:last-child {
+    margin-bottom: 0;
+}
+
+#setPasswordModal .form-label {
+    font-weight: 600;
+    color: var(--text-primary);
+    font-size: 0.875rem;
+    margin-bottom: 0.5rem;
+    display: block;
+}
+
+#setPasswordModal .form-control {
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border: 2px solid var(--border-default);
+    border-radius: 8px;
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: 0.95rem;
+    transition: all 0.2s ease;
+    font-family: inherit;
+}
+
+#setPasswordModal .form-control:focus {
+    border-color: var(--color-primary);
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+    background: var(--bg-surface);
+}
+
+#setPasswordModal .form-control::placeholder {
+    color: var(--text-muted);
+    opacity: 0.7;
+}
+
+#setPasswordModal .password-strength-indicator {
+    margin-top: 0.75rem;
+}
+
+#setPasswordModal .strength-bar {
+    width: 100%;
+    height: 4px;
+    background: #e5e7eb;
+    border-radius: 2px;
+    overflow: hidden;
+    margin-bottom: 0.5rem;
+}
+
+#setPasswordModal .strength-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 2px;
+    transition: all 0.3s ease;
+}
+
+#setPasswordModal .strength-text {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    font-weight: 500;
+}
+
+#setPasswordModal .text-success {
+    color: #059669 !important;
+    font-weight: 500;
+}
+
+#setPasswordModal .text-danger {
+    color: #dc2626 !important;
+    font-weight: 500;
+}
+
+#setPasswordModal .text-muted {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+}
 </style>
 {% endblock %}
 
@@ -693,6 +860,7 @@
 let currentEmployeeId = null;
 let selectedRoleId = null;
 let roleToRevoke = null;
+let passwordEmployeeId = null;
 
 function viewRole(roleId) {
     window.location.href = `/admin/roles/${roleId}`;
@@ -948,6 +1116,7 @@ function showAlert(type, message) {
 document.addEventListener('click', function(event) {
     const assignModal = document.getElementById('assignRoleModal');
     const revokeModal = document.getElementById('revokeRoleModal');
+    const passwordModal = document.getElementById('setPasswordModal');
 
     if (event.target === assignModal) {
         closeAssignRoleModal();
@@ -955,12 +1124,186 @@ document.addEventListener('click', function(event) {
     if (event.target === revokeModal) {
         closeRevokeRoleModal();
     }
+    if (event.target === passwordModal) {
+        closeSetPasswordModal();
+    }
 });
 
 document.addEventListener('keydown', function(event) {
     if (event.key === 'Escape') {
         closeAssignRoleModal();
         closeRevokeRoleModal();
+        closeSetPasswordModal();
+    }
+});
+
+// Set Password Functions
+function showSetPasswordModal(employeeId, employeeName) {
+    console.log('Opening set password modal for employee:', employeeId, employeeName);
+    passwordEmployeeId = employeeId;
+    
+    document.getElementById('employeeNameForPassword').textContent = employeeName;
+    document.getElementById('setPasswordModal').classList.add('show');
+    
+    // Reset form
+    document.getElementById('setPasswordForm').reset();
+    document.getElementById('confirmSetPasswordBtn').disabled = true;
+    
+    // Reset password strength indicator
+    const strengthFill = document.querySelector('#setPasswordModal .strength-fill');
+    const strengthText = document.querySelector('#setPasswordModal .strength-text span');
+    if (strengthFill) {
+        strengthFill.style.width = '0%';
+        strengthText.textContent = 'Weak';
+    }
+}
+
+function closeSetPasswordModal() {
+    document.getElementById('setPasswordModal').classList.remove('show');
+    passwordEmployeeId = null;
+    document.getElementById('setPasswordForm').reset();
+}
+
+async function confirmSetPassword() {
+    const newPassword = document.getElementById('newPassword').value;
+    const confirmPassword = document.getElementById('confirmPassword').value;
+    
+    if (!newPassword || !confirmPassword) {
+        showAlert('error', 'Please fill in both password fields');
+        return;
+    }
+    
+    if (newPassword !== confirmPassword) {
+        showAlert('error', 'Passwords do not match');
+        return;
+    }
+    
+    if (newPassword.length < 8) {
+        showAlert('error', 'Password must be at least 8 characters long');
+        return;
+    }
+    
+    const confirmBtn = document.getElementById('confirmSetPasswordBtn');
+    confirmBtn.disabled = true;
+    confirmBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Setting Password...';
+    
+    try {
+        const response = await fetchWithCSRF(`/admin/employees/${passwordEmployeeId}/set-password`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ password: newPassword })
+        });
+        
+        console.log('Set password response status:', response.status);
+        
+        if (!response.ok) {
+            if (response.status === 302) {
+                console.error('Authentication required - redirecting to login');
+                window.location.href = '/admin/login';
+                return;
+            }
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            showAlert('success', data.message);
+            closeSetPasswordModal();
+        } else {
+            showAlert('error', data.message);
+        }
+        
+    } catch (error) {
+        console.error('Error setting password:', error);
+        showAlert('error', 'Failed to set password. Please try again.');
+    } finally {
+        confirmBtn.disabled = false;
+        confirmBtn.innerHTML = '<i class="fas fa-key"></i> Set Password';
+    }
+}
+
+// Password strength checker for set password modal
+document.addEventListener('DOMContentLoaded', function() {
+    const newPasswordInput = document.getElementById('newPassword');
+    const confirmPasswordInput = document.getElementById('confirmPassword');
+    const strengthFill = document.querySelector('#setPasswordModal .strength-fill');
+    const strengthText = document.querySelector('#setPasswordModal .strength-text span');
+    const confirmBtn = document.getElementById('confirmSetPasswordBtn');
+    const passwordMatchMessage = document.getElementById('passwordMatchMessage');
+    
+    if (newPasswordInput) {
+        newPasswordInput.addEventListener('input', function() {
+            const password = this.value;
+            
+            let score = 0;
+            let feedback = 'Weak';
+            let color = '#f85149';
+            
+            // Length check
+            if (password.length >= 8) score += 1;
+            if (password.length >= 12) score += 1;
+            
+            // Character variety
+            if (/[a-z]/.test(password)) score += 1;
+            if (/[A-Z]/.test(password)) score += 1;
+            if (/[0-9]/.test(password)) score += 1;
+            if (/[^a-zA-Z0-9]/.test(password)) score += 1;
+            
+            // Set strength level
+            if (score >= 5) {
+                feedback = 'Very Strong';
+                color = '#2ea043';
+            } else if (score >= 4) {
+                feedback = 'Strong';
+                color = '#2ea043';
+            } else if (score >= 3) {
+                feedback = 'Medium';
+                color = '#d29922';
+            } else if (score >= 2) {
+                feedback = 'Fair';
+                color = '#d29922';
+            }
+            
+            if (strengthFill) {
+                strengthFill.style.width = `${(score / 6) * 100}%`;
+                strengthFill.style.backgroundColor = color;
+            }
+            if (strengthText) {
+                strengthText.textContent = feedback;
+                strengthText.style.color = color;
+            }
+            
+            checkPasswordMatch();
+        });
+    }
+    
+    if (confirmPasswordInput) {
+        confirmPasswordInput.addEventListener('input', checkPasswordMatch);
+    }
+    
+    function checkPasswordMatch() {
+        const newPassword = newPasswordInput?.value || '';
+        const confirmPassword = confirmPasswordInput?.value || '';
+        
+        if (confirmPassword.length > 0) {
+            if (newPassword === confirmPassword) {
+                passwordMatchMessage.textContent = '✓ Passwords match';
+                passwordMatchMessage.className = 'text-success';
+                confirmBtn.disabled = newPassword.length < 8;
+            } else {
+                passwordMatchMessage.textContent = '✗ Passwords do not match';
+                passwordMatchMessage.className = 'text-danger';
+                confirmBtn.disabled = true;
+            }
+        } else {
+            passwordMatchMessage.textContent = '';
+            confirmBtn.disabled = true;
+        }
     }
 });
 
