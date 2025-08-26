@@ -1,4 +1,5 @@
 from datetime import timedelta
+import logging
 
 import bcrypt
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -10,7 +11,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from src.api.v1.dependencies.auth import get_current_user
+from src.api.v1.dependencies.auth import get_current_user, get_current_admin_user
 from src.core.config import get_settings
 from src.core.enums import AuditActionEnum
 from src.core.security import create_access_token, verify_token, verify_password
@@ -35,9 +36,22 @@ from src.utils.input_sanitizer import input_sanitizer
 from src.utils.response_handler import APIResponse, handle_service_errors
 from src.utils.validators import CommonValidators as validate
 
+# SSO Authentication imports
+from src.core.azure_auth import validate_azure_id_token, AzureADError
+from src.services.sso_service import SSOService
+from src.schemas.sso_schemas import (
+    SSOLoginRequest,
+    SSOLoginResponse,
+    SSOCallbackRequest,
+    UserProvisionRequest,
+    UserProvisionResponse,
+    SSOErrorResponse,
+)
+
 router = APIRouter()
 security = HTTPBearer()
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 # Rate limiter instance
 limiter = Limiter(key_func=get_remote_address)
@@ -750,3 +764,191 @@ async def get_organization_structure(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to get organization structure: {str(e)}",
         )
+
+
+
+
+@router.post("/sso/login", response_model=SSOLoginResponse)
+@limiter.limit("10 per minute")
+@handle_service_errors("SSO login")
+async def sso_login(
+    request: Request,
+    login_data: SSOLoginRequest,
+    db: AsyncSession = Depends(get_async_session),
+):
+    """Exchange Azure AD ID token for internal JWT token"""
+    
+    try:
+        # Validate Azure AD ID token
+        user_info = await validate_azure_id_token(login_data.id_token)
+        
+        # Initialize SSO service
+        sso_service = SSOService(db)
+        
+        # Provision or update user
+        user, is_new_user = await sso_service.provision_user_from_sso(user_info)
+        
+        # Validate user has system access
+        if not await sso_service.validate_sso_user_access(user):
+            audit_service = AuditService(db)
+            await audit_service.log_authentication(
+                employee_id=str(user.id),
+                action=AuditActionEnum.LOGIN,
+                result="FAILED",
+                request=request,
+                details={
+                    "email": user.email,
+                    "reason": "SSO user access denied",
+                    "auth_method": "azure_ad",
+                },
+            )
+            
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="SSO access denied for this user"
+            )
+        
+        # Create internal JWT token
+        expires_delta = timedelta(minutes=settings.access_token_expire_minutes)
+        access_token = create_access_token(subject=str(user.id), expires_delta=expires_delta)
+        
+        # Audit successful SSO login
+        audit_service = AuditService(db)
+        await audit_service.log_authentication(
+            employee_id=str(user.id),
+            action=AuditActionEnum.LOGIN,
+            result="SUCCESS",
+            request=request,
+            details={
+                "email": user.email,
+                "name": user.full_name,
+                "auth_method": "azure_ad",
+                "is_new_user": is_new_user,
+                "sso_groups": user.sso_groups,
+                "token_expires_in": settings.access_token_expire_minutes,
+            },
+        )
+        
+        # Prepare user response data
+        user_data = sso_service.prepare_user_response_data(user)
+        
+        return SSOLoginResponse(
+            access_token=access_token,
+            expires_in=settings.access_token_expire_minutes * 60,
+            user=user_data,
+        )
+        
+    except AzureADError as e:
+        # Audit failed SSO attempt
+        audit_service = AuditService(db)
+        await audit_service.log_authentication(
+            employee_id=None,
+            action=AuditActionEnum.LOGIN,
+            result="FAILED",
+            request=request,
+            details={
+                "reason": "Azure AD token validation failed",
+                "error": str(e),
+                "auth_method": "azure_ad",
+            },
+        )
+        
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Azure AD authentication failed: {str(e)}"
+        )
+    
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+    
+    except Exception as e:
+        logger.error(f"SSO login failed: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="SSO login failed"
+        )
+
+
+@router.post("/sso/callback", response_model=SSOLoginResponse)
+@limiter.limit("10 per minute")
+@handle_service_errors("SSO callback")
+async def sso_callback(
+    request: Request,
+    callback_data: SSOCallbackRequest,
+    db: AsyncSession = Depends(get_async_session),
+):
+    """Handle OAuth redirect callback (optional - for authorization code flow)"""
+    
+    # This endpoint would be used if implementing OAuth authorization code flow
+    # For now, we're focusing on the ID token flow
+    
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail="OAuth callback flow not implemented. Use /sso/login with ID token instead."
+    )
+
+
+@router.post("/sso/provision-user", response_model=UserProvisionResponse)
+@handle_service_errors("SSO user provisioning")
+async def provision_sso_user(
+    provision_data: UserProvisionRequest,
+    current_user: Employee = Depends(get_current_admin_user),  # Admin only
+    db: AsyncSession = Depends(get_async_session),
+):
+    """Create or update user from SSO data (internal use)"""
+    
+    try:
+        # Convert request data to SSO format
+        sso_data = {
+            "work_email": provision_data.work_email,
+            "first_name": provision_data.first_name,
+            "last_name": provision_data.last_name,
+            "display_name": provision_data.display_name,
+            "azure_ad_object_id": provision_data.azure_ad_object_id,
+            "sso_groups": provision_data.sso_groups,
+        }
+        
+        # Initialize SSO service
+        sso_service = SSOService(db)
+        
+        # Provision user
+        user, is_new_user = await sso_service.provision_user_from_sso(sso_data)
+        
+        # Prepare response
+        user_data = sso_service.prepare_user_response_data(user)
+        roles = sso_service._get_user_roles_list(user)
+        
+        return UserProvisionResponse(
+            user=user_data,
+            is_new_user=is_new_user,
+            roles=roles,
+        )
+        
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+    
+    except Exception as e:
+        logger.error(f"SSO user provisioning failed: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="User provisioning failed"
+        )
+
+
+@router.get("/sso/config")
+async def get_sso_config():
+    """Get SSO configuration information"""
+    
+    return {
+        "sso_enabled": settings.sso_enabled,
+        "auto_provisioning": settings.sso_auto_provisioning,
+        "default_role": settings.sso_default_role,
+        "supported_providers": ["azure_ad"],
+        "azure_tenant_id": settings.azure_tenant_id if settings.sso_enabled else None,
+    }

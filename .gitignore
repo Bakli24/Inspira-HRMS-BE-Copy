@@ -238,3 +238,4 @@ vault
 
 # Web scraping cookies and temporary files
 cookies.txt
+alembic/versions/*.backup

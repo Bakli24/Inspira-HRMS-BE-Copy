@@ -79,6 +79,17 @@ class Settings(BaseSettings):
     oracle_username: str = Field(default="", alias="ORACLE_USERNAME")
     oracle_password: str = Field(default="", alias="ORACLE_PASSWORD")
 
+    # Azure AD Configuration
+    azure_client_id: str = Field(default="", alias="AZURE_CLIENT_ID")
+    azure_client_secret: str = Field(default="", alias="AZURE_CLIENT_SECRET")
+    azure_tenant_id: str = Field(default="", alias="AZURE_TENANT_ID")
+    azure_authority: str = Field(default="", alias="AZURE_AUTHORITY")
+
+    # SSO Configuration
+    sso_enabled: bool = Field(default=False, alias="SSO_ENABLED")
+    sso_auto_provisioning: bool = Field(default=True, alias="SSO_AUTO_PROVISIONING")
+    sso_default_role: str = Field(default="employee", alias="SSO_DEFAULT_ROLE")
+
     @validator("media_root")
     def validate_media_root(cls, v):
         """Ensure media directory exists"""
