@@ -72,10 +72,12 @@ class Employee(Base):
     last_login: Mapped[datetime | None] = mapped_column(DateTime)
     login_attempts: Mapped[int] = mapped_column(default=0)
     is_locked: Mapped[bool] = mapped_column(Boolean, default=False)
-    
+
     # SSO Authentication fields
     azure_ad_object_id: Mapped[str | None] = mapped_column(String(100), unique=True, index=True)
-    auth_method: Mapped[str | None] = mapped_column(String(20), default="password")  # password, azure_ad
+    auth_method: Mapped[str | None] = mapped_column(
+        String(20), default="password"
+    )  # password, azure_ad
     sso_groups: Mapped[list[str] | None] = mapped_column(ARRAY(String))
 
     # Demographics
