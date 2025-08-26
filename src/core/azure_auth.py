@@ -43,33 +43,72 @@ class AzureADTokenValidator:
         self._jwks_cache = None
         self._jwks_cache_expires = None
 
-    async def get_azure_jwks(self) -> Dict[str, Any]:
+    async def get_azure_jwks(self, force_refresh: bool = False) -> Dict[str, Any]:
         """Get Azure AD public keys for token validation"""
 
-        # Check cache first
+        # Check cache first (unless force refresh)
         if (
-            self._jwks_cache
+            not force_refresh
+            and self._jwks_cache
             and self._jwks_cache_expires
             and datetime.utcnow() < self._jwks_cache_expires
         ):
             return self._jwks_cache
 
-        jwks_url = f"https://login.microsoftonline.com/{self.tenant_id}/discovery/v2.0/keys"
+        # Try multiple JWKS endpoints to handle key rotation and different token issuers
+        jwks_urls = [
+            # Microsoft Identity Platform v2.0 endpoints
+            f"https://login.microsoftonline.com/{self.tenant_id}/discovery/v2.0/keys",
+            f"https://login.microsoftonline.com/{self.tenant_id}/discovery/keys",
+            "https://login.microsoftonline.com/common/discovery/v2.0/keys",
+            "https://login.microsoftonline.com/common/discovery/keys",
+            # STS (Security Token Service) endpoints for v1.0 tokens
+            f"https://login.windows.net/{self.tenant_id}/discovery/keys",
+            "https://login.windows.net/common/discovery/keys",
+            # Alternative STS endpoints
+            f"https://sts.windows.net/{self.tenant_id}/discovery/keys",
+            "https://sts.windows.net/common/discovery/keys"
+        ]
 
-        try:
-            async with httpx.AsyncClient() as client:
-                response = await client.get(jwks_url, timeout=10)
-                response.raise_for_status()
+        all_keys = []
+        last_error = None
 
-                self._jwks_cache = response.json()
-                # Cache for 24 hours
-                self._jwks_cache_expires = datetime.utcnow() + timedelta(hours=24)
+        async with httpx.AsyncClient() as client:
+            for jwks_url in jwks_urls:
+                try:
+                    response = await client.get(jwks_url, timeout=10)
+                    response.raise_for_status()
+                    
+                    jwks_data = response.json()
+                    keys = jwks_data.get("keys", [])
+                    all_keys.extend(keys)
+                    
+                    logger.info(f"Fetched {len(keys)} keys from {jwks_url}")
+                    
+                except Exception as e:
+                    logger.warning(f"Failed to fetch from {jwks_url}: {str(e)}")
+                    last_error = e
+                    continue
 
-                return self._jwks_cache
+        if not all_keys:
+            logger.error(f"Failed to fetch Azure AD JWKS from all endpoints")
+            raise AzureADError(f"Failed to fetch Azure AD public keys: {str(last_error)}")
 
-        except Exception as e:
-            logger.error(f"Failed to fetch Azure AD JWKS: {str(e)}")
-            raise AzureADError(f"Failed to fetch Azure AD public keys: {str(e)}")
+        # Remove duplicate keys based on kid
+        unique_keys = {}
+        for key in all_keys:
+            kid = key.get("kid")
+            if kid:
+                unique_keys[kid] = key
+
+        combined_jwks = {"keys": list(unique_keys.values())}
+        
+        # Cache for 1 hour (shorter cache to handle key rotation better)
+        self._jwks_cache = combined_jwks
+        self._jwks_cache_expires = datetime.utcnow() + timedelta(hours=1)
+        
+        logger.info(f"Combined JWKS cache updated with {len(unique_keys)} unique keys")
+        return combined_jwks
 
     def get_key_from_jwks(self, jwks: Dict[str, Any], kid: str) -> Optional[Dict[str, Any]]:
         """Extract specific key from JWKS by key ID"""
@@ -105,8 +144,19 @@ class AzureADTokenValidator:
             jwks = await self.get_azure_jwks()
             key_data = self.get_key_from_jwks(jwks, kid)
 
+            # If key not found, force refresh from all endpoints and try again
             if not key_data:
-                raise AzureADError(f"Key ID {kid} not found in Azure AD JWKS")
+                logger.info(f"Key ID {kid} not found in cached JWKS, refreshing from all endpoints...")
+                
+                # Force refresh from all JWKS endpoints
+                jwks = await self.get_azure_jwks(force_refresh=True)
+                key_data = self.get_key_from_jwks(jwks, kid)
+                
+                if not key_data:
+                    # Log available keys for debugging
+                    available_keys = [key.get("kid") for key in jwks.get("keys", []) if key.get("kid")]
+                    logger.error(f"Key ID {kid} not found. Available keys: {available_keys[:5]}...")
+                    raise AzureADError(f"Token signed with rotated key '{kid}'. Please refresh your authentication session. This usually happens when Azure AD rotates signing keys and your token is from before the rotation.")
 
             # Convert JWK to PEM format for PyJWT
             public_key = jwt.algorithms.RSAAlgorithm.from_jwk(key_data)
