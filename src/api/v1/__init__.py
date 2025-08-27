@@ -76,6 +76,34 @@ async def detailed_health_check(db: AsyncSession = Depends(get_async_session)):
             "status": "degraded",
             "message": "Redis unavailable - using database fallback",
         }
+    
+    # Check Azure JWKS cache status
+    try:
+        from src.core.azure_auth import azure_validator
+        jwks_info = azure_validator.get_jwks_cache_info()
+        
+        # Determine JWKS health status
+        jwks_status = "healthy"
+        jwks_message = "JWKS cache operating normally"
+        
+        if not jwks_info.get('memory_cache_active'):
+            jwks_status = "degraded"
+            jwks_message = "JWKS not cached - will fetch on next request"
+        elif jwks_info.get('time_until_expiry') and jwks_info.get('time_until_expiry') < 0:
+            jwks_status = "degraded" 
+            jwks_message = "JWKS cache expired - will refresh on next request"
+        
+        health_status["services"]["azure_jwks"] = {
+            "status": jwks_status,
+            "message": jwks_message,
+            "cache_info": jwks_info
+        }
+        
+    except Exception as e:
+        health_status["services"]["azure_jwks"] = {
+            "status": "unknown",
+            "message": f"Unable to check JWKS status: {str(e)}",
+        }
 
     # Check scheduler service
     try:

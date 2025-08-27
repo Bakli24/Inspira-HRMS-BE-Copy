@@ -217,6 +217,10 @@ class CacheKeys:
     # Dashboard cache keys
     DASHBOARD_STATS = "dashboard:stats:{user_id}"
     ATTENDANCE_SUMMARY = "attendance:summary:{employee_id}:{date}"
+    
+    # Azure AD JWKS cache keys
+    AZURE_JWKS = "azure_jwks_combined"
+    AZURE_JWKS_METRICS = "azure_jwks_metrics"
 
     @staticmethod
     def format_key(template: str, **kwargs) -> str:
@@ -235,3 +239,7 @@ class CacheTTL:
     SHIFT_CONFIG = timedelta(minutes=30)
     DASHBOARD_STATS = timedelta(minutes=2)
     ATTENDANCE_SUMMARY = timedelta(minutes=5)
+    
+    # Azure AD JWKS cache TTL
+    AZURE_JWKS = timedelta(hours=6)
+    AZURE_JWKS_METRICS = timedelta(hours=1)

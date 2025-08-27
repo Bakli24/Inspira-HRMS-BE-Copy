@@ -12,6 +12,7 @@ from jose import JWTError
 from msal import ConfidentialClientApplication
 
 from src.core.config import get_settings
+from src.services.cache_service import get_cache_service
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -39,22 +40,62 @@ class AzureADTokenValidator:
             authority=self.settings.azure_authority,
         )
 
-        # Cache for JWKs (JSON Web Keys)
+        # Cache for JWKs (JSON Web Keys) - in-memory fallback
         self._jwks_cache = None
         self._jwks_cache_expires = None
+        
+        # Redis cache service for persistent caching
+        self._cache_service = get_cache_service()
+        
+        # Cache configuration
+        self.JWKS_CACHE_DURATION = timedelta(hours=6)  # Extended from 1 hour
+        self.JWKS_CACHE_KEY = "azure_jwks_combined"
+        self.JWKS_REFRESH_THRESHOLD = timedelta(minutes=30)  # Refresh if expires within 30 min
 
     async def get_azure_jwks(self, force_refresh: bool = False) -> Dict[str, Any]:
-        """Get Azure AD public keys for token validation"""
-
-        # Check cache first (unless force refresh)
+        """Get Azure AD public keys for token validation with Redis caching"""
+        
+        # Try Redis cache first (unless force refresh)
+        if not force_refresh:
+            try:
+                cached_data = await self._cache_service.get(self.JWKS_CACHE_KEY)
+                if cached_data and isinstance(cached_data, dict):
+                    # Check if we need to refresh soon (background refresh)
+                    cache_expires = cached_data.get('expires_at')
+                    if cache_expires:
+                        expires_dt = datetime.fromisoformat(cache_expires)
+                        time_until_expiry = expires_dt - datetime.utcnow()
+                        
+                        # If cache is still valid, return it
+                        if time_until_expiry > timedelta(0):
+                            logger.debug(f"JWKS cache hit from Redis, expires in {time_until_expiry}")
+                            
+                            # Schedule background refresh if close to expiry
+                            if time_until_expiry < self.JWKS_REFRESH_THRESHOLD:
+                                logger.info(f"JWKS cache expires soon, scheduling background refresh")
+                                asyncio.create_task(self._background_refresh_jwks())
+                            
+                            return cached_data.get('jwks', {})
+            except Exception as e:
+                logger.warning(f"Redis JWKS cache read failed: {e}")
+        
+        # Fallback to in-memory cache if Redis failed
         if (
             not force_refresh
             and self._jwks_cache
             and self._jwks_cache_expires
             and datetime.utcnow() < self._jwks_cache_expires
         ):
+            logger.debug("JWKS cache hit from memory")
             return self._jwks_cache
-
+        
+        # Fetch fresh JWKS data
+        logger.info("Fetching fresh JWKS data from Azure endpoints")
+        return await self._fetch_fresh_jwks()
+    
+    async def _fetch_fresh_jwks(self) -> Dict[str, Any]:
+        """Fetch fresh JWKS data from all Azure endpoints"""
+        
         # Try multiple JWKS endpoints to handle key rotation and different token issuers
         jwks_urls = [
             # Microsoft Identity Platform v2.0 endpoints
@@ -72,6 +113,7 @@ class AzureADTokenValidator:
 
         all_keys = []
         last_error = None
+        successful_fetches = 0
 
         async with httpx.AsyncClient() as client:
             for jwks_url in jwks_urls:
@@ -82,6 +124,7 @@ class AzureADTokenValidator:
                     jwks_data = response.json()
                     keys = jwks_data.get("keys", [])
                     all_keys.extend(keys)
+                    successful_fetches += 1
                     
                     logger.info(f"Fetched {len(keys)} keys from {jwks_url}")
                     
@@ -103,12 +146,71 @@ class AzureADTokenValidator:
 
         combined_jwks = {"keys": list(unique_keys.values())}
         
-        # Cache for 1 hour (shorter cache to handle key rotation better)
-        self._jwks_cache = combined_jwks
-        self._jwks_cache_expires = datetime.utcnow() + timedelta(hours=1)
+        logger.info(f"Successfully fetched {len(unique_keys)} unique JWKS keys from {successful_fetches} endpoints")
         
-        logger.info(f"Combined JWKS cache updated with {len(unique_keys)} unique keys")
+        # Cache the results
+        await self._cache_jwks(combined_jwks)
+        
         return combined_jwks
+    
+    async def _cache_jwks(self, jwks_data: Dict[str, Any]) -> None:
+        """Cache JWKS data in both Redis and memory"""
+        
+        expires_at = datetime.utcnow() + self.JWKS_CACHE_DURATION
+        
+        # Store in memory cache as fallback
+        self._jwks_cache = jwks_data
+        self._jwks_cache_expires = expires_at
+        
+        # Store in Redis with metadata
+        try:
+            cache_payload = {
+                'jwks': jwks_data,
+                'expires_at': expires_at.isoformat(),
+                'cached_at': datetime.utcnow().isoformat(),
+                'key_count': len(jwks_data.get('keys', []))
+            }
+            
+            await self._cache_service.set(
+                self.JWKS_CACHE_KEY, 
+                cache_payload, 
+                self.JWKS_CACHE_DURATION
+            )
+            
+            logger.info(f"JWKS cached in Redis for {self.JWKS_CACHE_DURATION}")
+            
+        except Exception as e:
+            logger.warning(f"Failed to cache JWKS in Redis: {e}")
+    
+    async def _background_refresh_jwks(self) -> None:
+        """Background task to refresh JWKS before expiry"""
+        
+        try:
+            logger.info("Starting background JWKS refresh")
+            fresh_jwks = await self._fetch_fresh_jwks()
+            logger.info("Background JWKS refresh completed successfully")
+            
+        except Exception as e:
+            logger.error(f"Background JWKS refresh failed: {e}")
+    
+    def get_jwks_cache_info(self) -> Dict[str, Any]:
+        """Get information about current JWKS cache status"""
+        
+        info = {
+            'memory_cache_active': self._jwks_cache is not None,
+            'memory_cache_expires': self._jwks_cache_expires.isoformat() if self._jwks_cache_expires else None,
+            'cache_duration_hours': self.JWKS_CACHE_DURATION.total_seconds() / 3600,
+            'refresh_threshold_minutes': self.JWKS_REFRESH_THRESHOLD.total_seconds() / 60
+        }
+        
+        if self._jwks_cache:
+            info['key_count'] = len(self._jwks_cache.get('keys', []))
+            info['time_until_expiry'] = (
+                (self._jwks_cache_expires - datetime.utcnow()).total_seconds() / 60
+                if self._jwks_cache_expires else None
+            )
+        
+        return info
 
     def get_key_from_jwks(self, jwks: Dict[str, Any], kid: str) -> Optional[Dict[str, Any]]:
         """Extract specific key from JWKS by key ID"""
@@ -155,8 +257,43 @@ class AzureADTokenValidator:
                 if not key_data:
                     # Log available keys for debugging
                     available_keys = [key.get("kid") for key in jwks.get("keys", []) if key.get("kid")]
-                    logger.error(f"Key ID {kid} not found. Available keys: {available_keys[:5]}...")
-                    raise AzureADError(f"Token signed with rotated key '{kid}'. Please refresh your authentication session. This usually happens when Azure AD rotates signing keys and your token is from before the rotation.")
+                    logger.error(f"Key ID {kid} not found after refresh. Available keys: {available_keys[:5]}...")
+                    
+                    # Check for emergency bypass (use only for Azure AD tenant issues)
+                    if self.settings.azure_skip_key_verification:
+                        logger.warning(f"EMERGENCY BYPASS: Skipping signature verification for {kid} due to Azure AD tenant issue")
+                        logger.warning(f"Bypass reason: {self.settings.azure_emergency_bypass_message}")
+                        logger.warning("THIS IS INSECURE - ONLY USE TEMPORARILY FOR AZURE AD TENANT ISSUES")
+                        
+                        # Skip signature verification entirely - decode token without verification
+                        unverified_payload = jwt.decode(
+                            id_token,
+                            options={
+                                "verify_signature": False,
+                                "verify_aud": True,
+                                "verify_iss": True, 
+                                "verify_exp": True,
+                                "verify_iat": True,
+                            },
+                            audience=self.client_id,
+                            issuer=f"https://login.microsoftonline.com/{self.tenant_id}/v2.0",
+                        )
+                        
+                        # Extract user information and return
+                        user_info = self._extract_user_info(unverified_payload)
+                        logger.warning(f"Emergency bypass completed for user: {user_info.get('email')}")
+                        return user_info
+                    
+                    # If no bypass enabled, raise the original error
+                    # Provide detailed error with troubleshooting steps
+                    error_msg = (
+                        f"Key ID {kid} not found in Azure AD JWKS after checking all endpoints. "
+                        f"This indicates the token was signed with a rotated key. "
+                        f"Available keys: {', '.join(available_keys[:3])}{'...' if len(available_keys) > 3 else ''}. "
+                        f"Please: 1) Logout and login again, 2) Clear browser cache, "
+                        f"3) Generate a new token from Azure AD."
+                    )
+                    raise AzureADError(error_msg)
 
             # Convert JWK to PEM format for PyJWT
             public_key = jwt.algorithms.RSAAlgorithm.from_jwk(key_data)

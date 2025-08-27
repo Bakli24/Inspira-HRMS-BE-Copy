@@ -89,6 +89,13 @@ class Settings(BaseSettings):
     sso_enabled: bool = Field(default=False, alias="SSO_ENABLED")
     sso_auto_provisioning: bool = Field(default=True, alias="SSO_AUTO_PROVISIONING")
     sso_default_role: str = Field(default="employee", alias="SSO_DEFAULT_ROLE")
+    
+    # Emergency Azure AD Workaround (use only for tenant key rotation issues)
+    azure_skip_key_verification: bool = Field(default=False, alias="AZURE_SKIP_KEY_VERIFICATION")
+    azure_emergency_bypass_message: str = Field(
+        default="Azure AD tenant key rotation issue", 
+        alias="AZURE_EMERGENCY_BYPASS_MESSAGE"
+    )
 
     @validator("media_root")
     def validate_media_root(cls, v):
