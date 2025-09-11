@@ -216,6 +216,112 @@ class DatabaseRoleCleanup:
             'admin_users_protected': len(admin_user_ids),
             'dry_run': dry_run
         }
+    
+    def analyze_inactive_roles(self) -> Dict:
+        """Analyze inactive role assignments"""
+        logger.info("Analyzing inactive role assignments...")
+        
+        cursor = self.conn.cursor()
+        
+        # Get inactive assignments (excluding superuser)
+        cursor.execute("""
+            SELECT 
+                COUNT(*) as total_inactive,
+                MIN(revoked_at) as oldest_revoked,
+                MAX(revoked_at) as newest_revoked
+            FROM employee_roles er
+            JOIN employees e ON er.employee_id = e.id
+            WHERE er.is_active = false
+            AND e.email != 'oneinspira.superuser@inspiraenterprise.com'
+        """)
+        
+        inactive_summary = cursor.fetchone()
+        
+        # Get sample inactive assignments (excluding superuser)
+        cursor.execute("""
+            SELECT 
+                e.email,
+                e.first_name,
+                e.last_name,
+                r.name as role_name,
+                er.assigned_at,
+                er.revoked_at,
+                er.notes
+            FROM employee_roles er
+            JOIN employees e ON er.employee_id = e.id
+            JOIN roles r ON er.role_id = r.id
+            WHERE er.is_active = false
+            AND e.email != 'oneinspira.superuser@inspiraenterprise.com'
+            ORDER BY er.revoked_at DESC
+            LIMIT 10
+        """)
+        
+        sample_inactive = cursor.fetchall()
+        cursor.close()
+        
+        return {
+            'total_inactive': inactive_summary[0] if inactive_summary else 0,
+            'oldest_revoked': inactive_summary[1] if inactive_summary else None,
+            'newest_revoked': inactive_summary[2] if inactive_summary else None,
+            'sample_inactive': sample_inactive
+        }
+    
+    def cleanup_inactive_roles(self, dry_run: bool = True) -> Dict:
+        """Remove inactive role assignments from database"""
+        if dry_run:
+            logger.info("=== DRY RUN - INACTIVE ROLE CLEANUP ===")
+        else:
+            logger.info("=== EXECUTING INACTIVE ROLE CLEANUP ===")
+        
+        cursor = self.conn.cursor()
+        
+        try:
+            # Count inactive assignments before cleanup (excluding superuser)
+            cursor.execute("""
+                SELECT COUNT(*) 
+                FROM employee_roles er
+                JOIN employees e ON er.employee_id = e.id
+                WHERE er.is_active = false
+                AND e.email != 'oneinspira.superuser@inspiraenterprise.com'
+            """)
+            initial_count = cursor.fetchone()[0]
+            
+            if initial_count == 0:
+                logger.info("No inactive role assignments found")
+                return {'deleted_count': 0, 'dry_run': dry_run}
+            
+            logger.info(f"Found {initial_count} inactive role assignments to remove")
+            
+            if not dry_run:
+                # Delete inactive assignments (excluding superuser)
+                cursor.execute("""
+                    DELETE FROM employee_roles 
+                    WHERE is_active = false 
+                    AND employee_id NOT IN (
+                        SELECT id FROM employees 
+                        WHERE email = 'oneinspira.superuser@inspiraenterprise.com'
+                    )
+                """)
+                deleted_count = cursor.rowcount
+                self.conn.commit()
+                logger.info(f"Deleted {deleted_count} inactive role assignments")
+                logger.info("Preserved all role assignments for superuser: oneinspira.superuser@inspiraenterprise.com")
+            else:
+                deleted_count = initial_count
+                logger.info(f"Would delete {deleted_count} inactive role assignments")
+                logger.info("Would preserve all role assignments for superuser: oneinspira.superuser@inspiraenterprise.com")
+            
+            return {
+                'deleted_count': deleted_count,
+                'dry_run': dry_run
+            }
+            
+        except Exception as e:
+            self.conn.rollback()
+            logger.error(f"Error during inactive role cleanup: {e}")
+            raise
+        finally:
+            cursor.close()
 
 
 def main():
@@ -223,11 +329,12 @@ def main():
     parser.add_argument('--analyze', action='store_true', help='Analyze current role assignments')
     parser.add_argument('--preview', action='store_true', help='Preview cleanup actions')
     parser.add_argument('--execute', action='store_true', help='Execute the cleanup')
+    parser.add_argument('--cleanup-inactive', action='store_true', help='Remove inactive role assignments from database')
     parser.add_argument('--force', action='store_true', help='Skip confirmation prompt')
     
     args = parser.parse_args()
     
-    if not any([args.analyze, args.preview, args.execute]):
+    if not any([args.analyze, args.preview, args.execute, args.cleanup_inactive]):
         parser.print_help()
         return
     
@@ -292,6 +399,43 @@ def main():
             print(f"Assignments removed: {result['removed_count']}")
             print(f"Assignments preserved: {result['preserved_count']}")
             print(f"Admin users protected: {result['admin_users_protected']}")
+        
+        elif args.cleanup_inactive:
+            # First analyze inactive roles
+            logger.info("=== ANALYZING INACTIVE ROLES ===")
+            analysis = cleanup.analyze_inactive_roles()
+            
+            print(f"\n📊 INACTIVE ROLE ANALYSIS")
+            print(f"Total inactive assignments: {analysis['total_inactive']}")
+            if analysis['total_inactive'] > 0:
+                print(f"Oldest revoked: {analysis['oldest_revoked']}")
+                print(f"Newest revoked: {analysis['newest_revoked']}")
+                
+                if analysis['sample_inactive']:
+                    print(f"\n🔍 Sample inactive assignments:")
+                    for i, inactive in enumerate(analysis['sample_inactive'][:5]):
+                        email, first_name, last_name, role_name, assigned_at, revoked_at, notes = inactive
+                        print(f"  {i+1}. {email} -> {role_name} (revoked: {revoked_at})")
+                    if len(analysis['sample_inactive']) > 5:
+                        print(f"  ... and more")
+                
+                if analysis['total_inactive'] > 0:
+                    print(f"\n⚠️  WARNING: This will permanently delete {analysis['total_inactive']} inactive role assignments!")
+                    
+                    if not args.force:
+                        confirm = input(f"\nAre you sure you want to delete all inactive role assignments? Type 'DELETE' to confirm: ")
+                        if confirm != 'DELETE':
+                            logger.info("Inactive cleanup cancelled")
+                            return
+                    else:
+                        print("⚠️  --force flag used, skipping confirmation prompt")
+                    
+                    result = cleanup.cleanup_inactive_roles(dry_run=False)
+                    
+                    print(f"\n✅ INACTIVE CLEANUP COMPLETED")
+                    print(f"Inactive assignments deleted: {result['deleted_count']}")
+            else:
+                print("No inactive role assignments found - nothing to clean up!")
     
     finally:
         cleanup.disconnect()
