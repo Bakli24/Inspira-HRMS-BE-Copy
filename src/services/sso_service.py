@@ -97,8 +97,8 @@ class SSOService:
         user.is_system_user = True
         user.is_active = True
 
-        # Update role assignments based on SSO groups
-        await self._update_user_roles_from_sso(user, sso_data.get("sso_groups", []))
+        # SSO groups stored for reference only - roles managed via RBAC system
+        # Role assignment should be done through the RBAC service independently
 
         await self.db.commit()
         await self.db.refresh(user)
@@ -143,8 +143,8 @@ class SSOService:
         self.db.add(new_user)
         await self.db.flush()  # Get the user ID
 
-        # Assign roles based on SSO groups
-        await self._update_user_roles_from_sso(new_user, sso_data.get("sso_groups", []))
+        # SSO groups stored for reference only - roles managed via RBAC system
+        # Default role assignment should be handled separately through RBAC
 
         await self.db.commit()
         await self.db.refresh(new_user)
@@ -152,43 +152,8 @@ class SSOService:
         logger.info(f"Created new user {new_user.email} from SSO data")
         return new_user
 
-    async def _update_user_roles_from_sso(self, user: Employee, sso_groups: List[str]) -> None:
-        """Update user roles based on SSO groups"""
-
-        # Map SSO groups to internal roles
-        mapped_roles = azure_validator.map_groups_to_roles(sso_groups)
-
-        # Update user permission flags based on roles
-        user.is_admin = "admin" in mapped_roles
-        user.is_hr = "hr" in mapped_roles or "admin" in mapped_roles
-        user.is_manager = (
-            "manager" in mapped_roles or "hr" in mapped_roles or "admin" in mapped_roles
-        )
-
-        # Get role objects from database
-        roles_result = await self.db.execute(select(Role).where(Role.name.in_(mapped_roles)))
-        roles = roles_result.scalars().all()
-
-        if not roles:
-            # If no matching roles found, assign default employee role
-            default_role_result = await self.db.execute(
-                select(Role).where(Role.name == self.settings.sso_default_role)
-            )
-            default_role = default_role_result.scalar_one_or_none()
-            if default_role:
-                roles = [default_role]
-
-        # Remove existing role assignments
-        await self.db.execute(select(EmployeeRole).where(EmployeeRole.employee_id == user.id))
-
-        # Add new role assignments
-        for role in roles:
-            employee_role = EmployeeRole(
-                employee_id=user.id, role_id=role.id, assigned_at=datetime.utcnow(), is_active=True
-            )
-            self.db.add(employee_role)
-
-        logger.info(f"Updated roles for user {user.email}: {[r.name for r in roles]}")
+    # Removed _update_user_roles_from_sso method
+    # Role management is now handled exclusively through the RBAC system
 
     async def get_user_by_azure_id(self, azure_ad_object_id: str) -> Optional[Employee]:
         """Get user by Azure AD object ID"""
@@ -232,11 +197,10 @@ class SSOService:
             # Get fresh group data from Azure AD
             groups = await azure_validator.get_user_groups(access_token, user.azure_ad_object_id)
 
-            # Update user's SSO groups
+            # Update user's SSO groups for reference only
             user.sso_groups = groups
-
-            # Update roles based on new groups
-            await self._update_user_roles_from_sso(user, groups)
+            
+            # Note: Role assignment is handled through RBAC system, not Azure groups
 
             await self.db.commit()
 
