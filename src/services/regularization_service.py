@@ -215,14 +215,14 @@ class RegularizationService(BaseService[RegularizationRequest]):
             if existing_req:
                 continue  # Skip if there's already a pending request
 
-            # Check for incomplete punches
+            # Check for incomplete punches (order by latest created to get most recent record)
             result = await self.db.execute(
                 select(PunchRecord).where(
                     and_(PunchRecord.employee_id == employee_id, PunchRecord.date == work_date)
-                )
+                ).order_by(desc(PunchRecord.created_at))
             )
 
-            punch_record = result.scalar_one_or_none()
+            punch_record = result.scalars().first()
 
             missing_fields = []
             if punch_record is None:
@@ -234,7 +234,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
                     missing_fields.append("punch_out")
 
             if missing_fields:
-                # Get shift information for this date
+                # Get shift information for this date (order by latest created to get most recent entry)
                 shift_info = await self.db.execute(
                     select(RosterEntry)
                     .options(selectinload(RosterEntry.shift))
@@ -245,9 +245,10 @@ class RegularizationService(BaseService[RegularizationRequest]):
                             RosterEntry.is_processed == True,
                         )
                     )
+                    .order_by(desc(RosterEntry.created_at))
                 )
 
-                roster_entry = shift_info.scalar_one_or_none()
+                roster_entry = shift_info.scalars().first()
                 shift_details = None
 
                 if roster_entry and roster_entry.shift:
@@ -284,8 +285,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
                     {
                         "date": work_date,
                         "missing_fields": missing_fields,
-                        "existing_punch_in": punch_record.punch_in if punch_record else None,
-                        "existing_punch_out": punch_record.punch_out if punch_record else None,
+                        "existing_punch_in": punch_record.punch_in.time() if punch_record and punch_record.punch_in else None,
+                        "existing_punch_out": punch_record.punch_out.time() if punch_record and punch_record.punch_out else None,
                         "shift_info": shift_details,
                     }
                 )

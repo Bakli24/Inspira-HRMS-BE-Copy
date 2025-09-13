@@ -406,6 +406,7 @@ async def export_attendance_report(
             attendance_type=attendance_type,
             search=search,
             limit=10000,  # Large limit for export
+            is_export=True,  # Allow higher limits for exports
         )
 
         # Generate export file based on format
@@ -577,11 +578,106 @@ def _generate_csv_export(
 def _generate_excel_export(
     report_data: Dict[str, Any], include_summary: bool
 ) -> tuple[bytes, str, str]:
-    """Generate Excel export (placeholder - requires openpyxl)"""
-    # For now, return CSV format with Excel media type
-    # TODO: Implement actual Excel generation with openpyxl
-    content, filename, _ = _generate_csv_export(report_data, include_summary)
-    filename = filename.replace(".csv", ".xlsx")
+    """Generate Excel export using openpyxl"""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Attendance Report"
+
+    # Create headers
+    headers = [
+        "Serial No", "Employee Code", "Employee Name", "DOJ", "Function",
+        "Department", "Total Payable Days", "Total Present Days", "Total Absent Days", "Remarks"
+    ]
+
+    # Add daily columns
+    period_info = report_data["period"]
+    total_days = period_info["total_days"]
+    for day in range(1, total_days + 1):
+        headers.append(f"Day {day:02d}")
+
+    # Write headers with formatting
+    header_fill = PatternFill(start_color="366092", end_color="366092", fill_type="solid")
+    header_font = Font(color="FFFFFF", bold=True)
+
+    for col, header in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col, value=header)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+
+    # Write employee data
+    for row_idx, emp in enumerate(report_data["employees"], 2):
+        data = [
+            emp["serialNo"],
+            emp["empCode"],
+            emp["empName"],
+            emp["doj"],
+            emp["function"],
+            emp["department"],
+            emp["totalPayableDays"],
+            emp["totalPresentDays"],
+            emp["totalAbsentDays"],
+            emp["remarks"]
+        ]
+
+        # Add daily attendance data
+        for day in range(1, total_days + 1):
+            day_key = f"{day:02d}"
+            data.append(emp["attendance_data"].get(day_key, "A"))
+
+        # Write row data
+        for col, value in enumerate(data, 1):
+            ws.cell(row=row_idx, column=col, value=value)
+
+    # Auto-adjust column widths
+    for column in ws.columns:
+        max_length = 0
+        column_letter = get_column_letter(column[0].column)
+        for cell in column:
+            try:
+                if len(str(cell.value)) > max_length:
+                    max_length = len(str(cell.value))
+            except:
+                pass
+        adjusted_width = min(max_length + 2, 50)  # Cap at 50 chars
+        ws.column_dimensions[column_letter].width = adjusted_width
+
+    # Add summary sheet if requested
+    if include_summary and "summary" in report_data:
+        summary_ws = wb.create_sheet("Summary")
+        summary = report_data["summary"]
+
+        summary_data = [
+            ["Metric", "Value"],
+            ["Total Employees", summary["total_employees"]],
+            ["Average Present Days", f"{summary['avg_present_days']:.2f}"],
+            ["Average Payable Days", f"{summary['avg_payable_days']:.2f}"],
+            ["Average Absent Days", f"{summary['avg_absent_days']:.2f}"],
+            ["Report Period", f"{period_info['start_date']} to {period_info['end_date']}"],
+            ["Total Days in Period", period_info["total_days"]]
+        ]
+
+        # Write summary data with formatting
+        for row_idx, (metric, value) in enumerate(summary_data, 1):
+            summary_ws.cell(row=row_idx, column=1, value=metric).font = Font(bold=True)
+            summary_ws.cell(row=row_idx, column=2, value=value)
+
+        # Auto-adjust summary sheet columns
+        for column in summary_ws.columns:
+            max_length = max(len(str(cell.value)) for cell in column if cell.value)
+            column_letter = get_column_letter(column[0].column)
+            summary_ws.column_dimensions[column_letter].width = max_length + 2
+
+    # Save to bytes
+    output = io.BytesIO()
+    wb.save(output)
+    content = output.getvalue()
+
+    filename = f"attendance_report_{period_info['month']+1}_{period_info['year']}.xlsx"
     return content, filename, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 

@@ -510,6 +510,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         page: int = 1,
         limit: int = 50,
         current_user: Optional[Employee] = None,
+        is_export: bool = False,
     ) -> Dict[str, Any]:
         """
         Get comprehensive attendance report with filtering and pagination
@@ -522,8 +523,10 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             raise ValueError("Year must be between 2000 and 2100")
         if page < 1:
             raise ValueError("Page must be >= 1")
-        if limit < 1 or limit > 500:
+        if not is_export and (limit < 1 or limit > 500):
             raise ValueError("Limit must be between 1 and 500")
+        elif is_export and limit < 1:
+            raise ValueError("Limit must be >= 1")
 
         try:
             # Calculate payroll period dates (21st to 20th)
