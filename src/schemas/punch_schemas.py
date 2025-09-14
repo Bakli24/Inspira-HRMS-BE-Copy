@@ -76,6 +76,36 @@ class PunchInRequest(BaseModel):
         None,
         description="Optional punch time from client. If not provided, server time will be used.",
     )
+    timezone: str | None = Field(
+        None,
+        description="Client's timezone (e.g., 'Asia/Kolkata', 'America/New_York'). Used for accurate shift date calculation.",
+        max_length=50,
+    )
+    local_time: datetime | None = Field(
+        None,
+        description="Client's current local time for timezone validation and shift date calculation.",
+    )
+
+    @validator("timezone")
+    def validate_timezone(cls, v):
+        """Validate timezone format"""
+        if v is not None:
+            try:
+                import pytz
+                pytz.timezone(v)
+            except pytz.UnknownTimeZoneError:
+                raise ValueError(f"Invalid timezone: {v}")
+        return v
+
+    @validator("local_time")
+    def validate_local_time_with_timezone(cls, v, values):
+        """Ensure local_time and timezone are provided together"""
+        timezone_val = values.get("timezone")
+        if timezone_val and not v:
+            raise ValueError("local_time is required when timezone is provided")
+        if v and not timezone_val:
+            raise ValueError("timezone is required when local_time is provided")
+        return v
 
     class Config:
         json_schema_extra = {
@@ -88,6 +118,8 @@ class PunchInRequest(BaseModel):
                 },
                 "notes": "Arrived on time",
                 "punch_time": "2025-01-15T09:00:00Z",
+                "timezone": "Asia/Kolkata",
+                "local_time": "2025-01-15T14:30:00",
             }
         }
 
@@ -103,6 +135,36 @@ class PunchOutRequest(BaseModel):
         None,
         description="Optional punch time from client. If not provided, server time will be used.",
     )
+    timezone: str | None = Field(
+        None,
+        description="Client's timezone (e.g., 'Asia/Kolkata', 'America/New_York'). Used for accurate shift date calculation.",
+        max_length=50,
+    )
+    local_time: datetime | None = Field(
+        None,
+        description="Client's current local time for timezone validation and shift date calculation.",
+    )
+
+    @validator("timezone")
+    def validate_timezone(cls, v):
+        """Validate timezone format"""
+        if v is not None:
+            try:
+                import pytz
+                pytz.timezone(v)
+            except pytz.UnknownTimeZoneError:
+                raise ValueError(f"Invalid timezone: {v}")
+        return v
+
+    @validator("local_time")
+    def validate_local_time_with_timezone(cls, v, values):
+        """Ensure local_time and timezone are provided together"""
+        timezone_val = values.get("timezone")
+        if timezone_val and not v:
+            raise ValueError("local_time is required when timezone is provided")
+        if v and not timezone_val:
+            raise ValueError("timezone is required when local_time is provided")
+        return v
 
     class Config:
         json_schema_extra = {
@@ -116,6 +178,8 @@ class PunchOutRequest(BaseModel):
                 "break_time_taken": 1.0,
                 "notes": "Completed all tasks",
                 "punch_time": "2025-01-15T18:00:00Z",
+                "timezone": "Asia/Kolkata",
+                "local_time": "2025-01-15T23:30:00",
             }
         }
 

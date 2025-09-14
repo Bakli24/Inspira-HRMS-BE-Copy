@@ -85,8 +85,102 @@ class ShiftDateService:
             return current_date
 
     @classmethod
+    async def get_shift_date_for_employee_with_local_time(
+        cls, employee_id: UUID, local_time: datetime, timezone_name: str, session: AsyncSession
+    ) -> Tuple[date, Optional[Shift], Optional[UUID]]:
+        """
+        Get the correct shift date using client-provided local time and timezone.
+        This is the preferred method as it avoids timezone conversion issues.
+
+        Args:
+            employee_id: Employee UUID
+            local_time: Client's local time (without timezone info)
+            timezone_name: Client's timezone name (e.g., 'Asia/Kolkata')
+            session: Database session
+
+        Returns:
+            Tuple of (shift_date, shift_object, shift_mapping_id)
+        """
+        print(f"🌍 Using client-provided timezone: {timezone_name}")
+        print(f"🌍 Client local time: {local_time}")
+
+        # Use local time directly for date calculation
+        local_date = local_time.date()
+        local_time_only = local_time.time()
+
+        # We need to check both current date and previous date for night shifts
+        potential_dates = [local_date]
+        if local_time_only < cls.NIGHT_SHIFT_ROLLOVER:
+            potential_dates.append(local_date - timedelta(days=1))
+
+        for check_date in potential_dates:
+            roster_data = await cls._get_roster_shift(employee_id, check_date, session)
+            if roster_data:
+                roster_entry, shift = roster_data
+                if shift:
+                    # Use local time for shift date calculation (no timezone conversion needed)
+                    calculated_shift_date = cls._calculate_shift_date_from_local_time(
+                        local_time, shift
+                    )
+                    # Verify this shift date matches the roster date
+                    if calculated_shift_date == check_date:
+                        print(f"✅ Found matching shift for date {check_date}: {shift.name}")
+                        return calculated_shift_date, shift, None
+                else:
+                    # Create basic shift from roster code
+                    basic_shift = cls._create_basic_shift_from_code(roster_entry.shift_code)
+                    calculated_shift_date = cls._calculate_shift_date_from_local_time(
+                        local_time, basic_shift
+                    )
+                    if calculated_shift_date == check_date:
+                        print(f"✅ Found matching roster shift for date {check_date}: {roster_entry.shift_code}")
+                        return calculated_shift_date, basic_shift, None
+
+        # No roster data found = No schedule for this employee on this date
+        # Return local date as fallback
+        print(f"⚠️ No roster found, using local date: {local_date}")
+        return local_date, None, None
+
+    @classmethod
+    def _calculate_shift_date_from_local_time(
+        cls,
+        local_time: datetime,
+        shift: Optional[Shift] = None,
+    ) -> date:
+        """
+        Calculate the correct shift date from local time (no timezone conversion needed).
+
+        Args:
+            local_time: The local time when punch occurred
+            shift: The shift object (if available)
+
+        Returns:
+            The correct date for the shift
+        """
+        current_date = local_time.date()
+        current_time = local_time.time()
+
+        # If no shift provided, assume regular shift
+        if not shift:
+            return current_date
+
+        # For night shifts (overnight shifts)
+        if shift.is_overnight:
+            # Night shift rollover at noon (12:00 PM) in local time
+            if current_time < cls.NIGHT_SHIFT_ROLLOVER:
+                # It's before noon, so this punch belongs to previous day's night shift
+                return current_date - timedelta(days=1)
+            else:
+                # It's after noon, so this punch belongs to today's night shift
+                return current_date
+        else:
+            # Regular shift rollover at midnight (12:00 AM)
+            # For regular shifts, punch date is simply the current date
+            return current_date
+
+    @classmethod
     async def get_shift_date_for_employee(
-        cls, employee_id: UUID, punch_time: datetime, session: AsyncSession
+        cls, employee_id: UUID, punch_time: datetime, session: AsyncSession, client_timezone: Optional[str] = "SKIP_DB_LOOKUP"
     ) -> Tuple[date, Optional[Shift], Optional[UUID]]:
         """
         Get the correct shift date for an employee's punch with timezone awareness.
@@ -95,12 +189,19 @@ class ShiftDateService:
             employee_id: Employee UUID
             punch_time: When the punch occurred (UTC)
             session: Database session
+            client_timezone: Client-provided timezone (takes priority over DB lookup)
 
         Returns:
             Tuple of (shift_date, shift_object, shift_mapping_id)
         """
-        # Get employee's timezone first
-        employee_timezone = await cls._get_employee_timezone(employee_id, session)
+        # Use client-provided timezone first, fallback to database lookup only if explicitly requested
+        employee_timezone = client_timezone if client_timezone != "SKIP_DB_LOOKUP" else None
+        if client_timezone is None:  # Only if client_timezone was explicitly None (not the default)
+            try:
+                employee_timezone = await cls._get_employee_timezone(employee_id, session)
+            except Exception as e:
+                print(f"⚠️ Failed to get employee timezone from DB: {e}, using UTC")
+                employee_timezone = None
 
         # ROSTER IS THE ONLY SOURCE OF TRUTH - Check roster first and only
         # Convert UTC time to employee's local time to get correct date

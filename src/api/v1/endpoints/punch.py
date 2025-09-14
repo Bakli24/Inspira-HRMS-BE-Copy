@@ -321,19 +321,44 @@ async def get_punch_status(
     request: Request,
     current_user: Employee = Depends(get_current_user),
     session: AsyncSession = Depends(get_async_read_session),  # Use read replica for status check
+    client_timezone: str = Query(None, alias="timezone", description="Client timezone (e.g., Asia/Kolkata)"),
+    local_time: datetime = Query(None, description="Client local time for accurate shift calculation"),
 ):
     """Get current punch status for the authenticated employee with shift-aware date"""
 
     current_time = datetime.now(timezone.utc)
 
-    # Get shift-aware date for current time
-    shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
-        current_user.id, current_time, session
-    )
+    # Get shift-aware date using client timezone if provided
+    if local_time and client_timezone:
+        try:
+            shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee_with_local_time(
+                current_user.id, local_time, client_timezone, session
+            )
+            debug_source = f"client timezone: {client_timezone}, local_time: {local_time}"
+        except Exception as e:
+            print(f"⚠️ Error with client timezone calculation: {e}, falling back to UTC")
+            shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
+                current_user.id, current_time, session
+            )
+            debug_source = f"UTC fallback due to error: {e}"
+    else:
+        # Use server-side calculation as fallback
+        try:
+            shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
+                current_user.id, current_time, session
+            )
+            debug_source = "server UTC (no client timezone provided)"
+        except Exception as e:
+            print(f"⚠️ Error in shift date calculation: {e}, using current date as fallback")
+            shift_date = current_time.date()
+            shift = None
+            shift_mapping_id = None
+            debug_source = f"fallback to current date due to error: {e}"
 
     print(f"🐛 STATUS DEBUG - Employee: {current_user.employee_id}")
-    print(f"🐛 Current time: {current_time}")
+    print(f"🐛 Server UTC time: {current_time}")
     print(f"🐛 Calculated shift date: {shift_date}")
+    print(f"🐛 Calculation source: {debug_source}")
 
     # Get punch record for calculated shift date (with error handling)
     punch_record = None
@@ -516,12 +541,18 @@ async def punch_in(
         punch_time = punch_time.replace(tzinfo=timezone.utc)
 
     # Get shift-aware date and shift information
-    shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
-        current_user.id, punch_time, session
-    )
+    # Use client-provided timezone and local time if available
+    if punch_request.local_time and punch_request.timezone:
+        shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee_with_local_time(
+            current_user.id, punch_request.local_time, punch_request.timezone, session
+        )
+        debug_info = f"Used client local time: {punch_request.local_time} in {punch_request.timezone}"
+    else:
+        shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
+            current_user.id, punch_time, session, punch_request.timezone
+        )
+        debug_info = ShiftDateService.explain_shift_date_calculation(punch_time, shift)
 
-    # Debug information for troubleshooting
-    debug_info = ShiftDateService.explain_shift_date_calculation(punch_time, shift)
     print(f"🐛 PUNCH IN DEBUG - Employee: {current_user.employee_id}")
     print(f"🐛 Punch time: {punch_time}")
     print(f"🐛 Calculated shift date: {shift_date}")
@@ -715,12 +746,18 @@ async def punch_out(
     # This is a temporary fix for client timezone issues
 
     # Get shift-aware date and shift information
-    shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
-        current_user.id, punch_time, session
-    )
+    # Use client-provided timezone and local time if available
+    if punch_request.local_time and punch_request.timezone:
+        shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee_with_local_time(
+            current_user.id, punch_request.local_time, punch_request.timezone, session
+        )
+        debug_info = f"Used client local time: {punch_request.local_time} in {punch_request.timezone}"
+    else:
+        shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
+            current_user.id, punch_time, session, punch_request.timezone
+        )
+        debug_info = ShiftDateService.explain_shift_date_calculation(punch_time, shift)
 
-    # Debug information for troubleshooting
-    debug_info = ShiftDateService.explain_shift_date_calculation(punch_time, shift)
     print(f"🐛 PUNCH OUT DEBUG - Employee: {current_user.employee_id}")
     print(f"🐛 Punch time: {punch_time}")
     print(f"🐛 Calculated shift date: {shift_date}")
@@ -1146,9 +1183,16 @@ async def get_today_punch(
     current_time = datetime.now(timezone.utc)
 
     # Get shift-aware date for current time
-    shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
-        current_user.id, current_time, session
-    )
+    # Don't fetch timezone from DB to avoid async session issues - use UTC fallback
+    try:
+        shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
+            current_user.id, current_time, session
+        )
+    except Exception as e:
+        print(f"⚠️ Error in shift date calculation: {e}, using current date as fallback")
+        shift_date = current_time.date()
+        shift = None
+        shift_mapping_id = None
 
     print(f"🐛 TODAY DEBUG - Employee: {current_user.employee_id}")
     print(f"🐛 Current time: {current_time}")

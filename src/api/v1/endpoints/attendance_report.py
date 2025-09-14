@@ -11,7 +11,7 @@ from slowapi.util import get_remote_address
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.v1.dependencies.auth import get_current_user
-from src.api.v1.dependencies.hr_admin_access import require_hr_or_admin_access
+from src.api.v1.dependencies.hr_admin_access import require_hr_or_admin_access, require_hr_admin_or_manager_access
 from src.db.database import get_async_read_session, get_async_session
 from src.models.employee import Employee
 from src.schemas.attendance_report_schemas import (
@@ -52,13 +52,15 @@ async def get_attendance_report(
     sort_direction: str = Query("asc", pattern="^(asc|desc)$", description="Sort direction"),
     page: int = Query(1, ge=1, description="Page number"),
     limit: int = Query(50, ge=1, le=500, description="Records per page"),
-    current_user: Employee = Depends(require_hr_or_admin_access),
+    current_user: Employee = Depends(require_hr_admin_or_manager_access),
     session: AsyncSession = Depends(get_async_read_session),  # Use read replica for reports
 ):
     """
     Get comprehensive attendance report with advanced filtering and pagination
 
-    **Access:** HR and Admin only
+    **Access:** HR, Admin, and Managers (with direct reportees)
+    - HR/Admin: Can see all employees
+    - Managers: Can only see their direct reportees
 
     **Features:**
     - Payroll period-based reporting (21st to 20th)
@@ -113,13 +115,13 @@ async def get_attendance_report(
 @router.get("/types")
 @handle_service_errors("Get attendance types")
 async def get_attendance_types(
-    current_user: Employee = Depends(require_hr_or_admin_access),
+    current_user: Employee = Depends(require_hr_admin_or_manager_access),
     session: AsyncSession = Depends(get_async_session),
 ):
     """
     Get all available attendance type definitions
 
-    **Access:** HR and Admin only
+    **Access:** HR, Admin, and Managers (with direct reportees)
 
     **Returns:**
     - Complete list of attendance types with their configurations
@@ -151,13 +153,13 @@ async def get_attendance_types(
 @router.get("/departments")
 @handle_service_errors("Get departments list")
 async def get_departments_list(
-    current_user: Employee = Depends(require_hr_or_admin_access),
+    current_user: Employee = Depends(require_hr_admin_or_manager_access),
     session: AsyncSession = Depends(get_async_session),
 ):
     """
     Get list of all active departments for filtering
 
-    **Access:** HR and Admin only
+    **Access:** HR, Admin, and Managers (with direct reportees)
 
     **Returns:**
     - Sorted list of department names
@@ -695,13 +697,15 @@ def _generate_pdf_export(
 @router.get("/live-summary")
 @handle_service_errors("Get live attendance summary")
 async def get_live_attendance_summary(
-    current_user: Employee = Depends(require_hr_or_admin_access),
+    current_user: Employee = Depends(require_hr_admin_or_manager_access),
     session: AsyncSession = Depends(get_async_session),
 ):
     """
     Get today's live attendance status summary with counts
 
-    **Access:** HR and Admin only
+    **Access:** HR, Admin, and Managers (with direct reportees)
+    - HR/Admin: Can see all employees
+    - Managers: Can only see their direct reportees
 
     **Returns:**
     - Total Staff
@@ -740,13 +744,15 @@ async def get_attendance_drilldown(
     limit: int = Query(50, ge=1, le=500, description="Records per page"),
     department: str = Query(None, description="Filter by department"),
     search: str = Query(None, description="Search employees"),
-    current_user: Employee = Depends(require_hr_or_admin_access),
+    current_user: Employee = Depends(require_hr_admin_or_manager_access),
     session: AsyncSession = Depends(get_async_session),
 ):
     """
     Get detailed employee list for a specific attendance status category
 
-    **Access:** HR and Admin only
+    **Access:** HR, Admin, and Managers (with direct reportees)
+    - HR/Admin: Can see all employees
+    - Managers: Can only see their direct reportees
 
     **Status Categories:**
     - total_staff: All employees

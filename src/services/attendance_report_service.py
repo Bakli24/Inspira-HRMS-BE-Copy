@@ -193,7 +193,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 elif current_user.is_manager:
                     # Managers can only see their reportees
                     employee_query = employee_query.where(
-                        Employee.reporting_manager_id == current_user.id
+                        Employee.manager_l1_id == current_user.id
                     )
                 else:
                     # Regular employees shouldn't access this
@@ -214,37 +214,84 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             )
             total_staff = total_result.scalar() or 0
 
-            # Get punched in count
-            punched_in_query = select(func.count(func.distinct(PunchRecord.employee_id))).where(
-                and_(func.date(PunchRecord.punch_in) == today, PunchRecord.punch_in.isnot(None))
+            # Get filtered employee IDs for manager access
+            employee_ids_result = await self.read_db.execute(
+                select(Employee.id).select_from(employee_query.subquery())
             )
-            punched_result = await self.read_db.execute(punched_in_query)
-            punched_in = punched_result.scalar() or 0
+            employee_ids = [row[0] for row in employee_ids_result.fetchall()]
 
-            # Get completed shift count
-            completed_query = select(func.count(func.distinct(PunchRecord.employee_id))).where(
-                and_(
-                    func.date(PunchRecord.punch_in) == today,
-                    PunchRecord.punch_in.isnot(None),
-                    PunchRecord.punch_out.isnot(None),
+            # If no employees found (e.g., empty list), return zero counts
+            if not employee_ids:
+                return {
+                    "date": today.isoformat(),
+                    "total_staff": 0,
+                    "punched_in": 0,
+                    "completed": 0,
+                    "on_leave": 0,
+                    "comp_off": 0,
+                    "absent": 0,
+                    "last_updated": datetime.now(timezone.utc).isoformat(),
+                }
+
+            # For managers, use the same logic as drilldown method to get accurate counts
+            if current_user and current_user.is_manager:
+                # Get counts using drilldown method logic
+                punched_in_data = await self.get_attendance_drilldown(
+                    status="punched_in", current_user=current_user
                 )
-            )
-            completed_result = await self.read_db.execute(completed_query)
-            completed = completed_result.scalar() or 0
+                punched_in = punched_in_data.get("pagination", {}).get("total_records", 0)
 
-            # Get on leave count
-            leave_query = select(func.count(func.distinct(LeaveApplication.employee_id))).where(
-                and_(
-                    LeaveApplication.status == LeaveStatus.APPROVED,
-                    LeaveApplication.start_date <= today,
-                    LeaveApplication.end_date >= today,
+                completed_data = await self.get_attendance_drilldown(
+                    status="completed", current_user=current_user
                 )
-            )
-            leave_result = await self.read_db.execute(leave_query)
-            on_leave = leave_result.scalar() or 0
+                completed = completed_data.get("pagination", {}).get("total_records", 0)
 
-            # Comp-off count (set to 0 for now as table might not exist)
-            comp_off = 0
+                on_leave_data = await self.get_attendance_drilldown(
+                    status="on_leave", current_user=current_user
+                )
+                on_leave = on_leave_data.get("pagination", {}).get("total_records", 0)
+
+                # For now, set comp_off to 0 as the comp_off drilldown logic seems incorrect
+                comp_off = 0
+            else:
+                # For HR/Admin, use the original aggregate queries (they work fine)
+                # Get punched in count
+                punched_in_query = select(func.count(func.distinct(PunchRecord.employee_id))).where(
+                    and_(
+                        func.date(PunchRecord.punch_in) == today,
+                        PunchRecord.punch_in.isnot(None),
+                        PunchRecord.employee_id.in_(employee_ids) if employee_ids else True
+                    )
+                )
+                punched_result = await self.read_db.execute(punched_in_query)
+                punched_in = punched_result.scalar() or 0
+
+                # Get completed shift count
+                completed_query = select(func.count(func.distinct(PunchRecord.employee_id))).where(
+                    and_(
+                        func.date(PunchRecord.punch_in) == today,
+                        PunchRecord.punch_in.isnot(None),
+                        PunchRecord.punch_out.isnot(None),
+                        PunchRecord.employee_id.in_(employee_ids) if employee_ids else True
+                    )
+                )
+                completed_result = await self.read_db.execute(completed_query)
+                completed = completed_result.scalar() or 0
+
+                # Get on leave count
+                leave_query = select(func.count(func.distinct(LeaveApplication.employee_id))).where(
+                    and_(
+                        LeaveApplication.status == LeaveStatus.APPROVED,
+                        LeaveApplication.start_date <= today,
+                        LeaveApplication.end_date >= today,
+                        LeaveApplication.employee_id.in_(employee_ids) if employee_ids else True
+                    )
+                )
+                leave_result = await self.read_db.execute(leave_query)
+                on_leave = leave_result.scalar() or 0
+
+                # Comp-off count
+                comp_off = 0
 
             # Calculate absent (not punched in, not on leave, not on comp-off)
             absent = max(0, total_staff - punched_in - on_leave - comp_off)
@@ -311,7 +358,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 if current_user.is_hr or current_user.is_admin:
                     pass
                 elif current_user.is_manager:
-                    base_query = base_query.where(Employee.reporting_manager_id == current_user.id)
+                    base_query = base_query.where(Employee.manager_l1_id == current_user.id)
                 else:
                     return {
                         "status": status,
@@ -546,7 +593,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                     pass
                 elif current_user.is_manager:
                     employee_query = employee_query.where(
-                        Employee.reporting_manager_id == current_user.id
+                        Employee.manager_l1_id == current_user.id
                     )
                 else:
                     return self._empty_report_response(start_date, end_date, month, year, limit)
