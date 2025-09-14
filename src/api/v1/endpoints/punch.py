@@ -274,6 +274,42 @@ def validate_punch_location(
     return is_valid, distance
 
 
+def calculate_attendance_status(punch_record: PunchRecord) -> str:
+    """
+    Calculate attendance status based on punch data and total hours worked.
+
+    Rules:
+    - PUNCHED_IN: Only punch in, no punch out
+    - PRESENT: Complete punch in/out with >= 9 hours
+    - HALF_DAY: Complete punch in/out with 5-7 hours
+    - ABSENT: Complete punch in/out with < 5 hours OR no punch in
+    """
+    # No punch in = ABSENT
+    if not punch_record.punch_in:
+        return "ABSENT"
+
+    # Only punch in, no punch out = PUNCHED_IN
+    if punch_record.punch_in and not punch_record.punch_out:
+        return "PUNCHED_IN"
+
+    # Complete punch cycle - check hours worked
+    if punch_record.punch_in and punch_record.punch_out and punch_record.total_hours:
+        total_hours = float(punch_record.total_hours)
+
+        if total_hours >= 9.0:
+            return "PRESENT"
+        elif 5.0 <= total_hours < 9.0:
+            return "HALF_DAY"
+        else:  # < 5 hours
+            return "ABSENT"
+
+    # Fallback for edge cases (complete punch but no calculated hours)
+    if punch_record.punch_in and punch_record.punch_out:
+        return "PRESENT"  # Default to present if both punches exist
+
+    return "ABSENT"
+
+
 async def create_punch_record_response(
     punch_record: PunchRecord, session: AsyncSession, warning_message: str | None = None
 ) -> PunchRecordResponse:
@@ -1117,6 +1153,9 @@ async def get_attendance_history(
     # Convert to attendance records format
     attendance_records = []
     for punch in punch_records:
+        # Calculate enhanced attendance status
+        attendance_status = calculate_attendance_status(punch)
+
         attendance_record = AttendanceRecordResponse(
             id=punch.punch_id,  # Using punch_id as attendance record id
             employee_id=punch.employee_id,
@@ -1127,7 +1166,7 @@ async def get_attendance_history(
             regular_hours=punch.regular_hours,
             overtime_hours=punch.overtime_hours,
             break_time_taken=punch.break_time_taken,
-            attendance_status="PRESENT" if punch.punch_in else "ABSENT",
+            attendance_status=attendance_status,  # Use new calculation logic
             punch_status=punch.punch_status,  # Include punch status for regularization detection
             validation_notes=punch.validation_notes,  # Include validation notes
             is_holiday=punch.is_holiday,
@@ -1140,9 +1179,14 @@ async def get_attendance_history(
 
     # Calculate summary statistics
     total_pages = (total_count + query.page_size - 1) // query.page_size
-    total_work_days = len([r for r in attendance_records if r.attendance_status == "PRESENT"])
+
+    # Count work days with new status logic (PRESENT + HALF_DAY count as work days)
+    work_statuses = ["PRESENT", "HALF_DAY"]
+    total_work_days = len([r for r in attendance_records if r.attendance_status in work_statuses])
+
     total_hours_worked = sum(r.total_hours_worked or Decimal("0") for r in attendance_records)
     average_hours_per_day = total_hours_worked / max(total_work_days, 1)
+
     late_days = len(
         [
             r
@@ -1150,6 +1194,7 @@ async def get_attendance_history(
             if r.first_punch_in and r.first_punch_in.time() > time(9, 30)
         ]
     )  # Assuming 9:30 AM as late threshold
+
     early_out_days = len(
         [
             r

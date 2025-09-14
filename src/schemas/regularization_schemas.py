@@ -18,6 +18,7 @@ class RegularizationReasonEnum(str, Enum):
     FORGOT_TO_PUNCH_IN = "FORGOT_TO_PUNCH_IN"
     FORGOT_TO_PUNCH_OUT = "FORGOT_TO_PUNCH_OUT"
     BUSINESS_TRAVEL = "BUSINESS_TRAVEL"
+    FULL_DAY_REGULARIZATION = "FULL_DAY_REGULARIZATION"
 
 
 class RegularizationStatusEnum(str, Enum):
