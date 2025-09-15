@@ -174,14 +174,28 @@ class ManagerRoleAssignmentService(BaseService[Employee]):
                             })
                             logger.info(f"Assigned MANAGER role to {manager.employee_id} - {manager.first_name} {manager.last_name}")
                         else:
-                            results["skipped"] += 1
-                            results["details"].append({
-                                "manager_id": str(manager_id),
-                                "employee_id": manager.employee_id,
-                                "name": f"{manager.first_name} {manager.last_name}",
-                                "action": "skipped",
-                                "reason": reason
-                            })
+                            # Check if they have MANAGER role but is_manager=False
+                            if RoleTypeEnum.MANAGER in existing_roles and not manager.is_manager:
+                                # Update is_manager field for existing MANAGER role holders
+                                await self._update_manager_flag(manager)
+                                results["assigned"] += 1  # Count as assignment since we updated the flag
+                                results["details"].append({
+                                    "manager_id": str(manager_id),
+                                    "employee_id": manager.employee_id,
+                                    "name": f"{manager.first_name} {manager.last_name}",
+                                    "action": "updated",
+                                    "reason": "Updated is_manager=True for existing MANAGER role"
+                                })
+                                logger.info(f"Updated is_manager=True for {manager.employee_id} - {manager.first_name} {manager.last_name}")
+                            else:
+                                results["skipped"] += 1
+                                results["details"].append({
+                                    "manager_id": str(manager_id),
+                                    "employee_id": manager.employee_id,
+                                    "name": f"{manager.first_name} {manager.last_name}",
+                                    "action": "skipped",
+                                    "reason": reason
+                                })
 
                         results["processed"] += 1
 
@@ -217,6 +231,7 @@ class ManagerRoleAssignmentService(BaseService[Employee]):
                 Employee.first_name,
                 Employee.last_name,
                 Employee.status,
+                Employee.is_manager,
                 EmployeeRole.role_id,
                 Role.role_type,
                 Role.is_active.label('role_is_active'),
@@ -256,7 +271,8 @@ class ManagerRoleAssignmentService(BaseService[Employee]):
                             'employee_id': row.employee_id,
                             'first_name': row.first_name,
                             'last_name': row.last_name,
-                            'status': row.status
+                            'status': row.status,
+                            'is_manager': row.is_manager
                         })(),
                         'roles': []
                     }
@@ -354,7 +370,7 @@ class ManagerRoleAssignmentService(BaseService[Employee]):
             return False, f"Error checking eligibility: {e}"
 
     async def _assign_manager_role(self, manager: Employee, manager_role: Role):
-        """Assign MANAGER role to the manager"""
+        """Assign MANAGER role to the manager and set is_manager=True"""
         try:
             # Create new EmployeeRole assignment
             employee_role = EmployeeRole(
@@ -365,14 +381,36 @@ class ManagerRoleAssignmentService(BaseService[Employee]):
                 assigned_at=datetime.utcnow()
             )
 
+            # Also set is_manager=True on the Employee record
+            manager.is_manager = True
+
+            # Add role assignment and update employee record
             self.db.add(employee_role)
             await self.db.commit()
 
-            logger.info(f"Successfully assigned MANAGER role to {manager.employee_id}")
+            logger.info(f"Successfully assigned MANAGER role and set is_manager=True for {manager.employee_id}")
 
         except Exception as e:
             await self.db.rollback()
             logger.error(f"Error assigning MANAGER role to {manager.employee_id}: {e}")
+            raise
+
+    async def _update_manager_flag(self, manager_data):
+        """Update is_manager=True for existing MANAGER role holders"""
+        try:
+            # Get the actual Employee object from database
+            query = select(Employee).where(Employee.id == manager_data.id)
+            result = await self.db.execute(query)
+            actual_manager = result.scalar_one()
+
+            # Update the flag
+            actual_manager.is_manager = True
+            await self.db.commit()
+            logger.info(f"Successfully updated is_manager=True for {actual_manager.employee_id}")
+
+        except Exception as e:
+            await self.db.rollback()
+            logger.error(f"Error updating is_manager flag for {manager_data.employee_id}: {e}")
             raise
 
     async def get_assignment_statistics(self) -> dict[str, any]:
