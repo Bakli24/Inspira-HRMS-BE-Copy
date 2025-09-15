@@ -12,6 +12,7 @@ from src.services.scheduler_service import (
     generate_health_report_now,
     get_scheduler_status,
     run_audit_maintenance_now,
+    run_manager_role_assignment_now,
     run_oracle_dumps_now,
     scheduler_service,
 )
@@ -96,6 +97,7 @@ async def trigger_job_manual(
             "daily_audit_maintenance": run_audit_maintenance_now,
             "weekly_audit_health_report": generate_health_report_now,
             "daily_oracle_dumps": run_oracle_dumps_now,
+            "manager_role_assignment": run_manager_role_assignment_now,
         }
 
         if job_id in job_triggers:

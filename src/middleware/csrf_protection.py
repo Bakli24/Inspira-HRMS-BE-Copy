@@ -48,6 +48,7 @@ class CSRFProtectionMiddleware(BaseHTTPMiddleware):
         # Admin paths that are exempt from CSRF (role management)
         self.admin_exempt_patterns = [
             "/admin/employees/",  # Role assignment/revocation endpoints
+            "/admin/tasks/",      # Task scheduler management endpoints
         ]
 
         # API paths that need CSRF protection (all /api/v1/ except auth endpoints)

@@ -3,11 +3,9 @@ Automated task scheduler service using APScheduler
 Handles audit log retention, maintenance, and other recurring tasks
 """
 
-import asyncio
 import logging
 from datetime import datetime
-from datetime import time as datetime_time
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_EXECUTED, EVENT_JOB_MISSED
 from apscheduler.executors.asyncio import AsyncIOExecutor
@@ -18,7 +16,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 
 from src.core.config import get_settings
 from src.core.logging_config import get_logger
-from src.services.audit_retention_service import AuditRetentionService, run_daily_maintenance
+from src.services.audit_retention_service import run_daily_maintenance
 from src.utils.validators import CommonValidators as validate
 
 logger = get_logger(__name__)
@@ -31,7 +29,7 @@ class SchedulerService:
     def __init__(self):
         self.scheduler = None
         self.is_running = False
-        self.job_history: List[Dict[str, Any]] = []
+        self.job_history: list[dict[str, Any]] = []
         self.max_history = 100  # Keep last 100 job executions
 
         # Configure job stores and executors
@@ -97,7 +95,7 @@ class SchedulerService:
         self._add_to_history(job_info)
         logger.warning(f"Job {event.job_id} missed execution at {event.scheduled_run_time}")
 
-    def _add_to_history(self, job_info: Dict[str, Any]):
+    def _add_to_history(self, job_info: dict[str, Any]):
         """Add job execution info to history"""
         self.job_history.append(job_info)
 
@@ -185,6 +183,15 @@ class SchedulerService:
             trigger=CronTrigger(hour=2, minute=0, second=0),
             id="daily_oracle_dumps",
             name="Daily Oracle Data Dumps",
+            replace_existing=True,
+        )
+
+        # Manager role assignment every 4 hours
+        self.scheduler.add_job(
+            func=self._run_manager_role_assignment,
+            trigger=IntervalTrigger(hours=4),
+            id="manager_role_assignment",
+            name="Manager Role Assignment",
             replace_existing=True,
         )
 
@@ -336,6 +343,37 @@ class SchedulerService:
             logger.error(f"Oracle dumps execution failed: {e}")
             raise
 
+    async def _run_manager_role_assignment(self):
+        """Execute manager role assignment"""
+        logger.info("Starting scheduled manager role assignment")
+
+        try:
+            from src.services.manager_role_assignment_service import (
+                run_manager_role_assignment,
+            )
+
+            result = await run_manager_role_assignment()
+            logger.info(
+                f"Manager role assignment completed: "
+                f"{result['assigned']} assigned, "
+                f"{result['skipped']} skipped, "
+                f"{result['errors']} errors"
+            )
+
+            # Store result for monitoring
+            self._add_to_history(
+                {
+                    "job_id": "manager_role_assignment",
+                    "timestamp": datetime.utcnow().isoformat(),
+                    "status": "completed",
+                    "result": result,
+                }
+            )
+
+        except Exception as e:
+            logger.error(f"Manager role assignment failed: {e}")
+            raise
+
     def add_job(self, func, trigger, job_id: str, name: str, **kwargs):
         """Add a custom job to the scheduler"""
         # Validate inputs
@@ -405,7 +443,7 @@ class SchedulerService:
             logger.error(f"Failed to run job {job_id}: {e}")
             raise
 
-    def get_job_status(self) -> List[Dict[str, Any]]:
+    def get_job_status(self) -> list[dict[str, Any]]:
         """Get status of all scheduled jobs"""
         jobs = []
 
@@ -429,14 +467,14 @@ class SchedulerService:
 
         return jobs
 
-    def get_job_history(self, limit: int = 50) -> List[Dict[str, Any]]:
+    def get_job_history(self, limit: int = 50) -> list[dict[str, Any]]:
         """Get recent job execution history"""
         # Validate inputs
         if limit is not None:
             validate.validate_positive_number(limit, "Limit")
         return self.job_history[-limit:] if limit else self.job_history
 
-    def get_scheduler_status(self) -> Dict[str, Any]:
+    def get_scheduler_status(self) -> dict[str, Any]:
         """Get overall scheduler status"""
         jobs = self.get_job_status()
 
@@ -481,6 +519,11 @@ async def generate_health_report_now():
 async def run_oracle_dumps_now():
     """Manually trigger Oracle dumps execution"""
     scheduler_service.run_job_now("daily_oracle_dumps")
+
+
+async def run_manager_role_assignment_now():
+    """Manually trigger manager role assignment"""
+    scheduler_service.run_job_now("manager_role_assignment")
 
 
 def get_scheduler_status():

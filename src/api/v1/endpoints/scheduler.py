@@ -16,6 +16,7 @@ from src.services.scheduler_service import (
     get_job_history,
     get_scheduler_status,
     run_audit_maintenance_now,
+    run_manager_role_assignment_now,
     run_oracle_dumps_now,
     scheduler_service,
 )
@@ -222,6 +223,23 @@ async def run_oracle_dumps_manually(current_user: Employee = Depends(require_adm
 
     return APIResponse.success(
         data=response_data, message="Oracle data dumps triggered successfully"
+    )
+
+
+@router.post("/maintenance/manager-roles/run")
+@handle_service_errors
+async def run_manager_role_assignment_manually(current_user: Employee = Depends(require_admin_or_hr)):
+    """Manually run manager role assignment"""
+    await run_manager_role_assignment_now()
+
+    response_data = {
+        "success": True,
+        "job_id": "manager_role_assignment",
+        "triggered_at": datetime.utcnow().isoformat(),
+    }
+
+    return APIResponse.success(
+        data=response_data, message="Manager role assignment triggered successfully"
     )
 
 
