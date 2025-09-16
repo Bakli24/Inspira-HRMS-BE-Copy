@@ -278,6 +278,70 @@ class CompoffEligibilityResponse(BaseModel):
     existing_credit_request: Optional[UUID] = None
 
 
+# ===== Manager Request Tracking Schemas =====
+
+
+class ManagerCompoffRequestFilter(BaseModel):
+    """Schema for filtering comp-off requests for managers"""
+
+    approver_id: Optional[UUID] = Field(None, description="Filter by approver employee ID (exact match). Defaults to current user's ID if not provided")
+    status: Optional[str] = Field(None, description="Filter by status (PENDING, APPROVED, REJECTED)")
+    employee_name: Optional[str] = Field(None, description="Filter by employee name (partial match)")
+    request_type: Optional[str] = Field(None, description="Filter by request type (CREDIT, AVAIL, or ALL)", pattern="^(CREDIT|AVAIL|ALL)$")
+    date_from: Optional[date] = Field(None, description="Filter requests from this date")
+    date_to: Optional[date] = Field(None, description="Filter requests to this date")
+    limit: Optional[int] = Field(50, ge=1, le=200, description="Maximum number of records to return")
+    offset: Optional[int] = Field(0, ge=0, description="Number of records to skip")
+
+
+class CompoffRequestWithApprover(BaseModel):
+    """Combined schema for both credit and avail requests with approver information"""
+
+    request_id: UUID
+    request_type: str  # CREDIT or AVAIL
+    employee_id: UUID
+    employee_name: str
+    employee_id_display: str  # Employee ID like IEIPL2573
+
+    # Common fields
+    status: str
+    created_at: datetime
+    approval_request_id: int
+
+    # Credit request specific fields
+    work_date: Optional[date] = None
+    hours_worked: Optional[float] = None
+    credit_amount: Optional[float] = None
+    work_type: Optional[str] = None
+
+    # Avail request specific fields
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    credits_requested: Optional[float] = None
+    total_days: Optional[int] = None
+
+    # Common fields
+    reason: str
+
+    # Approver information
+    approver_id: Optional[UUID] = None
+    approver_name: Optional[str] = None
+    approved_at: Optional[datetime] = None
+    rejection_reason: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ManagerCompoffRequestsResponse(BaseModel):
+    """Response schema for manager comp-off requests endpoint"""
+
+    total_count: int
+    credit_requests: List[CompoffRequestWithApprover] = Field(default_factory=list)
+    avail_requests: List[CompoffRequestWithApprover] = Field(default_factory=list)
+    combined_requests: List[CompoffRequestWithApprover] = Field(default_factory=list)
+    summary: dict = Field(default_factory=dict)
+
+
 # ===== HR Direct Addition Schemas =====
 
 

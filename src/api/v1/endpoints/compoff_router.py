@@ -10,9 +10,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import and_, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, aliased
 
-from src.api.v1.dependencies.auth import get_current_user
+from src.api.v1.dependencies.auth import get_current_user, get_current_manager_user
 from src.core.enums import AuditActionEnum, ModuleEnum
 from src.db.database import get_async_session
 from src.models.approval import ApprovalStatus
@@ -29,10 +29,13 @@ from src.schemas.compoff_schemas import (  # Legacy schemas; New schemas; HR sch
     CompoffCreditRequestResponse,
     CompoffEligibilityCheck,
     CompoffEligibilityResponse,
+    CompoffRequestWithApprover,
     CompoffValidationResult,
     CompOffWorkflowResponse,
     HRCompoffCreditCreate,
     HRCompoffCreditResponse,
+    ManagerCompoffRequestFilter,
+    ManagerCompoffRequestsResponse,
 )
 from src.services.audit_service import AuditService
 from src.services.compoff_service import (
@@ -628,3 +631,243 @@ async def hr_add_compoff_credit(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to add comp-off credit: {str(e)}",
         )
+
+
+# ===== Manager Request Tracking Endpoints =====
+
+
+@router.get("/manager/requests", response_model=ManagerCompoffRequestsResponse)
+@handle_service_errors("Get manager comp-off requests")
+async def get_manager_compoff_requests(
+    approver_id: Optional[UUID] = None,
+    status: Optional[str] = None,
+    employee_name: Optional[str] = None,
+    request_type: Optional[str] = "ALL",
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
+    limit: int = 50,
+    offset: int = 0,
+    current_user: Employee = Depends(get_current_manager_user),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """
+    Get comp-off requests (both credit and avail) with approver filtering for managers.
+
+    This endpoint allows managers to track comp-off requests with various filters:
+    - Filter by approver employee ID (exact match)
+    - Filter by request status
+    - Filter by employee name
+    - Filter by request type (CREDIT, AVAIL, or ALL)
+    - Filter by date range
+
+    DEFAULT BEHAVIOR: When no approver_id is provided, automatically filters by current user's ID
+    to show requests they have approved or need to approve.
+
+    Returns both credit and avail requests with approver information.
+    """
+
+    # Default behavior: If no approver_id is provided, use current user's ID
+    # This shows requests that the current user has approved or needs to approve
+    effective_approver_id = approver_id if approver_id is not None else current_user.id
+
+    # Build filters
+    filters = ManagerCompoffRequestFilter(
+        approver_id=effective_approver_id,
+        status=status,
+        employee_name=employee_name,
+        request_type=request_type or "ALL",
+        date_from=date_from,
+        date_to=date_to,
+        limit=min(limit, 200),  # Cap at 200
+        offset=max(offset, 0)   # Ensure non-negative
+    )
+
+    credit_requests = []
+    avail_requests = []
+
+    # Fetch credit requests if requested
+    if filters.request_type in ["CREDIT", "ALL"]:
+        credit_query = select(
+            CompoffCreditRequest,
+            Employee.first_name.label("emp_first_name"),
+            Employee.last_name.label("emp_last_name"),
+            Employee.employee_id.label("emp_id_display"),
+            Employee.id.label("emp_id"),
+            func.concat(Employee.first_name, ' ', Employee.last_name).label("employee_full_name")
+        ).join(
+            Employee, CompoffCreditRequest.employee_id == Employee.id
+        )
+
+        # Apply filters for credit requests
+        credit_conditions = []
+
+        if filters.status:
+            credit_conditions.append(CompoffCreditRequest.status == filters.status.upper())
+
+        if filters.employee_name:
+            credit_conditions.append(
+                func.concat(Employee.first_name, ' ', Employee.last_name).ilike(f"%{filters.employee_name}%")
+            )
+
+        if filters.approver_id:
+            credit_conditions.append(CompoffCreditRequest.approver_id == filters.approver_id)
+
+        if filters.date_from:
+            credit_conditions.append(CompoffCreditRequest.created_at >= filters.date_from)
+
+        if filters.date_to:
+            # Add one day to include the entire end date
+            end_date = datetime.combine(filters.date_to, datetime.max.time())
+            credit_conditions.append(CompoffCreditRequest.created_at <= end_date)
+
+        if credit_conditions:
+            credit_query = credit_query.where(and_(*credit_conditions))
+
+        credit_query = credit_query.order_by(desc(CompoffCreditRequest.created_at))
+        credit_query = credit_query.limit(filters.limit).offset(filters.offset)
+
+        credit_result = await session.execute(credit_query)
+        credit_data = credit_result.all()
+
+        # Process credit requests
+        for row in credit_data:
+            req = row[0]  # CompoffCreditRequest object
+
+            # Get approver name if available
+            approver_name = None
+            if req.approver_id:
+                approver_result = await session.execute(
+                    select(Employee.first_name, Employee.last_name)
+                    .where(Employee.id == req.approver_id)
+                )
+                approver_row = approver_result.first()
+                if approver_row:
+                    approver_name = f"{approver_row.first_name} {approver_row.last_name}"
+
+            credit_requests.append(CompoffRequestWithApprover(
+                request_id=req.id,
+                request_type="CREDIT",
+                employee_id=row.emp_id,
+                employee_name=row.employee_full_name,
+                employee_id_display=row.emp_id_display,
+                status=req.status,
+                created_at=req.created_at,
+                approval_request_id=req.approval_request_id,
+                work_date=req.work_date,
+                hours_worked=float(req.hours_worked) if req.hours_worked else None,
+                credit_amount=float(req.credit_amount) if req.credit_amount else None,
+                work_type=req.work_type,
+                reason=req.reason,
+                approver_id=req.approver_id,
+                approver_name=approver_name,
+                approved_at=req.approved_at,
+                rejection_reason=req.rejection_reason
+            ))
+
+    # Fetch avail requests if requested
+    if filters.request_type in ["AVAIL", "ALL"]:
+        avail_query = select(
+            CompoffAvailRequest,
+            Employee.first_name.label("emp_first_name"),
+            Employee.last_name.label("emp_last_name"),
+            Employee.employee_id.label("emp_id_display"),
+            Employee.id.label("emp_id"),
+            func.concat(Employee.first_name, ' ', Employee.last_name).label("employee_full_name")
+        ).join(
+            Employee, CompoffAvailRequest.employee_id == Employee.id
+        )
+
+        # Apply filters for avail requests
+        avail_conditions = []
+
+        if filters.status:
+            avail_conditions.append(CompoffAvailRequest.status == filters.status.upper())
+
+        if filters.employee_name:
+            avail_conditions.append(
+                func.concat(Employee.first_name, ' ', Employee.last_name).ilike(f"%{filters.employee_name}%")
+            )
+
+        if filters.approver_id:
+            avail_conditions.append(CompoffAvailRequest.approver_id == filters.approver_id)
+
+        if filters.date_from:
+            avail_conditions.append(CompoffAvailRequest.created_at >= filters.date_from)
+
+        if filters.date_to:
+            # Add one day to include the entire end date
+            end_date = datetime.combine(filters.date_to, datetime.max.time())
+            avail_conditions.append(CompoffAvailRequest.created_at <= end_date)
+
+        if avail_conditions:
+            avail_query = avail_query.where(and_(*avail_conditions))
+
+        avail_query = avail_query.order_by(desc(CompoffAvailRequest.created_at))
+        avail_query = avail_query.limit(filters.limit).offset(filters.offset)
+
+        avail_result = await session.execute(avail_query)
+        avail_data = avail_result.all()
+
+        # Process avail requests
+        for row in avail_data:
+            req = row[0]  # CompoffAvailRequest object
+
+            # Get approver name if available
+            approver_name = None
+            if req.approver_id:
+                approver_result = await session.execute(
+                    select(Employee.first_name, Employee.last_name)
+                    .where(Employee.id == req.approver_id)
+                )
+                approver_row = approver_result.first()
+                if approver_row:
+                    approver_name = f"{approver_row.first_name} {approver_row.last_name}"
+
+            total_days = (req.end_date - req.start_date).days + 1
+
+            avail_requests.append(CompoffRequestWithApprover(
+                request_id=req.id,
+                request_type="AVAIL",
+                employee_id=row.emp_id,
+                employee_name=row.employee_full_name,
+                employee_id_display=row.emp_id_display,
+                status=req.status,
+                created_at=req.created_at,
+                approval_request_id=req.approval_request_id,
+                start_date=req.start_date,
+                end_date=req.end_date,
+                credits_requested=float(req.credits_requested) if req.credits_requested else None,
+                total_days=total_days,
+                reason=req.reason,
+                approver_id=req.approver_id,
+                approver_name=approver_name,
+                approved_at=req.approved_at,
+                rejection_reason=req.rejection_reason
+            ))
+
+    # Combine and sort all requests by creation date
+    combined_requests = credit_requests + avail_requests
+    combined_requests.sort(key=lambda x: x.created_at, reverse=True)
+
+    # Create summary
+    total_count = len(combined_requests)
+    pending_count = len([r for r in combined_requests if r.status == "PENDING"])
+    approved_count = len([r for r in combined_requests if r.status == "APPROVED"])
+    rejected_count = len([r for r in combined_requests if r.status == "REJECTED"])
+
+    summary = {
+        "total_requests": total_count,
+        "pending_requests": pending_count,
+        "approved_requests": approved_count,
+        "rejected_requests": rejected_count,
+        "credit_requests_count": len(credit_requests),
+        "avail_requests_count": len(avail_requests)
+    }
+
+    return ManagerCompoffRequestsResponse(
+        total_count=total_count,
+        credit_requests=credit_requests,
+        avail_requests=avail_requests,
+        combined_requests=combined_requests,
+        summary=summary
+    )
