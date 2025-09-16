@@ -280,8 +280,8 @@ def calculate_attendance_status(punch_record: PunchRecord) -> str:
 
     Rules:
     - PUNCHED_IN: Only punch in, no punch out
-    - PRESENT: Complete punch in/out with >= 9 hours
-    - HALF_DAY: Complete punch in/out with 5-7 hours
+    - PRESENT: Complete punch in/out with >= 7 hours
+    - HALF_DAY: Complete punch in/out with 5-6.99 hours
     - ABSENT: Complete punch in/out with < 5 hours OR no punch in
     """
     # No punch in = ABSENT
@@ -293,12 +293,12 @@ def calculate_attendance_status(punch_record: PunchRecord) -> str:
         return "PUNCHED_IN"
 
     # Complete punch cycle - check hours worked
-    if punch_record.punch_in and punch_record.punch_out and punch_record.total_hours:
+    if punch_record.punch_in and punch_record.punch_out and punch_record.total_hours is not None:
         total_hours = float(punch_record.total_hours)
 
-        if total_hours >= 9.0:
+        if total_hours >= 7.0:
             return "PRESENT"
-        elif 5.0 <= total_hours < 9.0:
+        elif 5.0 <= total_hours < 7.0:
             return "HALF_DAY"
         else:  # < 5 hours
             return "ABSENT"
