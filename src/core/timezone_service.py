@@ -242,6 +242,29 @@ class TimezoneService:
             return False
 
     @classmethod
+    def process_client_timezone(cls, client_timezone: str, employee_id: str = None) -> str:
+        """
+        Process and validate client timezone for global deployment.
+        Always prioritizes client timezone over database lookups.
+
+        Args:
+            client_timezone: Timezone provided by client
+            employee_id: Employee ID for logging purposes
+
+        Returns:
+            Validated timezone string (defaults to UTC if invalid)
+        """
+        if not client_timezone or client_timezone == "SKIP_DB_LOOKUP":
+            print(f"⚠️ No client timezone provided for employee {employee_id}, defaulting to UTC")
+            return "UTC"
+
+        if cls.validate_timezone(client_timezone):
+            return client_timezone
+        else:
+            print(f"⚠️ Invalid client timezone '{client_timezone}' for employee {employee_id}, defaulting to UTC")
+            return "UTC"
+
+    @classmethod
     def get_all_timezones(cls) -> list[str]:
         """Get list of all available timezones"""
         return list(pytz.all_timezones)

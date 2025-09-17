@@ -194,14 +194,12 @@ class ShiftDateService:
         Returns:
             Tuple of (shift_date, shift_object, shift_mapping_id)
         """
-        # Use client-provided timezone first, fallback to database lookup only if explicitly requested
-        employee_timezone = client_timezone if client_timezone != "SKIP_DB_LOOKUP" else None
-        if client_timezone is None:  # Only if client_timezone was explicitly None (not the default)
-            try:
-                employee_timezone = await cls._get_employee_timezone(employee_id, session)
-            except Exception as e:
-                print(f"⚠️ Failed to get employee timezone from DB: {e}, using UTC")
-                employee_timezone = None
+        # Always use client-provided timezone as primary source for global deployment
+        employee_timezone = client_timezone
+        if not employee_timezone or employee_timezone == "SKIP_DB_LOOKUP":
+            # Fallback to UTC if no client timezone provided
+            print(f"⚠️ No client timezone provided for employee {employee_id}, using UTC")
+            employee_timezone = "UTC"
 
         # ROSTER IS THE ONLY SOURCE OF TRUTH - Check roster first and only
         # Convert UTC time to employee's local time to get correct date

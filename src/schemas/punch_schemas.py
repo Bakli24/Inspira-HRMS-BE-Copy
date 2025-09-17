@@ -76,9 +76,9 @@ class PunchInRequest(BaseModel):
         None,
         description="Optional punch time from client. If not provided, server time will be used.",
     )
-    timezone: str | None = Field(
-        None,
-        description="Client's timezone (e.g., 'Asia/Kolkata', 'America/New_York'). Used for accurate shift date calculation.",
+    timezone: str = Field(
+        ...,
+        description="Client's timezone (e.g., 'Asia/Kolkata', 'America/New_York'). Required for accurate shift date calculation in global deployment.",
         max_length=50,
     )
     local_time: datetime | None = Field(
@@ -135,9 +135,9 @@ class PunchOutRequest(BaseModel):
         None,
         description="Optional punch time from client. If not provided, server time will be used.",
     )
-    timezone: str | None = Field(
-        None,
-        description="Client's timezone (e.g., 'Asia/Kolkata', 'America/New_York'). Used for accurate shift date calculation.",
+    timezone: str = Field(
+        ...,
+        description="Client's timezone (e.g., 'Asia/Kolkata', 'America/New_York'). Required for accurate shift date calculation in global deployment.",
         max_length=50,
     )
     local_time: datetime | None = Field(

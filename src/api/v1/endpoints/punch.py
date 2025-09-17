@@ -576,16 +576,21 @@ async def punch_in(
     if punch_time.tzinfo is None:
         punch_time = punch_time.replace(tzinfo=timezone.utc)
 
+    # Validate and process client timezone for global deployment
+    validated_timezone = TimezoneService.process_client_timezone(
+        punch_request.timezone, current_user.employee_id
+    )
+
     # Get shift-aware date and shift information
     # Use client-provided timezone and local time if available
-    if punch_request.local_time and punch_request.timezone:
+    if punch_request.local_time and validated_timezone:
         shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee_with_local_time(
-            current_user.id, punch_request.local_time, punch_request.timezone, session
+            current_user.id, punch_request.local_time, validated_timezone, session
         )
-        debug_info = f"Used client local time: {punch_request.local_time} in {punch_request.timezone}"
+        debug_info = f"Used client local time: {punch_request.local_time} in {validated_timezone}"
     else:
         shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
-            current_user.id, punch_time, session, punch_request.timezone
+            current_user.id, punch_time, session, validated_timezone
         )
         debug_info = ShiftDateService.explain_shift_date_calculation(punch_time, shift)
 
@@ -778,19 +783,21 @@ async def punch_out(
     if punch_time.tzinfo is None:
         punch_time = punch_time.replace(tzinfo=timezone.utc)
 
-    # TIMEZONE FIX: Validate punch_time against punch_in to prevent negative duration
-    # This is a temporary fix for client timezone issues
+    # Validate and process client timezone for global deployment
+    validated_timezone = TimezoneService.process_client_timezone(
+        punch_request.timezone, current_user.employee_id
+    )
 
     # Get shift-aware date and shift information
     # Use client-provided timezone and local time if available
-    if punch_request.local_time and punch_request.timezone:
+    if punch_request.local_time and validated_timezone:
         shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee_with_local_time(
-            current_user.id, punch_request.local_time, punch_request.timezone, session
+            current_user.id, punch_request.local_time, validated_timezone, session
         )
-        debug_info = f"Used client local time: {punch_request.local_time} in {punch_request.timezone}"
+        debug_info = f"Used client local time: {punch_request.local_time} in {validated_timezone}"
     else:
         shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
-            current_user.id, punch_time, session, punch_request.timezone
+            current_user.id, punch_time, session, validated_timezone
         )
         debug_info = ShiftDateService.explain_shift_date_calculation(punch_time, shift)
 
