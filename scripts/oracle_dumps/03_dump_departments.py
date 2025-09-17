@@ -159,7 +159,7 @@ def fetch_all_data_example():
     Example function to fetch all departments using pagination
     """
     base_url = (
-        "https://eijs-test.fa.em2.oraclecloud.com/hcmRestApi/resources/11.13.18.05/departmentsLov"
+        "https://eijs.fa.em2.oraclecloud.com/hcmRestApi/resources/11.13.18.05/departmentsLov"
     )
 
     # Basic Authentication credentials

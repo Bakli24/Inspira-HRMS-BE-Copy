@@ -600,7 +600,7 @@ async def ultra_optimized_main():
     logger.info("🚀 Starting Ultra-Optimized Locations Dump")
 
     BASE_URL = (
-        "https://eijs-test.fa.em2.oraclecloud.com/hcmRestApi/resources/11.13.18.05/locationsV2"
+        "https://eijs.fa.em2.oraclecloud.com/hcmRestApi/resources/11.13.18.05/locationsV2"
     )
     DATABASE_URL = settings.database_url
 

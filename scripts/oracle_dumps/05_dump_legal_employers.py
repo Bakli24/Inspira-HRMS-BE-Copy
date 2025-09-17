@@ -66,7 +66,7 @@ class LegalEmployerDataProcessor:
         settings = get_settings()
 
         # API Configuration
-        self.base_url = "https://eijs-test.fa.em2.oraclecloud.com/hcmRestApi/resources/11.13.18.05/publicWorkers"
+        self.base_url = "https://eijs.fa.em2.oraclecloud.com/hcmRestApi/resources/11.13.18.05/publicWorkers"
         self.username = settings.oracle_username
         self.password = settings.oracle_password
         self.auth = HTTPBasicAuth(self.username, self.password)

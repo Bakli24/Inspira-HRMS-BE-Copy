@@ -561,7 +561,7 @@ async def ultra_optimized_main():
     """Main async function with ultra optimizations"""
     logger.info("🚀 Starting Ultra-Optimized Project Dump")
 
-    BASE_URL = "https://eijs-test.fa.em2.oraclecloud.com:443/fscmRestApi/resources/11.13.18.05"
+    BASE_URL = "https://eijs.fa.em2.oraclecloud.com:443/fscmRestApi/resources/11.13.18.05"
     DATABASE_URL = settings.database_url
 
     overall_start = time.time()

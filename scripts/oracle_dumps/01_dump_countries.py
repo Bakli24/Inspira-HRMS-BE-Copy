@@ -194,7 +194,7 @@ class CountryDataProcessor:
         """Fetch data from Oracle Cloud API with authentication"""
 
         url = (
-            "https://eijs-test.fa.em2.oraclecloud.com/hcmRestApi/resources/11.13.18.05/locationsV2"
+            "https://eijs.fa.em2.oraclecloud.com/hcmRestApi/resources/11.13.18.05/locationsV2"
         )
         params = {
             "expand": "addresses,attachments,bannerOverrideMessages,locationLegislativeEFF",

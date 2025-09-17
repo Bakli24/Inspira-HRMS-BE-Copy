@@ -402,7 +402,7 @@ async def ultra_optimized_main():
     """Main async function with maximum optimizations"""
     logger.info("🚀 Starting Ultra-Optimized Leave Applications Dump")
 
-    BASE_URL = "https://eijs-test.fa.em2.oraclecloud.com/hcmRestApi/resources/11.13.18.05/absences"
+    BASE_URL = "https://eijs.fa.em2.oraclecloud.com/hcmRestApi/resources/11.13.18.05/absences"
     DATABASE_URL = settings.database_url
 
     overall_start = time.time()

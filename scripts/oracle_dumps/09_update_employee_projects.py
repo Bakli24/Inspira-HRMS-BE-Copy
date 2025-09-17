@@ -269,7 +269,7 @@ async def update_employee_projects_data(df: pd.DataFrame):
 def main():
     # API Configuration
     ORACLE_API_URL = (
-        "https://eijs-test.fa.em2.oraclecloud.com:443/fscmRestApi/resources/11.13.18.05/projects"
+        "https://eijs.fa.em2.oraclecloud.com:443/fscmRestApi/resources/11.13.18.05/projects"
     )
     API_USERNAME = oracle_username
     API_PASSWORD = oracle_password

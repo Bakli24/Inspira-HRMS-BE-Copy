@@ -417,7 +417,7 @@ async def update_employee_managers_data(df: pd.DataFrame):
 def main():
     # Configuration
     BASE_URL = (
-        "https://eijs-test.fa.em2.oraclecloud.com/hcmRestApi/resources/11.13.18.05/publicWorkers"
+        "https://eijs.fa.em2.oraclecloud.com/hcmRestApi/resources/11.13.18.05/publicWorkers"
     )
 
     # Option 1: Using Bearer Token
