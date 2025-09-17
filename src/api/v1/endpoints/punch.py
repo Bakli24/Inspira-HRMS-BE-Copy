@@ -1263,13 +1263,10 @@ async def get_detailed_shift_info(
 ):
     """Get detailed shift information with timezone-aware calculations for global deployment"""
 
-    # Use current time or construct time for target date
-    if target_date:
-        # If specific date provided, use noon of that date in UTC for calculation
-        # This ensures we get the shift for that specific date
-        current_time = datetime.combine(target_date, time(12, 0, 0)).replace(tzinfo=timezone.utc)
-    else:
-        current_time = datetime.now(timezone.utc)
+    # Always use current time, ignore target_date for time calculation
+    # This ensures night shift rollover logic works correctly
+    current_time = datetime.now(timezone.utc)
+    # Make target_date purely informational
 
     # Get employee's timezone
     employee_timezone = await TimezoneService.get_employee_timezone(current_user.id, session)
