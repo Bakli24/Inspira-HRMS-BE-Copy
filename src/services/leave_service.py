@@ -343,8 +343,12 @@ class LeaveService(BaseService[LeaveApplication]):
         total_result = await self.db.execute(count_query)
         total = total_result.scalar()
 
-        # Get paginated results
-        query = query.order_by(LeaveApplication.applied_on.desc()).offset(skip).limit(limit)
+        # Get paginated results - sort by start_date descending (latest leave dates first)
+        # Multiple sorts to ensure proper ordering: first by start_date desc, then by applied_on desc
+        query = query.order_by(
+            LeaveApplication.start_date.desc(),
+            LeaveApplication.applied_on.desc()
+        ).offset(skip).limit(limit)
         result = await self.db.execute(query)
         applications = result.scalars().all()
 

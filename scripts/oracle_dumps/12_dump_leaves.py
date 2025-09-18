@@ -352,50 +352,116 @@ class UltraOptimizedDatabaseLoader:
         leave_type_cache: Dict[str, str],
         default_leave_type: str,
     ):
-        """Perform ultra-fast bulk upsert operations"""
+        """Perform ultra-fast bulk upsert operations with conflict resolution"""
         logger.info(f"Starting bulk upsert for {len(leaves)} leave records")
 
-        # Prepare bulk data
+        # Prepare bulk data - now process ALL leaves, not just new ones
         insert_data, _ = self.prepare_bulk_data(
             leaves, employee_cache, leave_type_cache, default_leave_type
         )
-
-        # Split into existing and new leaves
-        new_leaves = []
-        existing_leaves = []
-
-        for i, leave in enumerate(leaves):
-            if leave.oracle_id in leave_cache:
-                # For now, we'll just skip existing leaves (could implement updates if needed)
-                continue
-            else:
-                if i < len(insert_data):
-                    new_leaves.append(insert_data[i])
 
         stats = {"inserts": 0, "updates": 0, "errors": 0}
 
         async with self.pool.acquire() as conn:
             async with conn.transaction():
-                # Bulk insert new leaves
-                if new_leaves:
+                # Bulk upsert all leaves using ON CONFLICT DO UPDATE
+                if insert_data:
                     try:
-                        await conn.executemany(
-                            """
+                        # Use UPSERT query that handles both inserts and updates
+                        upsert_query = """
                             INSERT INTO leave_applications (
                                 id, employee_id, leave_type_id, start_date, end_date,
                                 total_days, working_days, status, reason, applied_on,
                                 is_half_day, is_active, created_at, updated_at, oracle_person_absence_entry_id
                             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-                        """,
-                            new_leaves,
-                        )
-                        stats["inserts"] = len(new_leaves)
-                        logger.info(f"Bulk inserted {len(new_leaves)} new leave applications")
+                            ON CONFLICT (oracle_person_absence_entry_id)
+                            DO UPDATE SET
+                                employee_id = EXCLUDED.employee_id,
+                                leave_type_id = EXCLUDED.leave_type_id,
+                                start_date = EXCLUDED.start_date,
+                                end_date = EXCLUDED.end_date,
+                                total_days = EXCLUDED.total_days,
+                                working_days = EXCLUDED.working_days,
+                                status = EXCLUDED.status,
+                                reason = EXCLUDED.reason,
+                                applied_on = EXCLUDED.applied_on,
+                                is_half_day = EXCLUDED.is_half_day,
+                                is_active = EXCLUDED.is_active,
+                                updated_at = EXCLUDED.updated_at
+                            WHERE
+                                leave_applications.oracle_person_absence_entry_id IS NOT NULL
+                        """
+
+                        # Process in smaller batches to avoid memory issues
+                        batch_size = 1000
+                        total_processed = 0
+
+                        for i in range(0, len(insert_data), batch_size):
+                            batch = insert_data[i:i + batch_size]
+
+                            # Execute batch upsert
+                            result = await conn.executemany(upsert_query, batch)
+                            total_processed += len(batch)
+
+                            if total_processed % 5000 == 0:
+                                logger.info(f"Processed {total_processed}/{len(insert_data)} records...")
+
+                        # Count actual inserts vs updates by checking records before/after
+                        # For now, we'll report the total as successful operations
+                        stats["inserts"] = len([leave for leave in leaves if leave.oracle_id not in leave_cache])
+                        stats["updates"] = len([leave for leave in leaves if leave.oracle_id in leave_cache])
+
+                        logger.info(f"Bulk upserted {len(insert_data)} leave applications")
+                        logger.info(f"Estimated new inserts: {stats['inserts']}")
+                        logger.info(f"Estimated updates: {stats['updates']}")
+
                     except Exception as e:
-                        logger.error(f"Bulk insert error: {e}")
-                        stats["errors"] += len(new_leaves)
+                        logger.error(f"Bulk upsert error: {e}")
+                        stats["errors"] += len(insert_data)
+                        # Try individual inserts as fallback
+                        logger.info("Attempting individual record processing...")
+                        await self._fallback_individual_upserts(conn, insert_data, stats)
 
         return stats
+
+    async def _fallback_individual_upserts(self, conn, insert_data, stats):
+        """Fallback method to process records individually if bulk fails"""
+        individual_upsert_query = """
+            INSERT INTO leave_applications (
+                id, employee_id, leave_type_id, start_date, end_date,
+                total_days, working_days, status, reason, applied_on,
+                is_half_day, is_active, created_at, updated_at, oracle_person_absence_entry_id
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+            ON CONFLICT (oracle_person_absence_entry_id)
+            DO UPDATE SET
+                employee_id = EXCLUDED.employee_id,
+                leave_type_id = EXCLUDED.leave_type_id,
+                start_date = EXCLUDED.start_date,
+                end_date = EXCLUDED.end_date,
+                total_days = EXCLUDED.total_days,
+                working_days = EXCLUDED.working_days,
+                status = EXCLUDED.status,
+                reason = EXCLUDED.reason,
+                applied_on = EXCLUDED.applied_on,
+                is_half_day = EXCLUDED.is_half_day,
+                is_active = EXCLUDED.is_active,
+                updated_at = EXCLUDED.updated_at
+            WHERE
+                leave_applications.oracle_person_absence_entry_id IS NOT NULL
+        """
+
+        successful = 0
+        for record in insert_data:
+            try:
+                await conn.execute(individual_upsert_query, *record)
+                successful += 1
+            except Exception as e:
+                logger.warning(f"Failed to upsert individual record: {e}")
+                stats["errors"] += 1
+
+        stats["inserts"] = successful
+        stats["errors"] = len(insert_data) - successful
+        logger.info(f"Individual processing completed: {successful} successful, {stats['errors']} failed")
 
 
 async def ultra_optimized_main():
