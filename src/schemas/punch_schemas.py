@@ -383,3 +383,112 @@ class ErrorResponse(BaseModel):
                 "details": {"distance_from_office": 250.5, "allowed_radius": 100.0},
             }
         }
+
+
+class EmployeeAttendanceStatusResponse(BaseModel):
+    """Schema for employee attendance status on a specific date"""
+
+    employee_id: UUID
+    employee_code: str
+    employee_name: str
+    attendance_date: date
+    shift_info: ShiftInfoResponse | None
+    punch_record: PunchRecordResponse | None
+    attendance_status: str | None  # PRESENT, ABSENT, HALF_DAY, PUNCHED_IN, etc.
+    total_hours_worked: Decimal | None
+    is_holiday: bool | None
+    is_weekend: bool | None
+    is_leave: bool | None
+    validation_notes: str | None
+
+    class Config:
+        from_attributes = True
+        json_schema_extra = {
+            "example": {
+                "employee_id": "550e8400-e29b-41d4-a716-446655440000",
+                "employee_code": "IEIPL2708",
+                "employee_name": "John Doe",
+                "attendance_date": "2025-01-15",
+                "shift_info": {
+                    "shift_name": "Morning Shift",
+                    "shift_code": "M",
+                    "start_time": "09:00",
+                    "end_time": "18:00"
+                },
+                "punch_record": {
+                    "punch_in": "2025-01-15T09:15:00Z",
+                    "punch_out": "2025-01-15T18:30:00Z",
+                    "total_hours": "9.25"
+                },
+                "attendance_status": "PRESENT",
+                "total_hours_worked": "9.25",
+                "is_holiday": False,
+                "is_weekend": False,
+                "is_leave": False,
+                "validation_notes": "Normal attendance"
+            }
+        }
+
+
+class UpdatePunchTimesRequest(BaseModel):
+    """Schema for updating punch in/out times"""
+
+    punch_in: datetime | None = Field(None, description="New punch in time (UTC)")
+    punch_out: datetime | None = Field(None, description="New punch out time (UTC)")
+    reason: str = Field(..., description="Reason for the time override")
+    override_validation: bool = Field(False, description="Override location/timing validations")
+
+    @validator('reason')
+    def validate_reason(cls, v):
+        if not v or len(v.strip()) < 10:
+            raise ValueError('Reason must be at least 10 characters long')
+        return v.strip()
+
+    @validator('punch_out')
+    def validate_punch_times(cls, v, values):
+        if 'punch_in' in values and values['punch_in'] and v:
+            if v <= values['punch_in']:
+                raise ValueError('Punch out time must be after punch in time')
+        return v
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "punch_in": "2025-01-15T09:00:00Z",
+                "punch_out": "2025-01-15T18:00:00Z",
+                "reason": "Correcting punch time due to system sync issue during employee onboarding",
+                "override_validation": True
+            }
+        }
+
+
+class UpdatePunchTimesResponse(BaseModel):
+    """Schema for punch times update response"""
+
+    success: bool
+    message: str
+    updated_punch_record: PunchRecordResponse | None
+    previous_values: dict[str, Any] | None
+    audit_details: dict[str, Any] | None
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "success": True,
+                "message": "Punch times updated successfully",
+                "updated_punch_record": {
+                    "punch_in": "2025-01-15T09:00:00Z",
+                    "punch_out": "2025-01-15T18:00:00Z",
+                    "total_hours": "9.00"
+                },
+                "previous_values": {
+                    "punch_in": "2025-01-15T09:15:00Z",
+                    "punch_out": "2025-01-15T18:30:00Z"
+                },
+                "audit_details": {
+                    "modified_by": "hr_manager_user",
+                    "reason": "System sync correction",
+                    "timestamp": "2025-01-15T20:00:00Z"
+                }
+            }
+        }

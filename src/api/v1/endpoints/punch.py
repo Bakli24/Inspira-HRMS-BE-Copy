@@ -10,7 +10,7 @@ from slowapi.util import get_remote_address
 from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.v1.dependencies.auth import get_current_user
+from src.api.v1.dependencies.auth import get_current_user, get_current_hr_manager_user
 from src.core.config import get_settings
 from src.core.enums import AuditActionEnum, ModuleEnum
 from src.core.timezone_service import TimezoneService
@@ -25,12 +25,15 @@ from src.schemas.punch_schemas import (
     AttendanceHistoryQuery,
     AttendanceHistoryResponse,
     AttendanceRecordResponse,
+    EmployeeAttendanceStatusResponse,
     PunchInRequest,
     PunchOutRequest,
     PunchRecordResponse,
     PunchStatusResponse,
     PunchValidationResponse,
     ShiftInfoResponse,
+    UpdatePunchTimesRequest,
+    UpdatePunchTimesResponse,
 )
 from src.services.audit_service import AuditService
 from src.services.shift_date_service import ShiftDateService
@@ -163,21 +166,42 @@ async def is_week_off_or_holiday(
         return True, "Week Off"
 
     # Check if it's a holiday
-    employee_result = await session.execute(select(Employee).where(Employee.id == employee_id))
-    employee = employee_result.scalar_one_or_none()
+    employee_result = await session.execute(
+        select(Employee, Location)
+        .join(Location, Employee.base_location_id == Location.id, isouter=True)
+        .where(Employee.id == employee_id)
+    )
+    employee_data = employee_result.first()
 
-    if employee:
-        # Check for company-wide holidays or location-specific holidays
-        holiday_query = select(Holiday).where(
-            and_(
-                Holiday.holiday_date == target_date,
-                Holiday.is_active == True,
-                or_(
-                    Holiday.location_id.is_(None),  # Company-wide holiday
-                    Holiday.location_id == employee.base_location_id,  # Location-specific
-                ),
+    if employee_data:
+        employee, location = employee_data
+        employee_state = location.state if location else None
+
+        # Check for holidays: company-wide (empty state array) or state-specific
+        if employee_state:
+            # Check for holidays that apply to this state or are company-wide
+            from sqlalchemy.dialects.postgresql import ARRAY
+            holiday_query = select(Holiday).where(
+                and_(
+                    Holiday.holiday_date == target_date,
+                    Holiday.is_active == True,
+                    or_(
+                        # Company-wide holiday (empty state array)
+                        func.array_length(Holiday.state, 1).is_(None),
+                        # State-specific holiday (employee's state in holiday's state array)
+                        Holiday.state.contains([employee_state])
+                    )
+                )
             )
-        )
+        else:
+            # If no employee state, only check for company-wide holidays
+            holiday_query = select(Holiday).where(
+                and_(
+                    Holiday.holiday_date == target_date,
+                    Holiday.is_active == True,
+                    func.array_length(Holiday.state, 1).is_(None)  # Empty array
+                )
+            )
 
         holiday_result = await session.execute(holiday_query)
         holiday = holiday_result.first()
@@ -866,7 +890,6 @@ async def punch_out(
 
         # If punch_out is earlier than punch_in, assume client sent local time instead of UTC
         # Get employee timezone and correct the conversion
-        from src.core.timezone_service import TimezoneService
 
         employee_timezone = await TimezoneService.get_employee_timezone(current_user.id, session)
 
@@ -1306,50 +1329,129 @@ async def get_detailed_shift_info(
     request: Request,
     target_date: date = Query(
         None,
-        description="Target date for shift info (YYYY-MM-DD). If not provided, uses current date.",
+        description="Target date for shift info (YYYY-MM-DD). If not provided, uses current date in client timezone.",
     ),
+    client_timezone: str = Query(None, alias="timezone", description="Client timezone (e.g., Asia/Kolkata)"),
+    local_time: datetime = Query(None, description="Client local time for accurate rollover calculation"),
     current_user: Employee = Depends(get_current_user),
     session: AsyncSession = Depends(get_async_session),
 ):
     """Get detailed shift information with timezone-aware calculations for global deployment"""
 
-    # Always use current time, ignore target_date for time calculation
-    # This ensures night shift rollover logic works correctly
-    current_time = datetime.now(timezone.utc)
-    # Make target_date purely informational
+    # Validate and process client timezone for global deployment
+    validated_timezone = TimezoneService.process_client_timezone(
+        client_timezone, current_user.employee_id
+    )
 
-    # Get employee's timezone
+    # Get employee's timezone as fallback
     employee_timezone = await TimezoneService.get_employee_timezone(current_user.id, session)
-    employee_local_time = TimezoneService.convert_utc_to_employee_timezone(
-        current_time, employee_timezone
-    )
+    effective_timezone = validated_timezone or employee_timezone or "UTC"
 
-    # Get shift-aware date and shift information using timezone-aware calculation
-    shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
-        current_user.id, current_time, session
-    )
+    # Determine reference time for calculations
+    if local_time and validated_timezone:
+        # Use client-provided local time (most accurate for global users)
+        try:
+            reference_time = TimezoneService.localize_datetime_to_timezone(local_time, effective_timezone)
+            print(f"🌍 Using client-provided local time: {local_time} in {effective_timezone}")
+        except Exception as e:
+            print(f"⚠️ Invalid client local time: {e}, falling back to server time")
+            reference_time = datetime.now(timezone.utc)
+    else:
+        # Use server UTC time
+        reference_time = datetime.now(timezone.utc)
 
-    # Calculate timezone-aware shift date
+    # Handle target_date logic properly
+    if target_date:
+        # Query specific date - use build_shift_info directly for historical/future dates
+        print(f"🎯 Querying specific target date: {target_date}")
+        shift_info = await build_shift_info(current_user.id, target_date, session)
+
+        if not shift_info:
+            return {
+                "message": f"No schedule assigned for {target_date}. Please check with HR for roster assignment.",
+                "has_shift": False,
+                "source": "none",
+                "target_date": target_date.isoformat(),
+                "timezone_info": {
+                    "effective_timezone": effective_timezone,
+                    "timezone_name": effective_timezone,
+                    "client_timezone": validated_timezone,
+                    "employee_timezone": str(employee_timezone),
+                },
+                "calculated_shift_date": target_date.isoformat(),
+                "debug_info": {
+                    "query_type": "target_date_query",
+                    "target_date": target_date.isoformat(),
+                    "effective_timezone": effective_timezone,
+                }
+            }
+
+        # Convert shift_info to the expected response format for target_date queries
+        validation_info = {
+            "shift_id": str(shift_info.shift_id) if shift_info.shift_id else None,
+            "shift_name": shift_info.shift_name,
+            "shift_code": shift_info.shift_code,
+            "has_time_restrictions": shift_info.shift_code not in ["General", "WO"],
+            "grace_period_applied": False,
+            "message": f"{shift_info.shift_name} shift" + (" allows punching at any time" if shift_info.shift_code in ["General", "WO"] else ""),
+            "source": "roster",
+            "shift_mapping_id": None,
+            "target_date": target_date.isoformat(),
+            "calculated_shift_date": target_date.isoformat(),
+            "timezone_info": {
+                "effective_timezone": effective_timezone,
+                "timezone_name": effective_timezone,
+                "client_timezone": validated_timezone,
+                "employee_timezone": str(employee_timezone),
+            },
+            "current_time_data": {
+                "utc": reference_time.isoformat(),
+                "local": TimezoneService.convert_utc_to_employee_timezone(reference_time, TimezoneService.get_timezone_by_name(effective_timezone)).isoformat(),
+                "local_display": TimezoneService.convert_utc_to_employee_timezone(reference_time, TimezoneService.get_timezone_by_name(effective_timezone)).strftime("%Y-%m-%d %H:%M:%S %Z"),
+            },
+            "debug_info": {
+                "query_type": "target_date_query",
+                "target_date": target_date.isoformat(),
+                "effective_timezone": effective_timezone,
+                "shift_found": True,
+                "is_week_off": shift_info.is_week_off,
+            }
+        }
+
+        return validation_info
+    else:
+        # Use current time with rollover logic for "current shift" determination
+        print(f"🕐 Calculating current shift using rollover logic")
+        shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
+            current_user.id, reference_time, session, effective_timezone
+        )
+
+    # Calculate timezone-aware shift date using effective timezone
+    effective_tz_obj = TimezoneService.get_timezone_by_name(effective_timezone)
+    employee_local_time = TimezoneService.convert_utc_to_employee_timezone(reference_time, effective_tz_obj)
     timezone_aware_shift_date = TimezoneService.calculate_timezone_aware_shift_date(
-        current_time, employee_timezone, is_night_shift=shift.is_overnight if shift else False
+        reference_time, effective_tz_obj, is_night_shift=shift.is_overnight if shift else False
     )
 
-    # Debug information with timezone context
-    debug_info = ShiftDateService.explain_shift_date_calculation(current_time, shift)
+    # Debug information with enhanced timezone context
+    debug_info = ShiftDateService.explain_shift_date_calculation(reference_time, shift)
     debug_info.update(
         {
+            "effective_timezone": effective_timezone,
+            "client_timezone": validated_timezone,
             "employee_timezone": str(employee_timezone),
             "employee_local_time": employee_local_time.isoformat(),
             "timezone_aware_shift_date": timezone_aware_shift_date.isoformat(),
-            "utc_offset": TimezoneService.get_utc_offset_string(employee_timezone),
+            "utc_offset": TimezoneService.get_utc_offset_string(effective_tz_obj),
+            "reference_time_source": "client_local_time" if (local_time and validated_timezone) else "server_utc",
         }
     )
 
     print(f"🐛 SHIFT-INFO DEBUG - Employee: {current_user.employee_id}")
     print(f"🐛 Target date parameter: {target_date}")
-    print(f"🐛 Current time UTC: {current_time}")
+    print(f"🐛 Reference time UTC: {reference_time}")
+    print(f"🐛 Effective timezone: {effective_timezone}")
     print(f"🐛 Employee local time: {employee_local_time}")
-    print(f"🐛 Employee timezone: {employee_timezone}")
     print(f"🐛 Calculated shift date: {shift_date}")
     print(f"🐛 Timezone-aware shift date: {timezone_aware_shift_date}")
 
@@ -1360,10 +1462,12 @@ async def get_detailed_shift_info(
             "source": "none",
             "target_date": target_date.isoformat() if target_date else None,
             "timezone_info": {
+                "effective_timezone": effective_timezone,
+                "timezone_name": effective_timezone,
+                "client_timezone": validated_timezone,
                 "employee_timezone": str(employee_timezone),
-                "timezone_name": employee_timezone.zone,
-                "utc_offset": TimezoneService.get_utc_offset_string(employee_timezone),
-                "current_time_utc": current_time.isoformat(),
+                "utc_offset": TimezoneService.get_utc_offset_string(effective_tz_obj),
+                "current_time_utc": reference_time.isoformat(),
                 "current_time_local": employee_local_time.isoformat(),
                 "local_display": employee_local_time.strftime("%Y-%m-%d %H:%M:%S %Z"),
             },
@@ -1375,12 +1479,12 @@ async def get_detailed_shift_info(
     # Get detailed validation info for mapped shift
     validation_info = ShiftValidationService.get_shift_info_with_grace_periods(shift)
 
-    # Add timezone-aware response structure
+    # Add timezone-aware response structure using effective timezone
     timezone_response = TimezoneService.create_timezone_aware_response(
         {
-            "current_time": current_time,
+            "current_time": reference_time,
         },
-        employee_timezone,
+        effective_tz_obj,
     )
 
     validation_info.update(
@@ -1390,8 +1494,18 @@ async def get_detailed_shift_info(
             "target_date": target_date.isoformat() if target_date else None,
             "calculated_shift_date": shift_date.isoformat(),
             "timezone_aware_shift_date": timezone_aware_shift_date.isoformat(),
-            "timezone_info": timezone_response["timezone_info"],
-            "current_time_data": timezone_response["current_time"],
+            "timezone_info": {
+                "effective_timezone": effective_timezone,
+                "timezone_name": effective_timezone,
+                "client_timezone": validated_timezone,
+                "employee_timezone": str(employee_timezone),
+                "utc_offset": TimezoneService.get_utc_offset_string(effective_tz_obj),
+            },
+            "current_time_data": {
+                "utc": reference_time.isoformat(),
+                "local": employee_local_time.isoformat(),
+                "local_display": employee_local_time.strftime("%Y-%m-%d %H:%M:%S %Z"),
+            },
             "debug_info": debug_info,
         }
     )
@@ -1501,3 +1615,236 @@ async def set_employee_timezone(
             "current_local_time": current_local.strftime("%Y-%m-%d %H:%M:%S %Z"),
         },
     }
+
+
+@router.get("/employee/{employee_code}/date/{target_date}", response_model=EmployeeAttendanceStatusResponse)
+@handle_service_errors("Get employee attendance status")
+async def get_employee_attendance_status(
+    employee_code: str,
+    target_date: date,
+    current_user: Employee = Depends(get_current_hr_manager_user),
+    session: AsyncSession = Depends(get_async_read_session),
+):
+    """
+    Get attendance status for a specific employee on a specific date
+
+    **Access:** HR Manager only (requires both is_hr and is_manager to be True)
+
+    **Parameters:**
+    - employee_code: Employee ID (e.g., IEIPL2708)
+    - target_date: Date in YYYY-MM-DD format
+
+    **Returns:**
+    - Employee details, shift information, punch records, and attendance status
+    """
+
+    # Validate employee code format
+    validate.validate_required_field(employee_code, "Employee code")
+    validate.validate_employee_id_format(employee_code)
+
+    # Get employee by employee_id
+    employee_query = select(Employee).where(Employee.employee_id == employee_code)
+    employee_result = await session.execute(employee_query)
+    employee = employee_result.scalar_one_or_none()
+
+    if not employee:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Employee with code {employee_code} not found"
+        )
+
+    # Get shift information for the target date
+    shift_info = await build_shift_info(employee.id, target_date, session)
+
+    # Get punch record for the target date (use calendar date, not shift date)
+    punch_record = await get_punch_record_for_calendar_date(employee.id, target_date, session)
+
+    # Calculate attendance status based on punch record only
+    attendance_status = None
+    if punch_record:
+        attendance_status = calculate_attendance_status(punch_record)
+    else:
+        attendance_status = "ABSENT"
+
+    # Create punch record response if exists
+    punch_record_response = None
+    if punch_record:
+        punch_record_response = await create_punch_record_response(punch_record, session)
+
+    # Simple weekend check
+    is_weekend = target_date.weekday() >= 5  # Saturday=5, Sunday=6
+
+    # For now, set these to None/False since we're focusing on punch data
+    is_holiday = False
+    is_leave = False
+
+    return EmployeeAttendanceStatusResponse(
+        employee_id=employee.id,
+        employee_code=employee.employee_id,
+        employee_name=employee.full_name,
+        attendance_date=target_date,
+        shift_info=shift_info,
+        punch_record=punch_record_response,
+        attendance_status=attendance_status,
+        total_hours_worked=punch_record.total_hours if punch_record else None,
+        is_holiday=is_holiday,
+        is_weekend=is_weekend,
+        is_leave=is_leave,
+        validation_notes=punch_record.validation_notes if punch_record else None,
+    )
+
+
+@router.put("/employee/{employee_code}/date/{target_date}/override-times", response_model=UpdatePunchTimesResponse)
+@handle_db_transaction(commit_transaction=True, success_message="Punch times updated successfully")
+@handle_service_errors("Update employee punch times")
+async def update_employee_punch_times(
+    employee_code: str,
+    target_date: date,
+    update_request: UpdatePunchTimesRequest,
+    current_user: Employee = Depends(get_current_hr_manager_user),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """
+    Override punch in/out times for a specific employee on a specific date
+
+    **Access:** HR Manager only (requires both is_hr and is_manager to be True)
+
+    **Parameters:**
+    - employee_code: Employee ID (e.g., IEIPL2708)
+    - target_date: Date in YYYY-MM-DD format
+    - update_request: New punch times and reason
+
+    **Features:**
+    - Updates existing punch record or creates new one
+    - Maintains audit trail with reason
+    - Recalculates work hours and overtime
+    - Optional validation override
+    """
+
+    # Validate employee code format
+    validate.validate_required_field(employee_code, "Employee code")
+    validate.validate_employee_id_format(employee_code)
+
+    # Get employee by employee_id
+    employee_query = select(Employee).where(Employee.employee_id == employee_code)
+    employee_result = await session.execute(employee_query)
+    employee = employee_result.scalar_one_or_none()
+
+    if not employee:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Employee with code {employee_code} not found"
+        )
+
+    # Get existing punch record for the target date
+    punch_record = await get_punch_record_for_calendar_date(employee.id, target_date, session)
+
+    # Store previous values for audit
+    previous_values = {}
+    if punch_record:
+        previous_values = {
+            "punch_in": punch_record.punch_in.isoformat() if punch_record.punch_in else None,
+            "punch_out": punch_record.punch_out.isoformat() if punch_record.punch_out else None,
+            "total_hours": str(punch_record.total_hours) if punch_record.total_hours else None,
+        }
+
+    # Create new punch record if doesn't exist
+    if not punch_record:
+        if not update_request.punch_in:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="punch_in is required when creating a new punch record"
+            )
+
+        punch_record = PunchRecord(
+            employee_id=employee.id,
+            date=target_date,
+            punch_in=update_request.punch_in,
+            punch_out=update_request.punch_out,
+            created_by_id=current_user.id,
+            # Set default location values since this is HR override
+            lat=Decimal("0.0"),
+            long=Decimal("0.0"),
+            device_type="HR_OVERRIDE",
+            device_info="HR Manager Override",
+            location_validation_status="HR_OVERRIDE",
+            validation_notes=f"HR Override: {update_request.reason}",
+        )
+        session.add(punch_record)
+        previous_values = {"punch_in": None, "punch_out": None, "total_hours": None}
+    else:
+        # Update existing record
+        if update_request.punch_in:
+            punch_record.punch_in = update_request.punch_in
+        if update_request.punch_out:
+            punch_record.punch_out = update_request.punch_out
+
+        # Update validation notes with HR override reason
+        existing_notes = punch_record.validation_notes or ""
+        punch_record.validation_notes = f"{existing_notes}; HR Override: {update_request.reason}".strip("; ")
+
+    # Recalculate total hours if both punch in and out are present
+    if punch_record.punch_in and punch_record.punch_out:
+        punch_record.calculate_total_hours()
+
+        # Get shift info for overtime calculation
+        shift_info = await build_shift_info(employee.id, target_date, session)
+        if shift_info and shift_info.total_work_hours:
+            shift_hours = Decimal(str(shift_info.total_work_hours))
+            if punch_record.total_hours and punch_record.total_hours > shift_hours:
+                punch_record.overtime_hours = punch_record.total_hours - shift_hours
+                punch_record.regular_hours = shift_hours
+            else:
+                punch_record.regular_hours = punch_record.total_hours
+                punch_record.overtime_hours = Decimal("0.00")
+
+    # Add audit log entry
+    audit_details = {
+        "action": "HR_PUNCH_TIME_OVERRIDE",
+        "employee_code": employee_code,
+        "target_date": target_date.isoformat(),
+        "reason": update_request.reason,
+        "override_validation": update_request.override_validation,
+        "previous_values": previous_values,
+        "new_values": {
+            "punch_in": update_request.punch_in.isoformat() if update_request.punch_in else None,
+            "punch_out": update_request.punch_out.isoformat() if update_request.punch_out else None,
+        },
+        "hr_manager": current_user.employee_id,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+    punch_record.update_audit_log("HR_TIME_OVERRIDE", audit_details, current_user.id)
+
+    # Commit changes
+    await session.commit()
+    await session.refresh(punch_record)
+
+    # Create response with updated punch record
+    updated_punch_record_response = await create_punch_record_response(punch_record, session)
+
+    # Log audit entry
+    await AuditService.log_data_access(
+        db=session,
+        employee_id=str(current_user.id),
+        action=AuditActionEnum.UPDATE,
+        resource_type="punch_record",
+        resource_id=str(punch_record.punch_id),
+        module=ModuleEnum.ATTENDANCE,
+        request=None,  # No request object in this context
+        details={
+            "action": "hr_punch_time_override",
+            "target_employee": employee_code,
+            "target_date": target_date.isoformat(),
+            "reason": update_request.reason,
+            "changes": audit_details,
+        },
+    )
+
+    return UpdatePunchTimesResponse(
+        success=True,
+        message="Punch times updated successfully",
+        updated_punch_record=updated_punch_record_response,
+        previous_values=previous_values,
+        audit_details=audit_details,
+    )

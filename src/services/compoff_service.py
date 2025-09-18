@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from src.core.enums import AuditActionEnum, ModuleEnum
 from src.models.approval import ApprovalRequest, ApprovalStatus, ApprovalType, ApprovalWorkflow
@@ -98,6 +99,108 @@ def get_work_type(is_weekend: bool, is_roster_week_off: bool, is_wo_shift: bool)
 # ------------------------------
 # Auto Generate CompOff Request from Punch Record
 # ------------------------------
+
+async def create_compoff_auto_trigger_audit(
+    session: AsyncSession,
+    employee_id: UUID,
+    punch_in: datetime,
+    punch_out: datetime,
+    work_type: str,
+    rejection_reason: str,
+    employee_grade_code: Optional[str] = None,
+    source_punch_id: Optional[UUID] = None,
+) -> None:
+    """
+    Create audit trail for rejected comp-off auto-trigger attempts.
+
+    This function logs when an employee is not eligible for auto comp-off generation
+    due to grade restrictions or other business rules.
+    """
+    from src.services.audit_service import AuditService
+
+    # Calculate work hours for audit context
+    work_date = punch_in.date()
+    hours_worked = (punch_out - punch_in).total_seconds() / 3600
+    credit_amount = calculate_comp_off_credit(hours_worked)
+
+    # Create audit log entry
+    audit_service = AuditService(session)
+    await audit_service.log_action(
+        employee_id=employee_id,
+        module=ModuleEnum.COMP_OFF,
+        action=AuditActionEnum.SYSTEM,
+        resource_type="compoff_auto_trigger_rejection",
+        resource_id=str(source_punch_id) if source_punch_id else f"punch_{employee_id}_{work_date}",
+        details={
+            "employee_id": str(employee_id),
+            "work_date": work_date.isoformat(),
+            "work_type": work_type,
+            "punch_in": punch_in.isoformat(),
+            "punch_out": punch_out.isoformat(),
+            "hours_worked": hours_worked,
+            "potential_credits": float(credit_amount),
+            "employee_grade_code": employee_grade_code,
+            "rejection_reason": rejection_reason,
+            "source_punch_id": str(source_punch_id) if source_punch_id else None,
+            "eligible_grades": ["INT", "M0", "M1", "M2", "M3", "TEMP"],
+            "auto_trigger_attempted": True,
+            "auto_trigger_successful": False
+        }
+    )
+
+    print(f"📝 AUDIT_TRAIL: Recorded comp-off auto-trigger rejection for employee {employee_id}")
+
+
+async def create_compoff_auto_trigger_audit_success(
+    session: AsyncSession,
+    employee_id: UUID,
+    punch_in: datetime,
+    punch_out: datetime,
+    work_type: str,
+    employee_grade_code: str,
+    credit_request_id: UUID,
+    credit_amount: Decimal,
+    source_punch_id: Optional[UUID] = None,
+) -> None:
+    """
+    Create audit trail for successful comp-off auto-trigger attempts.
+
+    This function logs when a comp-off credit request is successfully auto-generated.
+    """
+    from src.services.audit_service import AuditService
+
+    # Calculate work details for audit context
+    work_date = punch_in.date()
+    hours_worked = (punch_out - punch_in).total_seconds() / 3600
+
+    # Create audit log entry
+    audit_service = AuditService(session)
+    await audit_service.log_action(
+        employee_id=employee_id,
+        module=ModuleEnum.COMP_OFF,
+        action=AuditActionEnum.CREATE,
+        resource_type="compoff_auto_trigger_success",
+        resource_id=str(credit_request_id),
+        details={
+            "employee_id": str(employee_id),
+            "credit_request_id": str(credit_request_id),
+            "work_date": work_date.isoformat(),
+            "work_type": work_type,
+            "punch_in": punch_in.isoformat(),
+            "punch_out": punch_out.isoformat(),
+            "hours_worked": hours_worked,
+            "credits_earned": float(credit_amount),
+            "employee_grade_code": employee_grade_code,
+            "source_punch_id": str(source_punch_id) if source_punch_id else None,
+            "eligible_grades": ["INT", "M0", "M1", "M2", "M3", "TEMP"],
+            "auto_trigger_attempted": True,
+            "auto_trigger_successful": True
+        }
+    )
+
+    print(f"📝 AUDIT_TRAIL: Recorded successful comp-off auto-trigger for employee {employee_id}")
+
+
 async def create_async_notification(
     session: AsyncSession,
     recipient_id: UUID,
@@ -158,12 +261,43 @@ async def auto_generate_compoff_credit_request(
     BUSINESS RULE: Comp-off is ONLY eligible for WO shifts mapped in roster.
     Weekend work or regular holiday work does NOT qualify for comp-off.
 
+    GRADE VALIDATION: Only employees with grades INT, M0, M1, M2, M3, TEMP are eligible.
+
     This replaces the old auto_generate_compoff function.
     """
     # Validate inputs
     employee_id = validate.validate_uuid(employee_id, "Employee ID")
     if source_punch_id:
         source_punch_id = validate.validate_uuid(source_punch_id, "Source Punch ID")
+
+    # Get employee details first to check grade eligibility
+    employee_result = await session.execute(
+        select(Employee).options(selectinload(Employee.grade)).where(Employee.id == employee_id)
+    )
+    employee = employee_result.scalar_one_or_none()
+    if not employee:
+        raise ValueError(f"Employee {employee_id} not found")
+
+    # Check grade eligibility for auto comp-off generation
+    eligible_grades = ["INT", "M0", "M1", "M2", "M3", "TEMP"]
+    employee_grade_code = employee.grade.code if employee.grade else None
+
+    if not employee_grade_code or employee_grade_code not in eligible_grades:
+        # Create audit trail for rejected auto-trigger
+        await create_compoff_auto_trigger_audit(
+            session=session,
+            employee_id=employee_id,
+            punch_in=punch_in,
+            punch_out=punch_out,
+            work_type=work_type,
+            rejection_reason=f"Employee grade '{employee_grade_code}' not eligible for auto comp-off generation. Eligible grades: {', '.join(eligible_grades)}",
+            employee_grade_code=employee_grade_code,
+            source_punch_id=source_punch_id
+        )
+        print(f"🚫 COMPOFF_AUTO_TRIGGER: Employee {employee.employee_id} (grade: {employee_grade_code}) not eligible for auto comp-off generation")
+        return None
+
+    print(f"✅ COMPOFF_AUTO_TRIGGER: Employee {employee.employee_id} (grade: {employee_grade_code}) is eligible for auto comp-off generation")
 
     from src.models.notification import NotificationCategory, NotificationPriority, NotificationType
 
@@ -201,12 +335,6 @@ async def auto_generate_compoff_credit_request(
     workflow = workflow_result.scalar_one_or_none()
     if not workflow:
         raise ValueError("ApprovalWorkflow 'compoff_credit' not found")
-
-    # Get employee details
-    employee_result = await session.execute(select(Employee).where(Employee.id == employee_id))
-    employee = employee_result.scalar_one_or_none()
-    if not employee:
-        raise ValueError(f"Employee {employee_id} not found")
 
     now = datetime.utcnow()
 
@@ -333,6 +461,19 @@ async def auto_generate_compoff_credit_request(
         traceback.print_exc()
         await session.rollback()
         raise
+
+    # Create audit trail for successful auto-trigger
+    await create_compoff_auto_trigger_audit_success(
+        session=session,
+        employee_id=employee_id,
+        punch_in=punch_in,
+        punch_out=punch_out,
+        work_type=work_type,
+        employee_grade_code=employee_grade_code,
+        credit_request_id=credit_request.id,
+        credit_amount=credit_amount,
+        source_punch_id=source_punch_id
+    )
 
     return credit_request
 

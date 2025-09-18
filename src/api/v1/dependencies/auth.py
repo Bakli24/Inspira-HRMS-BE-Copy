@@ -93,6 +93,18 @@ async def get_current_manager_user(
     return current_user
 
 
+async def get_current_hr_manager_user(
+    current_user: Employee = Depends(get_current_user),
+) -> Employee:
+    """Get current HR Manager user (must be both HR and Manager)"""
+    if not (current_user.is_hr and current_user.is_manager):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="HR Manager access required (must have both HR and Manager privileges)"
+        )
+    return current_user
+
+
 # Permission checking functions
 def check_employee_access(current_user: Employee, target_employee_id: str) -> bool:
     """Check if user can access specific employee data"""
