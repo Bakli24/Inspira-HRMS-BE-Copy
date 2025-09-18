@@ -89,6 +89,59 @@ async def validate_roster_data(
     valid_rows = 0
     total_rows = len(request.roster_data)
 
+    # Access Control: Validate manager access to employees in roster data
+    # Extract unique employee IDs from roster data
+    employee_ids_in_roster = list(set(
+        row.get("EMP_ID", "").strip()
+        for row in request.roster_data
+        if row.get("EMP_ID", "").strip()
+    ))
+
+    # Validate manager access if not HR/Admin
+    if not (current_user.is_hr or current_user.is_admin):
+        # Get all direct reportees for this manager
+        if current_user.is_manager:
+            direct_reportees_result = await db.execute(
+                select(Employee.employee_id).where(
+                    and_(
+                        Employee.manager_l1_id == current_user.id,
+                        Employee.is_active == True
+                    )
+                )
+            )
+            manager_reportee_ids = set(direct_reportees_result.scalars().all())
+
+            # Check which employee IDs are not in manager's direct reports
+            invalid_employee_ids = [
+                emp_id for emp_id in employee_ids_in_roster
+                if emp_id not in manager_reportee_ids
+            ]
+
+            if invalid_employee_ids:
+                validation_errors.append(
+                    ValidationError(
+                        row_number=0,
+                        field="manager_access",
+                        error=f"Access denied. Managers can only manage rosters for their direct reportees. Invalid employees: {', '.join(invalid_employee_ids)}",
+                        current_value=None,
+                        suggested_value="Remove employees that are not your direct reportees from the roster",
+                    )
+                )
+                recommendations.append(
+                    f"As a manager, you can only upload rosters for your direct reportees. Please remove these employees: {', '.join(invalid_employee_ids)}"
+                )
+        else:
+            # Regular employees cannot manage rosters for others
+            validation_errors.append(
+                ValidationError(
+                    row_number=0,
+                    field="user_permissions",
+                    error="Access denied. You do not have permission to manage rosters for other employees.",
+                    current_value=None,
+                    suggested_value="Contact HR or your manager to upload rosters",
+                )
+            )
+
     # Get all existing employee IDs for batch validation
     employee_result = await db.execute(
         select(Employee.employee_id).where(Employee.is_active == True)
@@ -307,7 +360,7 @@ async def validate_roster_data(
                         field="night_shift_sequence",
                         error=violation.existing_submission_title,  # Contains the detailed violation message
                         current_value=f"{violation.employee_name} ({violation.employee_id})",
-                        suggested_value="Reduce consecutive night shifts to maximum 5 days",
+                        suggested_value="Reduce consecutive night shifts to maximum 6 days",
                     )
                 )
 
@@ -481,7 +534,7 @@ async def submit_roster(
             )
 
         service = RosterService(db)
-        submission = await service.process_roster_submission(enhanced_request, current_user.id)
+        submission = await service.process_roster_submission(enhanced_request, current_user.id, current_user)
 
         return RosterSubmissionResponse(
             id=str(submission.id),
@@ -605,7 +658,7 @@ async def submit_roster_with_file(
 
         # Process the submission
         service = RosterService(db)
-        submission = await service.process_roster_submission(enhanced_request, current_user.id)
+        submission = await service.process_roster_submission(enhanced_request, current_user.id, current_user)
 
         return RosterSubmissionResponse(
             id=str(submission.id),
@@ -672,7 +725,7 @@ async def map_roster_shifts(
         )
 
         service = RosterService(db)
-        submission = await service.process_roster_submission(enhanced_request, current_user.id)
+        submission = await service.process_roster_submission(enhanced_request, current_user.id, current_user)
 
         return {
             "success": True,
@@ -1010,6 +1063,7 @@ async def validate_roster_override(
             start_date=request.roster_start_date,
             end_date=request.roster_end_date,
             location_filter=request.location_filter,
+            current_user=current_user,
         )
 
         return RosterOverrideValidationResponse(
@@ -1081,6 +1135,7 @@ async def confirm_roster_override(
             notify_employees=request.notify_employees,
             effective_immediately=request.effective_immediately,
             submitted_by_id=current_user.id,
+            current_user=current_user,
         )
 
         return RosterOverrideConfirmResponse(
@@ -1550,7 +1605,7 @@ async def update_roster_submission_entries(
     try:
         # Process the roster updates
         results = await service.update_roster_entries(
-            submission_id=UUID(submission_id), update_request=request, updated_by_id=current_user.id
+            submission_id=UUID(submission_id), update_request=request, updated_by_id=current_user.id, current_user=current_user
         )
 
         return results

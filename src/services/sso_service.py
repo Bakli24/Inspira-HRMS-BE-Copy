@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -43,6 +43,9 @@ class SSOService:
         if not work_email or not azure_ad_object_id:
             raise ValueError("Missing required SSO data: work_email or azure_ad_object_id")
 
+        # Normalize email to lowercase for case-insensitive matching
+        work_email = work_email.lower().strip()
+
         # First, try to find existing user by Azure AD object ID
         result = await self.db.execute(
             select(Employee)
@@ -51,12 +54,12 @@ class SSOService:
         )
         existing_user = result.scalar_one_or_none()
 
-        # If not found by Azure AD ID, try by email
+        # If not found by Azure AD ID, try by email (case-insensitive)
         if not existing_user:
             result = await self.db.execute(
                 select(Employee)
                 .options(selectinload(Employee.department))
-                .where(and_(Employee.email == work_email, Employee.is_active == True))
+                .where(and_(func.lower(Employee.email) == work_email, Employee.is_active == True))
             )
             existing_user = result.scalar_one_or_none()
 
@@ -112,9 +115,11 @@ class SSOService:
         # Generate employee ID (you might want to customize this logic)
         employee_id = f"SSO{str(uuid4())[:8].upper()}"
 
-        # Ensure email is unique
-        work_email = sso_data["work_email"]
-        existing_count = await self.db.execute(select(Employee).where(Employee.email == work_email))
+        # Ensure email is unique (case-insensitive)
+        work_email = sso_data["work_email"].lower().strip()
+        existing_count = await self.db.execute(
+            select(Employee).where(func.lower(Employee.email) == work_email)
+        )
         if existing_count.scalar_one_or_none():
             raise ValueError(f"User with email {work_email} already exists")
 
@@ -168,12 +173,15 @@ class SSOService:
         return result.scalar_one_or_none()
 
     async def get_user_by_email(self, email: str) -> Optional[Employee]:
-        """Get user by email"""
+        """Get user by email (case-insensitive)"""
+
+        # Normalize email for case-insensitive search
+        normalized_email = email.lower().strip()
 
         result = await self.db.execute(
             select(Employee)
             .options(selectinload(Employee.department))
-            .where(and_(Employee.email == email, Employee.is_active == True))
+            .where(and_(func.lower(Employee.email) == normalized_email, Employee.is_active == True))
         )
         return result.scalar_one_or_none()
 

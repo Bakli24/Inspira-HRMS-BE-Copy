@@ -88,13 +88,14 @@ async def login(
         if not clean_email:
             raise HTTPException(status_code=400, detail="Invalid email format")
 
-        # Find user by work_email with department eager loading
+        # Find user by work_email with department eager loading (case-insensitive)
+        normalized_email = clean_email.lower().strip()
         result = await db.execute(
             select(Employee)
             .options(selectinload(Employee.department))
             .where(
                 and_(
-                    Employee.email == clean_email,
+                    func.lower(Employee.email) == normalized_email,
                     Employee.is_active == True,
                     Employee.is_system_user == True,  # Only system users can login
                 )

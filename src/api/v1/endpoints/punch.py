@@ -239,6 +239,42 @@ async def get_punch_record_for_shift_date(
     return result.scalar_one_or_none()
 
 
+async def get_punch_record_for_calendar_date(
+    employee_id: UUID, calendar_date: date, session: AsyncSession
+) -> PunchRecord | None:
+    """Get punch record for the employee's calendar date (actual punch date)"""
+
+    query = (
+        select(PunchRecord)
+        .where(and_(PunchRecord.employee_id == employee_id, PunchRecord.date == calendar_date))
+        .order_by(desc(PunchRecord.created_at))
+    )
+
+    result = await session.execute(query)
+    return result.scalar_one_or_none()
+
+
+async def get_most_recent_incomplete_punch(
+    employee_id: UUID, session: AsyncSession
+) -> PunchRecord | None:
+    """Get the most recent punch record that has punch_in but no punch_out"""
+
+    query = (
+        select(PunchRecord)
+        .where(
+            and_(
+                PunchRecord.employee_id == employee_id,
+                PunchRecord.punch_in.isnot(None),
+                PunchRecord.punch_out.is_(None)
+            )
+        )
+        .order_by(desc(PunchRecord.punch_in))
+    )
+
+    result = await session.execute(query)
+    return result.scalar_one_or_none()
+
+
 async def get_today_punch_record(
     employee_id: UUID, target_date: date, session: AsyncSession
 ) -> PunchRecord | None:
@@ -594,24 +630,30 @@ async def punch_in(
         )
         debug_info = ShiftDateService.explain_shift_date_calculation(punch_time, shift)
 
+    # Calculate calendar date from punch time in employee timezone
+    employee_timezone_obj = TimezoneService.get_timezone_by_name(validated_timezone)
+    employee_local_punch_time = TimezoneService.convert_utc_to_employee_timezone(punch_time, employee_timezone_obj)
+    calendar_date = employee_local_punch_time.date()
+
     print(f"🐛 PUNCH IN DEBUG - Employee: {current_user.employee_id}")
     print(f"🐛 Punch time: {punch_time}")
+    print(f"🐛 Calendar date: {calendar_date}")
     print(f"🐛 Calculated shift date: {shift_date}")
     print(f"🐛 Shift info: {shift.name if shift else 'No shift'}")
     print(f"🐛 Debug: {debug_info}")
 
-    # Check if already punched in for this shift date
-    existing_punch = await get_punch_record_for_shift_date(current_user.id, shift_date, session)
+    # Check if already punched in for this calendar date
+    existing_punch = await get_punch_record_for_calendar_date(current_user.id, calendar_date, session)
     if existing_punch:
         if existing_punch.punch_in and not existing_punch.punch_out:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Already punched in for shift date {shift_date}. Please punch out first.",
+                detail=f"Already punched in for date {calendar_date}. Please punch out first.",
             )
         elif existing_punch.punch_in and existing_punch.punch_out:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"You have already completed your punch in/out for shift date {shift_date}. Only one punch cycle allowed per shift.",
+                detail=f"You have already completed your punch in/out for date {calendar_date}. Only one punch cycle allowed per calendar date.",
             )
 
     # Get work location for geo-validation
@@ -659,10 +701,10 @@ async def punch_in(
     # Get client IP
     client_ip = request.client.host if request.client else None
 
-    # Create new punch record with correct shift date
+    # Create new punch record with actual calendar date (not shift date)
     punch_record = PunchRecord(
         employee_id=current_user.id,
-        date=shift_date,  # Use shift-aware date instead of today
+        date=calendar_date,  # Use actual calendar date of punch
         punch_in=punch_time,
         lat=Decimal(str(punch_request.location.lat)),
         long=Decimal(str(punch_request.location.long)),
@@ -806,13 +848,14 @@ async def punch_out(
     print(f"🐛 Calculated shift date: {shift_date}")
     print(f"🐛 Debug: {debug_info}")
 
-    # Get punch record for the calculated shift date
-    punch_record = await get_punch_record_for_shift_date(current_user.id, shift_date, session)
+    # For punch-out, find the most recent punch-in record without punch-out
+    # This handles overnight shifts correctly
+    punch_record = await get_most_recent_incomplete_punch(current_user.id, session)
 
     if not punch_record or not punch_record.punch_in:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"No punch in record found for shift date {shift_date}. Please punch in first.",
+            detail=f"No active punch in record found. Please punch in first.",
         )
 
     # TIMEZONE FIX: Detect and correct negative duration issues

@@ -3,7 +3,7 @@ Regularization service implementing comprehensive attendance regularization work
 
 This service handles:
 - Eligibility validation (15-day window, working days only)
-- Quota management (5 regularizations per payroll cycle)
+- Quota management (7 regularizations per payroll cycle)
 - Approval workflow integration
 - Notification system integration
 - Audit logging
@@ -331,7 +331,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 payroll_cycle_year=cycle_year,
                 payroll_cycle_month=cycle_month,
                 regularizations_used=0,
-                regularizations_limit=5,
+                regularizations_limit=7,
             )
             self.db.add(quota)
             print("📋 QUOTA_DEBUG: New quota added to session, committing...")

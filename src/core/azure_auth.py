@@ -332,9 +332,10 @@ class AzureADTokenValidator:
         """Extract and normalize user information from Azure AD token payload"""
 
         # Get user basic info
+        work_email = payload.get("email") or payload.get("preferred_username")
         user_info = {
             "azure_ad_object_id": payload.get("oid"),  # Object ID
-            "work_email": payload.get("email") or payload.get("preferred_username"),
+            "work_email": work_email.lower().strip() if work_email else None,
             "first_name": payload.get("given_name", ""),
             "last_name": payload.get("family_name", ""),
             "display_name": payload.get("name", ""),

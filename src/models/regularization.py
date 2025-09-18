@@ -155,7 +155,7 @@ class RegularizationQuota(Base):
 
     # Quota tracking
     regularizations_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    regularizations_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    regularizations_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
 
     # Audit fields
     created_at: Mapped[datetime] = mapped_column(

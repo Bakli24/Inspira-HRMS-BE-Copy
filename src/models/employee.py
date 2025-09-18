@@ -12,6 +12,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    event,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -492,6 +493,23 @@ class Employee(Base):
 
     def __repr__(self):
         return f"<Employee {self.employee_id}: {self.full_name} ({self.permission_level})>"
+
+
+# Event listeners for email normalization
+@event.listens_for(Employee.email, 'set', retval=True)
+def normalize_email(target, value, oldvalue, initiator):
+    """Normalize email to lowercase when setting"""
+    if value:
+        return value.lower().strip()
+    return value
+
+
+@event.listens_for(Employee.personal_email, 'set', retval=True)
+def normalize_personal_email(target, value, oldvalue, initiator):
+    """Normalize personal email to lowercase when setting"""
+    if value:
+        return value.lower().strip()
+    return value
 
 
 class EmployeeRole(Base):

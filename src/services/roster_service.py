@@ -1,12 +1,15 @@
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from typing import Any, TYPE_CHECKING
 from uuid import UUID
 
 from sqlalchemy import and_, extract, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from src.models.employee import Employee
+if TYPE_CHECKING:
+    from src.models.employee import Employee
+else:
+    from src.models.employee import Employee
 from src.models.location import Location
 from src.models.roster import RosterEntry, RosterProcessingLog, RosterStatus, RosterSubmission
 from src.models.shift import Shift
@@ -191,9 +194,28 @@ class RosterService(BaseService[RosterSubmission]):
 
     # Roster Processing
     async def process_roster_submission(
-        self, request_data: RosterMappingRequestEnhanced, submitted_by_id: UUID
+        self, request_data: RosterMappingRequestEnhanced, submitted_by_id: UUID, current_user: "Employee" = None
     ) -> RosterSubmission:
         """Process validated roster data and create submission with entries"""
+
+        # Access Control: Validate manager access to employees in roster data
+        if current_user:
+            # Extract unique employee IDs from roster data
+            employee_ids_in_roster = list(set(
+                row.get("EMP_ID", "").strip()
+                for row in request_data.roster_data
+                if row.get("EMP_ID", "").strip()
+            ))
+
+            # Validate access
+            is_valid, error_message, invalid_employee_ids = await self._validate_manager_access_to_employees(
+                current_user, employee_ids_in_roster
+            )
+
+            if not is_valid:
+                raise PermissionError(error_message)
+
+            print(f"✅ Access validation passed for user {current_user.employee_id} managing {len(employee_ids_in_roster)} employees")
 
         # DEBUG: Log submission details
         print("🚀 ROSTER SUBMISSION DEBUG:")
@@ -815,6 +837,58 @@ class RosterService(BaseService[RosterSubmission]):
         }
 
     # Helper methods
+    async def _validate_manager_access_to_employees(
+        self,
+        current_user: "Employee",
+        employee_ids: list[str]
+    ) -> tuple[bool, str, list[str]]:
+        """
+        Validate that a manager can only access their direct reportees for roster operations.
+        HR and Admin users have access to all employees.
+
+        Args:
+            current_user: The current authenticated user
+            employee_ids: List of employee IDs to validate access for
+
+        Returns:
+            Tuple of (is_valid, error_message, invalid_employee_ids)
+        """
+
+        # HR, Admin, and System users have access to all employees
+        if current_user.is_hr or current_user.is_admin:
+            return True, "", []
+
+        # For managers, check if all employees are their direct reportees
+        if current_user.is_manager:
+            try:
+                # Get all direct reportees for this manager
+                direct_reportees_result = await self.db.execute(
+                    select(Employee.employee_id).where(
+                        and_(
+                            Employee.manager_l1_id == current_user.id,
+                            Employee.is_active == True
+                        )
+                    )
+                )
+                manager_reportee_ids = set(direct_reportees_result.scalars().all())
+
+                # Check which employee IDs are not in manager's direct reports
+                invalid_employee_ids = [
+                    emp_id for emp_id in employee_ids
+                    if emp_id not in manager_reportee_ids
+                ]
+
+                if invalid_employee_ids:
+                    return False, f"Access denied. Managers can only manage rosters for their direct reportees. Invalid employees: {', '.join(invalid_employee_ids)}", invalid_employee_ids
+
+                return True, "", []
+
+            except Exception as e:
+                return False, f"Error validating manager access: {str(e)}", employee_ids
+
+        # Regular employees cannot manage rosters for others
+        return False, "Access denied. You do not have permission to manage rosters for other employees.", employee_ids
+
     def _is_week_off_day(self, target_date: date, week_off_config: list[str]) -> bool:
         """Check if a date falls on a configured week-off day"""
         if not week_off_config:
@@ -858,6 +932,7 @@ class RosterService(BaseService[RosterSubmission]):
         submission_id: UUID,
         update_request: RosterUpdateRequest,
         updated_by_id: UUID,
+        current_user: "Employee" = None,
     ) -> RosterUpdateResponse:
         """
         Update roster entries for a specific submission.
@@ -865,6 +940,22 @@ class RosterService(BaseService[RosterSubmission]):
         This method processes the update request and modifies existing roster entries
         based on the provided changes.
         """
+        # Access Control: Validate manager access to employees being updated
+        if current_user:
+            # Extract unique employee IDs from update request
+            employee_ids_to_update = list(set(
+                employee_update.employee_id
+                for employee_update in update_request.changes
+            ))
+
+            # Validate access
+            is_valid, error_message, invalid_employee_ids = await self._validate_manager_access_to_employees(
+                current_user, employee_ids_to_update
+            )
+
+            if not is_valid:
+                raise PermissionError(error_message)
+
         results = []
         successful_changes = 0
         failed_changes = 0
@@ -1311,9 +1402,9 @@ class RosterService(BaseService[RosterSubmission]):
         self, conflict_request: RosterConflictCheckRequest
     ) -> list[RosterConflictEntry]:
         """
-        Check for back-to-back night shift violations (maximum of 5 continuous days).
+        Check for back-to-back night shift violations (maximum of 6 continuous days).
 
-        This method validates that no employee is assigned more than 5 consecutive
+        This method validates that no employee is assigned more than 6 consecutive
         night shifts, as per regulatory and safety requirements.
         """
         violations = []
@@ -1457,9 +1548,9 @@ class RosterService(BaseService[RosterSubmission]):
                     }
                 )
 
-            # Second pass: Create violations for sequences exceeding 5 days
+            # Second pass: Create violations for sequences exceeding 6 days
             for sequence in night_sequences:
-                if sequence["length"] > 5:
+                if sequence["length"] > 6:
                     violation = RosterConflictEntry(
                         employee_id=employee_id,
                         employee_name=employee_name,
@@ -1477,7 +1568,7 @@ class RosterService(BaseService[RosterSubmission]):
                         f"Night shift violation: Employee {employee_name} ({employee_id}) "
                         f"has {sequence['length']} consecutive night shifts "
                         f"from {sequence['start_date'].strftime('%Y-%m-%d')} to {sequence['end_date'].strftime('%Y-%m-%d')}. "
-                        f"Maximum allowed is 5 consecutive days."
+                        f"Maximum allowed is 6 consecutive days."
                     )
 
                     # Store violation details
@@ -1495,12 +1586,30 @@ class RosterService(BaseService[RosterSubmission]):
         start_date: date,
         end_date: date,
         location_filter: str | None = None,
+        current_user: "Employee" = None,
     ) -> dict[str, Any]:
         """
         Compare new roster data with existing roster entries for the same period.
 
         Returns detailed comparison with added, modified, and removed employees.
         """
+        # Access Control: Validate manager access to employees in roster data
+        if current_user:
+            # Extract unique employee IDs from roster data
+            employee_ids_in_roster = list(set(
+                row.get("EMP_ID", "").strip()
+                for row in new_roster_data
+                if row.get("EMP_ID", "").strip()
+            ))
+
+            # Validate access
+            is_valid, error_message, invalid_employee_ids = await self._validate_manager_access_to_employees(
+                current_user, employee_ids_in_roster
+            )
+
+            if not is_valid:
+                raise PermissionError(error_message)
+
         from src.schemas.roster_schemas import RosterEmployeeDiff
 
         # Helper function to calculate roster date from day field
@@ -1736,6 +1845,7 @@ class RosterService(BaseService[RosterSubmission]):
         notify_employees: bool,
         effective_immediately: bool,
         submitted_by_id: UUID,
+        current_user: "Employee" = None,
     ) -> dict[str, Any]:
         """
         Process roster override by creating new submission and handling existing entries.
@@ -1749,6 +1859,26 @@ class RosterService(BaseService[RosterSubmission]):
         """
         processing_logs = []
         processing_logs.append("Started roster override processing")
+
+        # Access Control: Validate manager access to employees in roster data
+        if current_user:
+            # Extract unique employee IDs from roster data
+            employee_ids_in_roster = list(set(
+                row.get("EMP_ID", "").strip()
+                for row in roster_data
+                if row.get("EMP_ID", "").strip()
+            ))
+
+            # Validate access
+            is_valid, error_message, invalid_employee_ids = await self._validate_manager_access_to_employees(
+                current_user, employee_ids_in_roster
+            )
+
+            if not is_valid:
+                processing_logs.append(f"Access validation failed: {error_message}")
+                raise PermissionError(error_message)
+
+            processing_logs.append(f"Access validation passed for {len(employee_ids_in_roster)} employees")
 
         try:
             # Step 1: Create the new roster submission
@@ -1770,7 +1900,7 @@ class RosterService(BaseService[RosterSubmission]):
             )
 
             # Use existing submission processing
-            submission = await self.process_roster_submission(enhanced_request, submitted_by_id)
+            submission = await self.process_roster_submission(enhanced_request, submitted_by_id, current_user)
             processing_logs.append(f"Created new roster submission: {submission.title}")
 
             # Step 2: Mark existing conflicting entries as replaced
