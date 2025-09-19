@@ -279,20 +279,25 @@ async def get_punch_record_for_calendar_date(
 
 
 async def get_most_recent_incomplete_punch(
-    employee_id: UUID, session: AsyncSession
+    employee_id: UUID, session: AsyncSession, shift_date: date = None
 ) -> PunchRecord | None:
-    """Get the most recent punch record that has punch_in but no punch_out"""
+    """Get the most recent punch record that has punch_in but no punch_out for the given shift date"""
+
+    conditions = [
+        PunchRecord.employee_id == employee_id,
+        PunchRecord.punch_in.isnot(None),
+        PunchRecord.punch_out.is_(None)
+    ]
+
+    # If shift_date is provided, filter by that date
+    if shift_date:
+        conditions.append(PunchRecord.date == shift_date)
 
     query = (
         select(PunchRecord)
-        .where(
-            and_(
-                PunchRecord.employee_id == employee_id,
-                PunchRecord.punch_in.isnot(None),
-                PunchRecord.punch_out.is_(None)
-            )
-        )
+        .where(and_(*conditions))
         .order_by(desc(PunchRecord.punch_in))
+        .limit(1)
     )
 
     result = await session.execute(query)
@@ -872,9 +877,9 @@ async def punch_out(
     print(f"🐛 Calculated shift date: {shift_date}")
     print(f"🐛 Debug: {debug_info}")
 
-    # For punch-out, find the most recent punch-in record without punch-out
-    # This handles overnight shifts correctly
-    punch_record = await get_most_recent_incomplete_punch(current_user.id, session)
+    # For punch-out, find the most recent punch-in record without punch-out for the current shift date
+    # This handles overnight shifts correctly and filters by shift date
+    punch_record = await get_most_recent_incomplete_punch(current_user.id, session, shift_date)
 
     if not punch_record or not punch_record.punch_in:
         raise HTTPException(
