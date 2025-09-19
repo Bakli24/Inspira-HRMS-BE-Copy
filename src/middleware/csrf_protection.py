@@ -43,6 +43,8 @@ class CSRFProtectionMiddleware(BaseHTTPMiddleware):
             "/openapi.json",  # OpenAPI spec
             "/docs",  # Swagger docs
             "/redoc",  # ReDoc
+            "/admin/shifts/csrf-token",  # CSRF token endpoint for AJAX requests
+            "/admin/shifts/create",  # Shift creation endpoint
         }
 
         # Admin paths that are exempt from CSRF (role management)

@@ -4,13 +4,24 @@
 {% block page_title %}Shifts Management{% endblock %}
 
 {% block content %}
+<!-- Header with Create Button -->
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+    <div>
+        <h2 style="margin: 0; color: var(--text-primary);">Shift Management</h2>
+        <p style="margin: 0.5rem 0 0 0; color: var(--text-secondary);">Manage work shifts and schedules</p>
+    </div>
+    <button class="btn btn-primary" onclick="openCreateShiftModal()">
+        <i class="fas fa-plus"></i> Create New Shift
+    </button>
+</div>
+
 <!-- Statistics Cards -->
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1.5rem; margin-bottom: 2rem;">
     <div class="card stat-card">
         <div class="d-flex justify-content-between align-items-center">
             <div>
-                <h3 class="stat-number">{{ stats.total_shifts }}</h3>
-                <p class="stat-label">Total Shifts</p>
+                <h3 class="stat-number" style="color: var(--text-primary);">{{ stats.total_shifts }}</h3>
+                <p class="stat-label" style="color: var(--text-secondary);">Total Shifts</p>
             </div>
             <div class="stat-icon" style="color: var(--accent-primary);">
                 <i class="fas fa-clock fa-2x"></i>
@@ -21,8 +32,8 @@
     <div class="card stat-card">
         <div class="d-flex justify-content-between align-items-center">
             <div>
-                <h3 class="stat-number">{{ stats.day_shifts }}</h3>
-                <p class="stat-label">Day Shifts</p>
+                <h3 class="stat-number" style="color: var(--text-primary);">{{ stats.day_shifts }}</h3>
+                <p class="stat-label" style="color: var(--text-secondary);">Day Shifts</p>
             </div>
             <div class="stat-icon" style="color: var(--success);">
                 <i class="fas fa-sun fa-2x"></i>
@@ -33,8 +44,8 @@
     <div class="card stat-card">
         <div class="d-flex justify-content-between align-items-center">
             <div>
-                <h3 class="stat-number">{{ stats.overnight_shifts }}</h3>
-                <p class="stat-label">Night Shifts</p>
+                <h3 class="stat-number" style="color: var(--text-primary);">{{ stats.overnight_shifts }}</h3>
+                <p class="stat-label" style="color: var(--text-secondary);">Night Shifts</p>
             </div>
             <div class="stat-icon" style="color: var(--warning);">
                 <i class="fas fa-moon fa-2x"></i>
@@ -45,8 +56,8 @@
     <div class="card stat-card">
         <div class="d-flex justify-content-between align-items-center">
             <div>
-                <h3 class="stat-number">{{ stats.shift_types }}</h3>
-                <p class="stat-label">Shift Types</p>
+                <h3 class="stat-number" style="color: var(--text-primary);">{{ stats.shift_types }}</h3>
+                <p class="stat-label" style="color: var(--text-secondary);">Shift Types</p>
             </div>
             <div class="stat-icon" style="color: var(--accent-secondary);">
                 <i class="fas fa-layer-group fa-2x"></i>
@@ -59,7 +70,7 @@
 {% for shift_type, shifts in shifts_by_type.items() %}
 <div class="card" style="margin-bottom: 2rem;">
     <div class="card-header d-flex justify-content-between align-items-center">
-        <h3 class="card-title mb-0">
+        <h3 class="card-title mb-0" style="color: var(--text-primary);">
             <i class="fas fa-clock" style="margin-right: 0.5rem;"></i>
             {{ shift_type.replace('_', ' ').title() }} Shifts
             <span class="badge" style="background-color: var(--accent-primary); margin-left: 0.5rem;">{{ shifts|length }}</span>
@@ -71,8 +82,8 @@
             <div class="card" style="border-left: 4px solid {{ shift.color_code }}; height: fit-content;">
                 <div class="card-body">
                     <div class="d-flex justify-content-between align-items-start" style="margin-bottom: 1rem;">
-                        <h6 style="margin: 0;">
-                            <a href="/admin/shifts/{{ shift.id }}" style="text-decoration: none; color: inherit;">
+                        <h6 style="margin: 0; color: var(--text-primary);">
+                            <a href="/admin/shifts/{{ shift.id }}" style="text-decoration: none; color: var(--text-primary);">
                                 {{ shift.name }}
                             </a>
                             {% if shift.is_default %}
@@ -85,7 +96,7 @@
                     <div style="background: rgba(0,0,0,0.05); padding: 8px; border-radius: 4px; margin-bottom: 1rem;">
                         <div class="d-flex align-items-center">
                             <i class="fas fa-clock" style="color: var(--text-muted); margin-right: 0.5rem;"></i>
-                            <span style="font-weight: bold;">{{ shift.start_time }} - {{ shift.end_time }}</span>
+                            <span style="font-weight: bold; color: var(--text-primary);">{{ shift.start_time }} - {{ shift.end_time }}</span>
                             {% if shift.is_overnight %}
                             <i class="fas fa-moon" style="color: var(--warning); margin-left: 0.5rem;" title="Overnight shift"></i>
                             {% endif %}
@@ -95,18 +106,18 @@
                     <div style="margin-bottom: 1rem;">
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; font-size: 0.875rem;">
                             <div>
-                                <span style="color: var(--text-muted);">Duration:</span><br>
-                                <strong>{{ shift.duration_hours }}h</strong>
+                                <span style="color: var(--text-secondary);">Duration:</span><br>
+                                <strong style="color: var(--text-primary);">{{ shift.duration_hours }}h</strong>
                             </div>
                             <div>
-                                <span style="color: var(--text-muted);">Work Hours:</span><br>
-                                <strong>{{ shift.total_work_hours }}h</strong>
+                                <span style="color: var(--text-secondary);">Work Hours:</span><br>
+                                <strong style="color: var(--text-primary);">{{ shift.total_work_hours }}h</strong>
                             </div>
                         </div>
 
                         {% if shift.break_duration_minutes > 0 or shift.meal_break_duration_minutes > 0 %}
                         <div style="margin-top: 0.5rem; font-size: 0.875rem;">
-                            <span style="color: var(--text-muted);">Breaks:</span>
+                            <span style="color: var(--text-secondary);">Breaks:</span>
                             {% if shift.break_duration_minutes > 0 %}
                             <span class="badge" style="background-color: var(--bg-tertiary);">{{ shift.break_duration_minutes }}min</span>
                             {% endif %}
@@ -118,13 +129,13 @@
                     </div>
 
                     {% if shift.description %}
-                    <p style="font-size: 0.875rem; color: var(--text-muted); margin-bottom: 1rem;">
+                    <p style="font-size: 0.875rem; color: var(--text-secondary); margin-bottom: 1rem;">
                         {{ shift.description[:60] }}{% if shift.description|length > 60 %}...{% endif %}
                     </p>
                     {% endif %}
 
                     <div class="d-flex justify-content-between align-items-center">
-                        <small style="color: var(--text-muted);">
+                        <small style="color: var(--text-secondary);">
                             <i class="fas fa-calendar-alt"></i>
                             {{ shift.created_at.strftime('%Y-%m-%d') }}
                         </small>
@@ -143,14 +154,246 @@
 {% if not shifts_by_type %}
 <div class="card">
     <div class="card-body" style="text-align: center;">
-        <i class="fas fa-clock" style="font-size: 3rem; color: var(--text-muted); margin-bottom: 1rem;"></i>
-        <h4>No Shifts Found</h4>
-        <p style="color: var(--text-muted);">No shifts have been created yet. Run the shift seeder to populate with common shift patterns.</p>
-        <button class="btn" style="background-color: var(--accent-primary); color: white;">
+        <i class="fas fa-clock" style="font-size: 3rem; color: var(--text-secondary); margin-bottom: 1rem;"></i>
+        <h4 style="color: var(--text-primary);">No Shifts Found</h4>
+        <p style="color: var(--text-secondary);">No shifts have been created yet. Run the shift seeder to populate with common shift patterns.</p>
+        <button class="btn btn-primary" onclick="openCreateShiftModal()">
             <i class="fas fa-plus"></i> Create Shift
         </button>
     </div>
 </div>
 {% endif %}
 
+<!-- Create Shift Modal -->
+<div class="modal-backdrop" id="createShiftBackdrop" style="display: none;"></div>
+<div class="modal modal-large" id="createShiftModal" style="display: none;">
+    <div class="modal-header">
+        <h2 class="modal-title">Create New Shift</h2>
+        <button class="modal-close" onclick="closeCreateShiftModal()" aria-label="Close modal">
+            <i class="fas fa-times"></i>
+        </button>
+    </div>
+    <form id="createShiftForm" onsubmit="submitCreateShift(event)">
+        <div class="modal-body">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
+                <!-- Left Column -->
+                <div>
+                    <div class="form-group">
+                        <label for="shiftName" class="form-label required">Shift Name</label>
+                        <input type="text" id="shiftName" name="name" class="form-input" required
+                               placeholder="e.g., Morning Shift, Night Shift">
+                        <div class="form-helper">A descriptive name for the shift</div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="shiftCode" class="form-label">Shift Code</label>
+                        <input type="text" id="shiftCode" name="code" class="form-input"
+                               placeholder="e.g., M, E, N" maxlength="20">
+                        <div class="form-helper">Short code for quick identification (optional)</div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="shiftType" class="form-label">Shift Type</label>
+                        <select id="shiftType" name="shift_type" class="form-select">
+                            <option value="">Select shift type</option>
+                            <option value="REGULAR">Regular</option>
+                            <option value="NIGHT">Night</option>
+                            <option value="WEEKEND">Weekend</option>
+                            <option value="FLEXIBLE">Flexible</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="colorCode" class="form-label">Color Code</label>
+                        <input type="color" id="colorCode" name="color_code" class="form-input" value="#3498db">
+                        <div class="form-helper">Color for visual identification in schedules</div>
+                    </div>
+                </div>
+
+                <!-- Right Column -->
+                <div>
+                    <div class="form-group">
+                        <label for="startTime" class="form-label required">Start Time</label>
+                        <input type="time" id="startTime" name="start_time" class="form-input" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="durationHours" class="form-label required">Duration (hours)</label>
+                        <input type="number" id="durationHours" name="duration_hours" class="form-input"
+                               min="0.5" max="24" step="0.5" required placeholder="8.0">
+                        <div class="form-helper">Total shift duration including breaks</div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="breakDuration" class="form-label">Break Duration (minutes)</label>
+                        <input type="number" id="breakDuration" name="break_duration_minutes" class="form-input"
+                               min="0" max="480" value="0" placeholder="15">
+                        <div class="form-helper">Total break time excluding meal breaks</div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="mealBreakDuration" class="form-label">Meal Break Duration (minutes)</label>
+                        <input type="number" id="mealBreakDuration" name="meal_break_duration_minutes" class="form-input"
+                               min="0" max="120" value="0" placeholder="30">
+                        <div class="form-helper">Dedicated meal/lunch break time</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="description" class="form-label">Description</label>
+                <textarea id="description" name="description" class="form-textarea" rows="3"
+                          placeholder="Optional description of the shift..."></textarea>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">
+                    <input type="checkbox" id="isDefault" name="is_default" class="form-checkbox">
+                    Set as default shift for new employees
+                </label>
+            </div>
+        </div>
+
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="closeCreateShiftModal()">Cancel</button>
+            <button type="submit" class="btn btn-primary">
+                <i class="fas fa-save"></i> Create Shift
+            </button>
+        </div>
+    </form>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function openCreateShiftModal() {
+    document.getElementById('createShiftBackdrop').style.display = 'block';
+    document.getElementById('createShiftModal').style.display = 'block';
+    document.body.style.overflow = 'hidden';
+}
+
+function closeCreateShiftModal() {
+    document.getElementById('createShiftBackdrop').style.display = 'none';
+    document.getElementById('createShiftModal').style.display = 'none';
+    document.body.style.overflow = 'auto';
+    document.getElementById('createShiftForm').reset();
+}
+
+async function submitCreateShift(event) {
+    event.preventDefault();
+
+    const form = event.target;
+    const submitButton = form.querySelector('button[type="submit"]');
+    const originalText = submitButton.innerHTML;
+
+    // Disable form and show loading
+    submitButton.disabled = true;
+    submitButton.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Creating...';
+
+    const formData = new FormData(form);
+
+    // Convert form data to JSON
+    const data = {};
+    for (let [key, value] of formData.entries()) {
+        if (value !== '') {
+            if (key === 'duration_hours') {
+                data[key] = parseFloat(value);
+            } else if (key === 'break_duration_minutes' || key === 'meal_break_duration_minutes') {
+                data[key] = parseInt(value) || 0;
+            } else if (key === 'is_default') {
+                data[key] = true;
+            } else {
+                data[key] = value;
+            }
+        }
+    }
+
+    // If is_default checkbox is not checked, explicitly set to false
+    if (!formData.has('is_default')) {
+        data['is_default'] = false;
+    }
+
+    // Validate required fields
+    if (!data.name || !data.start_time || !data.duration_hours) {
+        alert('Please fill in all required fields');
+        submitButton.disabled = false;
+        submitButton.innerHTML = originalText;
+        return;
+    }
+
+    try {
+        // Debug: Check if CSRF token is available
+        const csrfToken = getCSRFToken();
+        console.log('CSRF Token:', csrfToken ? 'Available' : 'Missing');
+        console.log('Window CSRF Token:', window.csrfToken);
+        console.log('Document cookies:', document.cookie);
+
+        if (!csrfToken) {
+            // Try to get CSRF token from server endpoint
+            try {
+                console.log('Attempting to fetch CSRF token from server...');
+                const tokenResponse = await fetch('/admin/shifts/csrf-token', {
+                    method: 'GET',
+                    credentials: 'same-origin'
+                });
+                if (tokenResponse.ok) {
+                    const tokenData = await tokenResponse.json();
+                    if (tokenData.csrf_token) {
+                        console.log('Got CSRF token from server endpoint');
+                        // Update the window token and continue
+                        window.csrfToken = tokenData.csrf_token;
+                        csrfToken = tokenData.csrf_token;
+                    } else {
+                        alert('Unable to get CSRF token. Please refresh the page.');
+                        submitButton.disabled = false;
+                        submitButton.innerHTML = originalText;
+                        return;
+                    }
+                } else {
+                    alert('CSRF token is missing. Please refresh the page and try again.');
+                    submitButton.disabled = false;
+                    submitButton.innerHTML = originalText;
+                    return;
+                }
+            } catch (error) {
+                console.error('Error getting CSRF token:', error);
+                alert('Error getting CSRF token. Please refresh the page and try again.');
+                submitButton.disabled = false;
+                submitButton.innerHTML = originalText;
+                return;
+            }
+        }
+
+        const response = await fetchWithCSRF('/admin/shifts/create', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(data)
+        });
+
+        if (response.ok) {
+            const result = await response.json();
+            closeCreateShiftModal();
+            // Show success message and reload
+            alert('Shift "' + result.shift_name + '" created successfully!');
+            window.location.reload();
+        } else {
+            const error = await response.json();
+            alert('Error creating shift: ' + (error.detail || 'Unknown error'));
+        }
+    } catch (error) {
+        console.error('Error:', error);
+        alert('Error creating shift. Please check your connection and try again.');
+    } finally {
+        // Re-enable button
+        submitButton.disabled = false;
+        submitButton.innerHTML = originalText;
+    }
+}
+
+// Close modal when clicking backdrop
+document.getElementById('createShiftBackdrop').addEventListener('click', closeCreateShiftModal);
+</script>
 {% endblock %}

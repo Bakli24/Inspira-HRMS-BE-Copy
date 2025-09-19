@@ -427,7 +427,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
-  color: var(--text-secondary);
+  color: var(--text-primary);
   font-size: var(--text-sm);
   cursor: pointer;
   transition: all var(--transition-fast);
@@ -436,6 +436,7 @@
 .theme-toggle:hover {
   background: var(--hover-bg);
   color: var(--text-primary);
+  border-color: var(--border-strong);
 }
 
 .theme-icon {

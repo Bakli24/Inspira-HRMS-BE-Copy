@@ -148,16 +148,11 @@ async def validate_roster_data(
     )
     existing_employee_ids = set(employee_result.scalars().all())
 
-    # Get all valid shift codes
+    # Get all valid shift codes from database only
     shift_result = await db.execute(
         select(Shift.code).where(and_(Shift.is_active == True, Shift.code.isnot(None)))
     )
     valid_shift_codes = set(shift_result.scalars().all())
-
-    # Add common shift codes that might not be in DB yet
-    valid_shift_codes.update(
-        ["General", "Morning", "Afternoon", "Night", "WO", "Holiday", "Comp OFF", ""]
-    )
 
     # Get all valid location codes
     location_result = await db.execute(
@@ -235,15 +230,6 @@ async def validate_roster_data(
                 f"Employee '{employee_id}' needs to be created in the system before roster assignment"
             )
 
-        # Validate Location
-        location = row_data.get("Location", "").strip()
-        if not location:
-            row_errors.append("Location is required")
-        elif location not in valid_location_codes:
-            row_errors.append(f"Location '{location}' is not valid")
-            recommendations.append(
-                f"Valid locations are: {', '.join(sorted(valid_location_codes))}"
-            )
 
         # Validate shift assignments (all day_* fields)
         shift_errors = []
@@ -766,9 +752,6 @@ async def get_validation_schema(
         select(Shift.code).where(and_(Shift.is_active == True, Shift.code.isnot(None)))
     )
     shift_codes = list(shift_result.scalars().all())
-    shift_codes.extend(
-        ["General", "Morning", "Afternoon", "Night", "WO", "Holiday", "Comp OFF", ""]
-    )
 
     # Get valid locations
     location_result = await db.execute(
@@ -973,9 +956,6 @@ async def validate_roster_override(
             select(Shift.code).where(and_(Shift.is_active == True, Shift.code.isnot(None)))
         )
         valid_shift_codes = set(shift_result.scalars().all())
-        valid_shift_codes.update(
-            ["General", "Morning", "Afternoon", "Night", "WO", "Holiday", "Comp OFF", ""]
-        )
 
         # Get all valid location codes
         location_result = await db.execute(
@@ -994,12 +974,6 @@ async def validate_roster_override(
             elif employee_id not in existing_employee_ids:
                 row_errors.append(f"Employee ID '{employee_id}' not found in system")
 
-            # Validate Location
-            location = row_data.get("Location", "").strip()
-            if not location:
-                row_errors.append("Location is required")
-            elif location not in valid_location_codes:
-                row_errors.append(f"Location '{location}' is not valid")
 
             # Validate shift assignments
             for field_name, shift_value in row_data.items():

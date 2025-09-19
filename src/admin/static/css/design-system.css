@@ -227,6 +227,36 @@
   --bg-tooltip: #374151;
 }
 
+/* Dark theme specific icon fixes */
+[data-theme="dark"] .fas,
+[data-theme="dark"] .far,
+[data-theme="dark"] .fab,
+[data-theme="dark"] .fal,
+[data-theme="dark"] .fad,
+[data-theme="dark"] .fat,
+[data-theme="dark"] i[class*="fa-"] {
+  color: inherit !important;
+}
+
+/* Ensure header and navigation icons are visible in dark mode */
+[data-theme="dark"] .content-header,
+[data-theme="dark"] .sidebar,
+[data-theme="dark"] .theme-toggle,
+[data-theme="dark"] .mobile-menu-toggle {
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .nav-item {
+  color: var(--sidebar-text);
+}
+
+/* Ensure breadcrumb and page content icons are visible */
+[data-theme="dark"] .breadcrumb,
+[data-theme="dark"] .page-title,
+[data-theme="dark"] .content-wrapper {
+  color: var(--text-primary);
+}
+
 /* ============================================
    BASE STYLES & RESET
    ============================================ */
@@ -290,6 +320,20 @@ body {
 
 .skip-link:focus {
   top: 6px;
+}
+
+/* ============================================
+   ICON STYLES (FontAwesome)
+   ============================================ */
+
+/* Ensure all FontAwesome icons inherit color from parent */
+.fas, .far, .fab, .fal, .fad, .fat {
+  color: inherit !important;
+}
+
+/* Specific icon color inheritance rules */
+i[class*="fa-"] {
+  color: inherit !important;
 }
 
 /* ============================================
