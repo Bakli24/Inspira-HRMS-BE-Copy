@@ -18,6 +18,7 @@ from src.db.database import get_async_read_session, get_async_session
 from src.models.employee import Employee
 from src.models.leave import Holiday, LeaveApplication, LeaveStatus, LeaveType
 from src.models.location import Location
+from src.models.notification import NotificationCategory, NotificationPriority, NotificationType
 from src.models.punch import PunchRecord
 from src.models.roster import RosterEntry
 from src.models.shift import EmployeeShiftMapping, Shift
@@ -36,6 +37,7 @@ from src.schemas.punch_schemas import (
     UpdatePunchTimesResponse,
 )
 from src.services.audit_service import AuditService
+from src.services.notification_service import NotificationService
 from src.services.shift_date_service import ShiftDateService
 from src.services.shift_validation_service import ShiftValidationResult, ShiftValidationService
 from src.utils.response_handler import APIResponse, handle_db_transaction, handle_service_errors
@@ -1699,7 +1701,7 @@ async def get_employee_attendance_status(
     )
 
 
-@router.put("/employee/{employee_code}/date/{target_date}/override-times", response_model=UpdatePunchTimesResponse)
+@router.put("/employee/{employee_code}/date/{target_date}/override-times")
 @handle_db_transaction(commit_transaction=True, success_message="Punch times updated successfully")
 @handle_service_errors("Update employee punch times")
 async def update_employee_punch_times(
@@ -1845,6 +1847,122 @@ async def update_employee_punch_times(
             "changes": audit_details,
         },
     )
+
+    # Create notification for employee about attendance regularization
+    print(f"🔔 NOTIFICATION_DEBUG: Starting notification creation for employee {employee_code}")
+    print(f"🔔 Employee ID: {employee.id}")
+    print(f"🔔 HR Manager: {current_user.employee_id} (ID: {current_user.id})")
+    print(f"🔔 Target Date: {target_date}")
+    print(f"🔔 Reason: {update_request.reason}")
+
+    notification_service = NotificationService(session)
+
+    # Determine changes made for notification message
+    changes_made = []
+    if update_request.punch_in and (not previous_values.get("punch_in") or
+                                   previous_values["punch_in"] != update_request.punch_in.isoformat()):
+        changes_made.append("punch in time")
+        print(f"🔔 NOTIFICATION_DEBUG: Punch in time changed - Old: {previous_values.get('punch_in')}, New: {update_request.punch_in.isoformat()}")
+    if update_request.punch_out and (not previous_values.get("punch_out") or
+                                    previous_values["punch_out"] != update_request.punch_out.isoformat()):
+        changes_made.append("punch out time")
+        print(f"🔔 NOTIFICATION_DEBUG: Punch out time changed - Old: {previous_values.get('punch_out')}, New: {update_request.punch_out.isoformat()}")
+
+    changes_text = " and ".join(changes_made) if changes_made else "attendance record"
+    action_type = "updated" if previous_values.get("punch_in") or previous_values.get("punch_out") else "created"
+
+    print(f"🔔 NOTIFICATION_DEBUG: Changes detected: {changes_made}")
+    print(f"🔔 NOTIFICATION_DEBUG: Action type: {action_type}")
+    print(f"🔔 NOTIFICATION_DEBUG: Changes text: {changes_text}")
+
+    # Create notification message
+    notification_title = f"Attendance Record {action_type.title()}"
+    notification_message = (
+        f"Your {changes_text} for {target_date.strftime('%B %d, %Y')} has been {action_type} by HR. "
+        f"Reason: {update_request.reason}"
+    )
+
+    print(f"🔔 NOTIFICATION_DEBUG: Notification title: {notification_title}")
+    print(f"🔔 NOTIFICATION_DEBUG: Notification message: {notification_message}")
+
+    # Prepare notification metadata for debugging
+    notification_metadata = {
+        "hr_override": True,
+        "employee_code": employee_code,
+        "target_date": target_date.isoformat(),
+        "reason": update_request.reason,
+        "changes_made": changes_made,
+        "action_type": action_type,
+        "hr_manager": current_user.employee_id,
+        "previous_values": previous_values,
+        "new_values": {
+            "punch_in": update_request.punch_in.isoformat() if update_request.punch_in else None,
+            "punch_out": update_request.punch_out.isoformat() if update_request.punch_out else None,
+        },
+    }
+
+    notification_tags = [
+        "attendance",
+        "hr_override",
+        "regularization",
+        f"employee_{employee_code}",
+        action_type
+    ]
+
+    print(f"🔔 NOTIFICATION_DEBUG: Metadata prepared: {notification_metadata}")
+    print(f"🔔 NOTIFICATION_DEBUG: Tags: {notification_tags}")
+
+    try:
+        print(f"🔔 NOTIFICATION_DEBUG: Attempting to create notification...")
+
+        notification = await notification_service.create_notification(
+            recipient_id=employee.id,
+            notification_type=NotificationType.READ,
+            category=NotificationCategory.ATTENDANCE_REGULARIZATION,
+            title=notification_title,
+            message=notification_message,
+            priority=NotificationPriority.NORMAL,
+            action_text="View Attendance",
+            action_url=f"/employee/attendance/history?date={target_date}",
+            reference_type="punch_record",
+            reference_id=punch_record.punch_id,
+            sender_id=current_user.id,
+            notification_metadata=notification_metadata,
+            tags=notification_tags,
+        )
+
+        print(f"🔔 ✅ NOTIFICATION_SUCCESS: Notification created successfully!")
+        print(f"🔔 Notification ID: {notification.id}")
+        print(f"🔔 Recipient: {employee_code} (ID: {employee.id})")
+        print(f"🔔 Title: {notification_title}")
+        print(f"🔔 Type: {NotificationType.READ}")
+        print(f"🔔 Category: {NotificationCategory.ATTENDANCE_REGULARIZATION}")
+        print(f"🔔 Priority: {NotificationPriority.NORMAL}")
+
+    except Exception as e:
+        print(f"🔔 ❌ NOTIFICATION_ERROR: Failed to create notification for employee {employee_code}")
+        print(f"🔔 Error type: {type(e).__name__}")
+        print(f"🔔 Error message: {str(e)}")
+        print(f"🔔 Employee ID: {employee.id}")
+        print(f"🔔 HR Manager ID: {current_user.id}")
+        print(f"🔔 Punch Record ID: {punch_record.punch_id}")
+        print(f"🔔 Target Date: {target_date}")
+
+        # Additional debugging for specific error types
+        if "recipient_id" in str(e).lower():
+            print(f"🔔 DEBUG: Recipient ID validation issue - Employee ID: {employee.id}, Type: {type(employee.id)}")
+        if "reference_id" in str(e).lower():
+            print(f"🔔 DEBUG: Reference ID validation issue - Punch Record ID: {punch_record.punch_id}, Type: {type(punch_record.punch_id)}")
+        if "sender_id" in str(e).lower():
+            print(f"🔔 DEBUG: Sender ID validation issue - HR Manager ID: {current_user.id}, Type: {type(current_user.id)}")
+
+        # Print full traceback for debugging
+        import traceback
+        print(f"🔔 FULL_TRACEBACK:")
+        traceback.print_exc()
+
+        # Don't fail the main operation if notification fails
+        print(f"🔔 NOTIFICATION_DEBUG: Continuing with main operation despite notification failure")
 
     return UpdatePunchTimesResponse(
         success=True,
