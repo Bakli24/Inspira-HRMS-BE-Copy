@@ -158,35 +158,35 @@ class ManagerRoleAssignmentService(BaseService[Employee]):
                         manager = manager_info['employee']
                         existing_roles = manager_info['roles']
 
-                        # Check if manager should be assigned MANAGER role
-                        should_assign, reason = self._should_assign_manager_role_batch(manager, existing_roles, manager_role)
-
-                        if should_assign:
-                            # Assign MANAGER role
-                            await self._assign_manager_role(manager, manager_role)
-                            results["assigned"] += 1
+                        # Check if they have MANAGER role but is_manager=False first
+                        if RoleTypeEnum.MANAGER in existing_roles and not manager.is_manager:
+                            # Update is_manager field for existing MANAGER role holders
+                            await self._update_manager_flag(manager)
+                            results["assigned"] += 1  # Count as assignment since we updated the flag
                             results["details"].append({
                                 "manager_id": str(manager_id),
                                 "employee_id": manager.employee_id,
                                 "name": f"{manager.first_name} {manager.last_name}",
-                                "action": "assigned",
-                                "reason": "MANAGER role assigned successfully"
+                                "action": "updated",
+                                "reason": "Updated is_manager=True for existing MANAGER role"
                             })
-                            logger.info(f"Assigned MANAGER role to {manager.employee_id} - {manager.first_name} {manager.last_name}")
+                            logger.info(f"Updated is_manager=True for {manager.employee_id} - {manager.first_name} {manager.last_name}")
                         else:
-                            # Check if they have MANAGER role but is_manager=False
-                            if RoleTypeEnum.MANAGER in existing_roles and not manager.is_manager:
-                                # Update is_manager field for existing MANAGER role holders
-                                await self._update_manager_flag(manager)
-                                results["assigned"] += 1  # Count as assignment since we updated the flag
+                            # Check if manager should be assigned MANAGER role
+                            should_assign, reason = self._should_assign_manager_role_batch(manager, existing_roles, manager_role)
+
+                            if should_assign:
+                                # Assign MANAGER role
+                                await self._assign_manager_role(manager, manager_role)
+                                results["assigned"] += 1
                                 results["details"].append({
                                     "manager_id": str(manager_id),
                                     "employee_id": manager.employee_id,
                                     "name": f"{manager.first_name} {manager.last_name}",
-                                    "action": "updated",
-                                    "reason": "Updated is_manager=True for existing MANAGER role"
+                                    "action": "assigned",
+                                    "reason": "MANAGER role assigned successfully"
                                 })
-                                logger.info(f"Updated is_manager=True for {manager.employee_id} - {manager.first_name} {manager.last_name}")
+                                logger.info(f"Assigned MANAGER role to {manager.employee_id} - {manager.first_name} {manager.last_name}")
                             else:
                                 results["skipped"] += 1
                                 results["details"].append({

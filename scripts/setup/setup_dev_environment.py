@@ -1130,13 +1130,13 @@ class DevEnvironmentSetup:
                         status, employment_type, is_active, is_admin, is_hr, is_manager,
                         is_finance, is_system_user, date_joined, is_password_set,
                         login_attempts, is_locked, notice_period_days, is_remote_eligible,
-                        work_from_home_days, created_at, updated_at
+                        work_from_home_days, is_anonymized, has_legal_hold, created_at, updated_at
                     ) VALUES (
                         :id, :employee_id, :username, :email, :password_hash, :first_name, :last_name,
                         'ACTIVE', 'FULL_TIME', true, true, true, true,
                         true, true, :date_joined, true,
                         0, false, 30, true,
-                        5, :created_at, :updated_at
+                        5, false, false, :created_at, :updated_at
                     ) RETURNING id
                 """
                 )
