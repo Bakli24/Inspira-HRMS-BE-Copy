@@ -128,7 +128,7 @@ wait_for_services() {
     # Wait for PostgreSQL
     if [[ -n "${DATABASE_URL}" ]]; then
         log_info "Waiting for PostgreSQL..."
-        until pg_isready -h postgres-uat -p 5432 -U postgres >/dev/null 2>&1; do
+        until pg_isready -h postgres-prod -p 5432 -U postgres >/dev/null 2>&1; do
             log_info "PostgreSQL is unavailable - sleeping"
             sleep 2
         done
@@ -138,7 +138,7 @@ wait_for_services() {
     # Wait for Redis
     if [[ -n "${REDIS_URL}" ]]; then
         log_info "Waiting for Redis..."
-        until nc -z redis-uat 6379 >/dev/null 2>&1; do
+        until nc -z redis-prod 6379 >/dev/null 2>&1; do
             log_info "Redis is unavailable - sleeping"
             sleep 2
         done
