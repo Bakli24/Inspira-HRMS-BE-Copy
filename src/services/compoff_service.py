@@ -89,10 +89,12 @@ def calculate_comp_off_credit(hours: float) -> float:
         return 1.0
 
 
-def get_work_type(is_weekend: bool, is_roster_week_off: bool, is_wo_shift: bool) -> str:
-    """Determine work type for comp-off eligibility - ONLY WO shifts are eligible"""
+def get_work_type(is_weekend: bool, is_roster_week_off: bool, is_wo_shift: bool, is_holiday: bool = False) -> str:
+    """Determine work type for comp-off eligibility - WO shifts and Public Holidays are eligible"""
     if is_wo_shift:
         return "WO_SHIFT"
+    elif is_holiday:
+        return "HOLIDAY"
     return "REGULAR"
 
 
@@ -142,7 +144,7 @@ async def create_compoff_auto_trigger_audit(
             "employee_grade_code": employee_grade_code,
             "rejection_reason": rejection_reason,
             "source_punch_id": str(source_punch_id) if source_punch_id else None,
-            "eligible_grades": ["INT", "M0", "M1", "M2", "M3", "TEMP"],
+            "eligible_grades": ["M0", "M1", "M2", "M3"],
             "auto_trigger_attempted": True,
             "auto_trigger_successful": False
         }
@@ -192,7 +194,7 @@ async def create_compoff_auto_trigger_audit_success(
             "credits_earned": float(credit_amount),
             "employee_grade_code": employee_grade_code,
             "source_punch_id": str(source_punch_id) if source_punch_id else None,
-            "eligible_grades": ["INT", "M0", "M1", "M2", "M3", "TEMP"],
+            "eligible_grades": ["M0", "M1", "M2", "M3"],
             "auto_trigger_attempted": True,
             "auto_trigger_successful": True
         }
@@ -256,12 +258,14 @@ async def auto_generate_compoff_credit_request(
     source_punch_id: Optional[UUID] = None,
 ) -> Optional[CompoffCreditRequest]:
     """
-    Create a compoff credit request when employee works on WO (Work On) shift.
+    Create a compoff credit request when employee works on WO (Work On) shift or Public Holiday.
 
-    BUSINESS RULE: Comp-off is ONLY eligible for WO shifts mapped in roster.
-    Weekend work or regular holiday work does NOT qualify for comp-off.
+    BUSINESS RULE: Comp-off is eligible for:
+    1. WO shifts mapped in roster
+    2. Public holidays (PH)
+    Weekend work does NOT qualify for comp-off.
 
-    GRADE VALIDATION: Only employees with grades INT, M0, M1, M2, M3, TEMP are eligible.
+    GRADE VALIDATION: Only employees with grades M0, M1, M2, M3 are eligible.
 
     This replaces the old auto_generate_compoff function.
     """
@@ -279,7 +283,7 @@ async def auto_generate_compoff_credit_request(
         raise ValueError(f"Employee {employee_id} not found")
 
     # Check grade eligibility for auto comp-off generation
-    eligible_grades = ["INT", "M0", "M1", "M2", "M3", "TEMP"]
+    eligible_grades = ["M0", "M1", "M2", "M3"]
     employee_grade_code = employee.grade.code if employee.grade else None
 
     if not employee_grade_code or employee_grade_code not in eligible_grades:

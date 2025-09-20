@@ -65,7 +65,7 @@ async def generate_comp_off(data: CompOffCreate, db: AsyncSession = Depends(get_
     validate.validate_required_field(data.punch_in, "Punch in time")
     validate.validate_required_field(data.punch_out, "Punch out time")
 
-    # Step 1: Allowed grade codes
+    # Step 1: Allowed grade codes (updated to match service layer)
     eligible_grades = {"M0", "M1", "M2", "M3"}
 
     # Step 2: Fetch employee with grade
