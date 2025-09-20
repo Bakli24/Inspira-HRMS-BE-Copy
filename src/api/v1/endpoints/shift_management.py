@@ -5,7 +5,7 @@ This module provides endpoints for HR and Managers to view and edit employee shi
 with proper role-based access control and comprehensive audit logging.
 """
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import List
 from uuid import UUID
 
@@ -48,6 +48,31 @@ class ShiftInfo(BaseModel):
     shift_type: str | None = None
     color_code: str | None = None
     description: str | None = None
+
+
+class CreateShiftRequest(BaseModel):
+    """Request to create a new shift"""
+
+    name: str = Field(..., min_length=1, max_length=100, description="Shift name")
+    code: str | None = Field(None, min_length=1, max_length=20, description="Short code like 'M', 'E', 'N', 'G'")
+    description: str | None = Field(None, max_length=500, description="Shift description")
+    start_time: str = Field(..., description="Start time in HH:MM format (24-hour)")
+    duration_hours: float = Field(..., gt=0, le=24, description="Duration in hours (e.g., 8.0, 9.5, 12.0)")
+    end_time: str | None = Field(None, description="End time in HH:MM format (optional, will be calculated if not provided)")
+    shift_type: str | None = Field(None, max_length=50, description="Shift type: REGULAR, NIGHT, WEEKEND, FLEXIBLE")
+    color_code: str | None = Field(None, pattern=r"^#[0-9A-Fa-f]{6}$", description="Hex color code for UI")
+    break_duration_minutes: int | None = Field(0, ge=0, le=480, description="Total break time in minutes")
+    meal_break_duration_minutes: int | None = Field(0, ge=0, le=120, description="Meal break time in minutes")
+    is_active: bool = Field(True, description="Whether the shift is active")
+    is_default: bool = Field(False, description="Whether this is the default shift for new employees")
+
+
+class CreateShiftResponse(BaseModel):
+    """Response for shift creation"""
+
+    success: bool
+    message: str
+    shift: ShiftInfo
 
 
 class EmployeeShiftScheduleDay(BaseModel):
@@ -827,3 +852,156 @@ async def get_shift_audit_trail(
         )
 
     return {"employee_id": employee_id, "audit_trail": trail, "total_entries": len(trail)}
+
+
+@router.post("/shifts", response_model=CreateShiftResponse)
+@handle_service_errors("Create new shift")
+async def create_shift(
+    request: Request,
+    shift_data: CreateShiftRequest,
+    current_user: Employee = Depends(get_current_user),
+    db: AsyncSession = Depends(get_async_session),
+):
+    """
+    Create a new shift in the database.
+
+    Only HR and Admin users can create shifts.
+    Validates shift timing and checks for conflicts.
+    """
+
+    # Check permissions - only HR and Admin can create shifts
+    if not (current_user.is_hr or current_user.is_admin):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only HR and Admin users can create shifts"
+        )
+
+    # Validate and parse start_time
+    try:
+        start_time_obj = datetime.strptime(shift_data.start_time, "%H:%M").time()
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid start_time format. Use HH:MM (24-hour format)"
+        )
+
+    # Validate and parse end_time if provided
+    end_time_obj = None
+    if shift_data.end_time:
+        try:
+            end_time_obj = datetime.strptime(shift_data.end_time, "%H:%M").time()
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid end_time format. Use HH:MM (24-hour format)"
+            )
+
+    # Check if shift code already exists (if provided)
+    if shift_data.code:
+        existing_code_result = await db.execute(
+            select(Shift).where(Shift.code == shift_data.code)
+        )
+        if existing_code_result.scalar_one_or_none():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Shift code '{shift_data.code}' already exists"
+            )
+
+    # Check if shift name already exists
+    existing_name_result = await db.execute(
+        select(Shift).where(Shift.name == shift_data.name)
+    )
+    if existing_name_result.scalar_one_or_none():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Shift name '{shift_data.name}' already exists"
+        )
+
+    # Calculate if shift is overnight
+    is_overnight = False
+    if end_time_obj:
+        # If end time is provided, check if it's before start time (overnight)
+        is_overnight = end_time_obj < start_time_obj
+    else:
+        # Calculate based on duration
+        start_dt = datetime.combine(datetime.today(), start_time_obj)
+        end_dt = start_dt + timedelta(hours=shift_data.duration_hours)
+        is_overnight = end_dt.date() > start_dt.date()
+
+    # If this is set as default, remove default from other shifts
+    if shift_data.is_default:
+        from sqlalchemy import update
+        await db.execute(
+            update(Shift).where(Shift.is_default == True).values(is_default=False)
+        )
+
+    try:
+        # Create new shift
+        new_shift = Shift(
+            name=shift_data.name,
+            code=shift_data.code,
+            description=shift_data.description,
+            start_time=start_time_obj,
+            duration_hours=shift_data.duration_hours,
+            end_time=end_time_obj,
+            is_overnight=is_overnight,
+            is_active=shift_data.is_active,
+            is_default=shift_data.is_default,
+            break_duration_minutes=shift_data.break_duration_minutes or 0,
+            meal_break_duration_minutes=shift_data.meal_break_duration_minutes or 0,
+            shift_type=shift_data.shift_type,
+            color_code=shift_data.color_code or "#3498db",
+            created_by_id=current_user.id,
+            updated_by_id=current_user.id,
+        )
+
+        db.add(new_shift)
+        await db.flush()  # Get the ID
+
+        # Create audit log
+        audit_log = AuditLog(
+            employee_id=current_user.id,
+            action=AuditActionEnum.CREATE.value,
+            resource_type="shift",
+            resource_id=str(new_shift.id),
+            details=f"Created new shift '{new_shift.name}' with code '{new_shift.code}' by {current_user.full_name}",
+            metadata={
+                "shift_name": new_shift.name,
+                "shift_code": new_shift.code,
+                "start_time": new_shift.start_time.strftime("%H:%M"),
+                "duration_hours": new_shift.duration_hours,
+                "shift_type": new_shift.shift_type,
+                "is_overnight": new_shift.is_overnight,
+                "created_by": current_user.full_name,
+            },
+        )
+        db.add(audit_log)
+
+        await db.commit()
+
+        # Return response
+        shift_info = ShiftInfo(
+            id=str(new_shift.id),
+            name=new_shift.name,
+            code=new_shift.code,
+            start_time=new_shift.start_time.strftime("%H:%M"),
+            end_time=new_shift.calculated_end_time.strftime("%H:%M"),
+            duration_hours=new_shift.duration_hours,
+            is_overnight=new_shift.is_overnight,
+            shift_type=new_shift.shift_type,
+            color_code=new_shift.color_code,
+            description=new_shift.description,
+        )
+
+        return CreateShiftResponse(
+            success=True,
+            message=f"Successfully created shift '{new_shift.name}'",
+            shift=shift_info
+        )
+
+    except Exception as e:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to create shift: {str(e)}"
+        )

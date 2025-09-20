@@ -94,6 +94,18 @@ async def create_shifts():
             "is_default": False,
             "shift_type": "NIGHT",
         },
+        {
+            "name": "SIDBI Morning",
+            "code": "SIDBI_Morning",
+            "description": "Morning Shift: 07:00 AM – 04:00 PM",
+            "start_time": time(7, 0),  # 7:00 AM
+            "end_time": time(16, 0),  # 4:00 PM
+            "duration_hours": 9.0,
+            "is_overnight": False,
+            "is_active": True,
+            "is_default": False,
+            "shift_type": "REGULAR",
+        },
         # Additional common shift codes for roster management
         {
             "name": "Work Off",
@@ -108,8 +120,8 @@ async def create_shifts():
             "shift_type": "OFF",
         },
         {
-            "name": "Holiday",
-            "code": "Holiday",
+            "name": "Public Holiday",
+            "code": "Public Holiday",
             "description": "Public Holiday",
             "start_time": time(0, 0),  # Required field, using midnight
             "end_time": time(0, 0),  # Required field, using midnight
@@ -202,8 +214,8 @@ async def create_shifts():
 
     print(f"\n🎉 Shift creation completed successfully!")
     print("📋 Available shift codes for roster validation:")
-    print("   - Morning, General, Noon, Afternoon, Evening, Night")
-    print("   - WO (Work Off), Holiday, Comp OFF (Compensatory Off)")
+    print("   - Morning, General, Noon, Afternoon, Evening, Night, SIDBI_Morning")
+    print("   - WO (Work Off), Public Holiday, Comp OFF (Compensatory Off)")
 
 
 if __name__ == "__main__":
