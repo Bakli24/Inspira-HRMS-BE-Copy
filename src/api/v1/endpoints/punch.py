@@ -1008,7 +1008,7 @@ async def punch_out(
             punch_record.regular_hours = punch_record.total_hours
             punch_record.overtime_hours = Decimal("0.00")
 
-    # Check for comp off eligibility if work was done on week off, holiday, or WO shift (use shift date)
+    # Check for comp off eligibility if work was done on WO shift or public holiday (use shift date)
     print("🚫 COMP_OFF_DEBUG: Starting comp-off eligibility check...")
     print(f"🚫 COMP_OFF_DEBUG: Total hours worked: {punch_record.total_hours}")
     print("🚫 COMP_OFF_DEBUG: Minimum required: 4.0 hours")
@@ -1025,10 +1025,11 @@ async def punch_out(
                 get_work_type,
             )
 
-            # Check if this qualifies for comp-off (ONLY WO shifts from roster)
+            # Check if this qualifies for comp-off (ONLY WO shifts from roster OR PH shifts from roster)
             is_wo_shift = False
+            is_ph_shift = False
 
-            print("🚫 COMP_OFF_DEBUG: Checking roster entry for WO shift...")
+            print("🚫 COMP_OFF_DEBUG: Checking roster entry for WO or PH shift...")
             roster_result = await session.execute(
                 select(RosterEntry)
                 .where(
@@ -1043,12 +1044,14 @@ async def punch_out(
             roster_entry = roster_result.scalar_one_or_none()
 
             if roster_entry:
-                # Only check for WO shift code in roster
+                # Check for WO shift code or PH shift code in roster
                 is_wo_shift = roster_entry.shift_code == "WO"
+                is_ph_shift = roster_entry.shift_code in ["PH", "Public Holiday", "Holiday"]
                 print(
-                    f"🚫 COMP_OFF_DEBUG: Roster found - shift_code: '{roster_entry.shift_code}', is_wo_shift: {is_wo_shift}"
+                    f"🚫 COMP_OFF_DEBUG: Roster found - shift_code: '{roster_entry.shift_code}', is_wo_shift: {is_wo_shift}, is_ph_shift: {is_ph_shift}"
                 )
             else:
+                is_ph_shift = False
                 print(
                     f"🚫 COMP_OFF_DEBUG: ❌ No roster entry found for employee {current_user.employee_id} on {shift_date}"
                 )
@@ -1056,12 +1059,23 @@ async def punch_out(
             # Determine work type and create comp-off approval request if eligible
             print("🚫 COMP_OFF_DEBUG: Final eligibility check:")
             print(f"  🚫 is_wo_shift: {is_wo_shift}")
+            print(f"  🚫 is_ph_shift: {is_ph_shift}")
 
-            work_type = get_work_type(False, False, is_wo_shift)  # Only WO shift matters
-            should_create_compoff = work_type != "REGULAR"
+            # REQUIREMENT: Comp-off ONLY for WO or PH shifts mapped in roster (NOT for general public holidays)
+            if is_wo_shift:
+                work_type = "WO_SHIFT"
+                should_create_compoff = True
+            elif is_ph_shift:
+                work_type = "HOLIDAY"  # PH shift is treated as holiday work type
+                should_create_compoff = True
+            else:
+                work_type = "REGULAR"
+                should_create_compoff = False
 
             print(f"🚫 COMP_OFF_DEBUG: Work type determined: {work_type}")
             print(f"🚫 COMP_OFF_DEBUG: Should create comp-off: {should_create_compoff}")
+            print(f"🚫 COMP_OFF_DEBUG: Eligibility criteria: (WO shift mapped: {is_wo_shift}) OR (PH shift mapped: {is_ph_shift})")
+            print(f"🚫 COMP_OFF_DEBUG: Grade eligibility will be checked in auto_generate_compoff_credit_request (M0, M1, M2, M3 only)")
 
             if should_create_compoff:
                 print("🚫 COMP_OFF_DEBUG: ✅ Creating comp-off approval request...")
@@ -1090,8 +1104,14 @@ async def punch_out(
                     hours_worked = float(punch_record.total_hours)
                     credits = float(result.credit_amount)
 
-                    # Add to audit log
-                    comp_off_type = "WO shift"
+                    # Add to audit log with specific work type
+                    if work_type == "WO_SHIFT":
+                        comp_off_type = "WO shift"
+                    elif work_type == "HOLIDAY":  # This means PH shift was mapped
+                        comp_off_type = "PH shift"
+                    else:
+                        comp_off_type = work_type.lower().replace("_", " ")
+
                     punch_record.validation_notes = f"Comp-off approval request submitted: {credits} credit(s) for working {hours_worked}hrs on {comp_off_type}"
                     print("🚫 COMP_OFF_DEBUG: ✅ SUCCESS! Comp-off approval request created:")
                     print(f"  🚫 Employee: {current_user.employee_id}")
@@ -1101,14 +1121,20 @@ async def punch_out(
                     print(f"  🚫 Work type: {comp_off_type}")
                     print(f"  🚫 Result ID: {result.id}")
                 else:
-                    comp_off_type = "WO shift"
+                    if work_type == "WO_SHIFT":
+                        comp_off_type = "WO shift"
+                    elif work_type == "HOLIDAY":  # This means PH shift was mapped
+                        comp_off_type = "PH shift"
+                    else:
+                        comp_off_type = work_type.lower().replace("_", " ")
+
                     punch_record.validation_notes = f"{comp_off_type.title()} work detected but comp-off request creation failed"
                     print(
                         f"🚫 COMP_OFF_DEBUG: ❌ FAILED! Comp-off request creation failed for {comp_off_type} work"
                     )
             else:
                 print(
-                    "🚫 COMP_OFF_DEBUG: ❌ NOT ELIGIBLE: Work type is REGULAR, no comp-off will be created"
+                    "🚫 COMP_OFF_DEBUG: ❌ NOT ELIGIBLE: No WO or PH shift mapped in roster, no comp-off will be created"
                 )
 
         except Exception as e:
