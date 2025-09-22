@@ -109,10 +109,15 @@ class ShiftDateService:
         local_time_only = local_time.time()
 
         # Step 1: Check both current date and previous date for roster entries
-        # We need to check both because we don't know which shift type until we find the roster
-        potential_dates = [local_date]
+        # CRITICAL FIX: For times before noon, check previous day's night shift FIRST
+        potential_dates = []
         if local_time_only < cls.NIGHT_SHIFT_ROLLOVER:
+            # Before noon - prioritize previous day's night shift
             potential_dates.append(local_date - timedelta(days=1))
+            potential_dates.append(local_date)
+        else:
+            # After noon - prioritize current day's shift
+            potential_dates.append(local_date)
 
         print(f"🔍 Checking potential dates for roster: {potential_dates}")
 
@@ -247,9 +252,15 @@ class ShiftDateService:
             local_time = punch_time.time()
 
         # We need to check both current date and previous date for night shifts (using local time)
-        potential_dates = [local_date]
+        # CRITICAL FIX: For times before noon, check previous day's night shift FIRST
+        potential_dates = []
         if local_time < cls.NIGHT_SHIFT_ROLLOVER:
+            # Before noon - prioritize previous day's night shift
             potential_dates.append(local_date - timedelta(days=1))
+            potential_dates.append(local_date)
+        else:
+            # After noon - prioritize current day's shift
+            potential_dates.append(local_date)
 
         print(f"🔍 Checking potential dates for roster: {potential_dates}")
 

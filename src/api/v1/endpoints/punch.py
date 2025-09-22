@@ -697,9 +697,17 @@ async def punch_in(
         debug_info = ShiftDateService.explain_shift_date_calculation(punch_time, shift)
 
     # Calculate calendar date from punch time in employee timezone
-    employee_timezone_obj = TimezoneService.get_timezone_by_name(validated_timezone)
-    employee_local_punch_time = TimezoneService.convert_utc_to_employee_timezone(punch_time, employee_timezone_obj)
-    calendar_date = employee_local_punch_time.date()
+    # FIXED: Use client-provided local_time if available for calendar date calculation
+    if punch_request.local_time and validated_timezone:
+        # Use the client-provided local time directly for calendar date
+        calendar_date = punch_request.local_time.date()
+        print(f"🐛 Using client local_time for calendar date: {calendar_date}")
+    else:
+        # Fallback to converting server punch_time to employee timezone
+        employee_timezone_obj = TimezoneService.get_timezone_by_name(validated_timezone)
+        employee_local_punch_time = TimezoneService.convert_utc_to_employee_timezone(punch_time, employee_timezone_obj)
+        calendar_date = employee_local_punch_time.date()
+        print(f"🐛 Using server punch_time for calendar date: {calendar_date}")
 
     print(f"🐛 PUNCH IN DEBUG - Employee: {current_user.employee_id}")
     print(f"🐛 Punch time: {punch_time}")
@@ -1419,8 +1427,17 @@ async def get_detailed_shift_info(
     if local_time and validated_timezone:
         # Use client-provided local time (most accurate for global users)
         try:
-            reference_time = TimezoneService.localize_datetime_to_timezone(local_time, effective_timezone)
-            print(f"🌍 Using client-provided local time: {local_time} in {effective_timezone}")
+            # Convert client local time to UTC for internal processing
+            import pytz
+            local_tz = pytz.timezone(effective_timezone)
+            if local_time.tzinfo is None:
+                # Treat as naive local time and localize it
+                localized_time = local_tz.localize(local_time)
+            else:
+                # Already timezone-aware, convert to the target timezone
+                localized_time = local_time.astimezone(local_tz)
+            reference_time = localized_time.astimezone(timezone.utc)
+            print(f"🌍 Using client-provided local time: {local_time} in {effective_timezone} -> UTC: {reference_time}")
         except Exception as e:
             print(f"⚠️ Invalid client local time: {e}, falling back to server time")
             reference_time = datetime.now(timezone.utc)
