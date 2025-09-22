@@ -10,24 +10,30 @@ def get_templates_directory():
     Get the correct templates directory path.
     Handles both development and containerized environments.
     """
-    templates_dir = "src/admin/templates"
-    
-    # Check if directory exists at relative path
-    if not os.path.exists(templates_dir):
-        # Try absolute path from current working directory
-        templates_dir = os.path.join(os.getcwd(), "src/admin/templates")
-    
-    # If still doesn't exist, try creating it
-    if not os.path.exists(templates_dir):
-        try:
-            os.makedirs(templates_dir, exist_ok=True)
-            print(f"✅ Created templates directory: {templates_dir}")
-        except Exception as e:
-            print(f"❌ Failed to create templates directory: {e}")
-            # Fallback to relative path
-            templates_dir = "src/admin/templates"
-    
-    return templates_dir
+    # Try multiple possible paths in order of preference
+    possible_paths = [
+        "src/admin/templates",  # Relative path (development)
+        os.path.join(os.getcwd(), "src/admin/templates"),  # Absolute from cwd
+        "/app/src/admin/templates",  # Docker container absolute path
+        os.path.abspath("src/admin/templates"),  # Absolute version of relative path
+    ]
+
+    # Find first existing path
+    for templates_dir in possible_paths:
+        if os.path.exists(templates_dir) and os.path.isdir(templates_dir):
+            print(f"✅ Using templates directory: {templates_dir}")
+            return templates_dir
+
+    # If no existing path found, try to create the first one
+    templates_dir = possible_paths[0]
+    try:
+        os.makedirs(templates_dir, exist_ok=True)
+        print(f"✅ Created templates directory: {templates_dir}")
+        return templates_dir
+    except Exception as e:
+        print(f"❌ Failed to create templates directory: {e}")
+        # Return the first path as fallback
+        return templates_dir
 
 
 def get_templates():
