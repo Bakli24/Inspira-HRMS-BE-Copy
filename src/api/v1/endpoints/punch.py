@@ -471,23 +471,58 @@ async def get_punch_status(
         # Punch records table may not exist yet
         print(f"Warning: Could not fetch punch record: {e}")
 
-    # Create a fresh session for shift and location data to avoid transaction issues
-    from src.db.database import AsyncSessionLocal
-
-    async with AsyncSessionLocal() as fresh_session:
-        # Get comprehensive shift information from roster/mapping using shift date
+    # FIXED: Use the shift object already found by ShiftDateService instead of re-querying
+    # This ensures we use the correct shift with proper rollover logic
+    shift_info = None
+    if shift:
+        # Convert the shift object to ShiftInfoResponse format
         try:
-            shift_info = await build_shift_info(current_user.id, shift_date, fresh_session)
+            shift_info = ShiftInfoResponse(
+                shift_id=shift.id,
+                shift_name=shift.name,
+                shift_code=shift.code,
+                start_time=shift.start_time.strftime("%H:%M"),
+                end_time=shift.end_time.strftime("%H:%M") if shift.end_time else None,
+                duration_hours=shift.duration_hours,
+                total_work_hours=shift.total_work_hours,
+                is_overnight=shift.is_overnight,
+                shift_type=shift.shift_type,
+                color_code=shift.color_code,
+                assigned_from_roster=True,
+                roster_date=shift_date,  # Use the calculated shift date
+                is_week_off=False,  # This would need to be checked from roster if needed
+                roster_location=None,  # This would need to be fetched from roster if needed
+            )
+            print(f"✅ STATUS FIX: Using shift from ShiftDateService: {shift.name} for date {shift_date}")
         except Exception as e:
-            print(f"Warning: Could not fetch shift info: {e}")
+            print(f"Warning: Could not create shift info from ShiftDateService shift: {e}")
+            # Fallback to build_shift_info if conversion fails
+            try:
+                from src.db.database import AsyncSessionLocal
+                async with AsyncSessionLocal() as fresh_session:
+                    shift_info = await build_shift_info(current_user.id, shift_date, fresh_session)
+            except Exception as fallback_e:
+                print(f"Warning: Fallback build_shift_info also failed: {fallback_e}")
+                shift_info = None
+    else:
+        print(f"⚠️ STATUS DEBUG: No shift found by ShiftDateService, trying build_shift_info fallback")
+        # Fallback to original logic if ShiftDateService didn't find a shift
+        try:
+            from src.db.database import AsyncSessionLocal
+            async with AsyncSessionLocal() as fresh_session:
+                shift_info = await build_shift_info(current_user.id, shift_date, fresh_session)
+        except Exception as e:
+            print(f"Warning: Could not fetch shift info via build_shift_info: {e}")
             shift_info = None
 
-        # Get work location (with error handling)
-        work_location = None
-        try:
+    # Get work location (with error handling)
+    work_location = None
+    try:
+        from src.db.database import AsyncSessionLocal
+        async with AsyncSessionLocal() as fresh_session:
             work_location = await get_employee_work_location(current_user.id, fresh_session)
-        except Exception as e:
-            print(f"Warning: Could not fetch work location: {e}")
+    except Exception as e:
+        print(f"Warning: Could not fetch work location: {e}")
 
     # Calculate today's total hours
     today_total_hours = None
@@ -662,9 +697,17 @@ async def punch_in(
         debug_info = ShiftDateService.explain_shift_date_calculation(punch_time, shift)
 
     # Calculate calendar date from punch time in employee timezone
-    employee_timezone_obj = TimezoneService.get_timezone_by_name(validated_timezone)
-    employee_local_punch_time = TimezoneService.convert_utc_to_employee_timezone(punch_time, employee_timezone_obj)
-    calendar_date = employee_local_punch_time.date()
+    # FIXED: Use client-provided local_time if available for calendar date calculation
+    if punch_request.local_time and validated_timezone:
+        # Use the client-provided local time directly for calendar date
+        calendar_date = punch_request.local_time.date()
+        print(f"🐛 Using client local_time for calendar date: {calendar_date}")
+    else:
+        # Fallback to converting server punch_time to employee timezone
+        employee_timezone_obj = TimezoneService.get_timezone_by_name(validated_timezone)
+        employee_local_punch_time = TimezoneService.convert_utc_to_employee_timezone(punch_time, employee_timezone_obj)
+        calendar_date = employee_local_punch_time.date()
+        print(f"🐛 Using server punch_time for calendar date: {calendar_date}")
 
     print(f"🐛 PUNCH IN DEBUG - Employee: {current_user.employee_id}")
     print(f"🐛 Punch time: {punch_time}")
@@ -1384,8 +1427,17 @@ async def get_detailed_shift_info(
     if local_time and validated_timezone:
         # Use client-provided local time (most accurate for global users)
         try:
-            reference_time = TimezoneService.localize_datetime_to_timezone(local_time, effective_timezone)
-            print(f"🌍 Using client-provided local time: {local_time} in {effective_timezone}")
+            # Convert client local time to UTC for internal processing
+            import pytz
+            local_tz = pytz.timezone(effective_timezone)
+            if local_time.tzinfo is None:
+                # Treat as naive local time and localize it
+                localized_time = local_tz.localize(local_time)
+            else:
+                # Already timezone-aware, convert to the target timezone
+                localized_time = local_time.astimezone(local_tz)
+            reference_time = localized_time.astimezone(timezone.utc)
+            print(f"🌍 Using client-provided local time: {local_time} in {effective_timezone} -> UTC: {reference_time}")
         except Exception as e:
             print(f"⚠️ Invalid client local time: {e}, falling back to server time")
             reference_time = datetime.now(timezone.utc)
