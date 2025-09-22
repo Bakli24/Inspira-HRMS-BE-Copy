@@ -234,19 +234,33 @@ app.include_router(api_router, prefix="/api/v1")
 app.include_router(admin_router)
 
 # Mount static files for admin portal
-static_dir = "src/admin/static"
-if os.path.exists(static_dir) and os.path.isdir(static_dir):
-    app.mount("/admin/static", StaticFiles(directory=static_dir), name="admin_static")
-    app_logger.info(f"✅ Admin static files mounted from {static_dir}")
-else:
-    app_logger.error(f"❌ Static directory not found: {static_dir}")
-    # Create the directory if it doesn't exist
+def get_static_directory():
+    """Get the correct static directory path for both dev and container environments."""
+    possible_paths = [
+        "src/admin/static",  # Relative path (development)
+        os.path.join(os.getcwd(), "src/admin/static"),  # Absolute from cwd
+        "/app/src/admin/static",  # Docker container absolute path
+        os.path.abspath("src/admin/static"),  # Absolute version of relative path
+    ]
+
+    for static_dir in possible_paths:
+        if os.path.exists(static_dir) and os.path.isdir(static_dir):
+            app_logger.info(f"✅ Found static directory: {static_dir}")
+            return static_dir
+
+    # Fallback: create the first path
+    static_dir = possible_paths[0]
     try:
         os.makedirs(static_dir, exist_ok=True)
-        app.mount("/admin/static", StaticFiles(directory=static_dir), name="admin_static")
-        app_logger.info(f"✅ Created and mounted static directory: {static_dir}")
+        app_logger.info(f"✅ Created static directory: {static_dir}")
+        return static_dir
     except Exception as e:
         app_logger.error(f"❌ Failed to create static directory: {e}")
+        return static_dir
+
+static_dir = get_static_directory()
+app.mount("/admin/static", StaticFiles(directory=static_dir), name="admin_static")
+app_logger.info(f"✅ Admin static files mounted from {static_dir}")
 
 
 # Startup and shutdown events
