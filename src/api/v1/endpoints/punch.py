@@ -471,23 +471,58 @@ async def get_punch_status(
         # Punch records table may not exist yet
         print(f"Warning: Could not fetch punch record: {e}")
 
-    # Create a fresh session for shift and location data to avoid transaction issues
-    from src.db.database import AsyncSessionLocal
-
-    async with AsyncSessionLocal() as fresh_session:
-        # Get comprehensive shift information from roster/mapping using shift date
+    # FIXED: Use the shift object already found by ShiftDateService instead of re-querying
+    # This ensures we use the correct shift with proper rollover logic
+    shift_info = None
+    if shift:
+        # Convert the shift object to ShiftInfoResponse format
         try:
-            shift_info = await build_shift_info(current_user.id, shift_date, fresh_session)
+            shift_info = ShiftInfoResponse(
+                shift_id=shift.id,
+                shift_name=shift.name,
+                shift_code=shift.code,
+                start_time=shift.start_time.strftime("%H:%M"),
+                end_time=shift.end_time.strftime("%H:%M") if shift.end_time else None,
+                duration_hours=shift.duration_hours,
+                total_work_hours=shift.total_work_hours,
+                is_overnight=shift.is_overnight,
+                shift_type=shift.shift_type,
+                color_code=shift.color_code,
+                assigned_from_roster=True,
+                roster_date=shift_date,  # Use the calculated shift date
+                is_week_off=False,  # This would need to be checked from roster if needed
+                roster_location=None,  # This would need to be fetched from roster if needed
+            )
+            print(f"✅ STATUS FIX: Using shift from ShiftDateService: {shift.name} for date {shift_date}")
         except Exception as e:
-            print(f"Warning: Could not fetch shift info: {e}")
+            print(f"Warning: Could not create shift info from ShiftDateService shift: {e}")
+            # Fallback to build_shift_info if conversion fails
+            try:
+                from src.db.database import AsyncSessionLocal
+                async with AsyncSessionLocal() as fresh_session:
+                    shift_info = await build_shift_info(current_user.id, shift_date, fresh_session)
+            except Exception as fallback_e:
+                print(f"Warning: Fallback build_shift_info also failed: {fallback_e}")
+                shift_info = None
+    else:
+        print(f"⚠️ STATUS DEBUG: No shift found by ShiftDateService, trying build_shift_info fallback")
+        # Fallback to original logic if ShiftDateService didn't find a shift
+        try:
+            from src.db.database import AsyncSessionLocal
+            async with AsyncSessionLocal() as fresh_session:
+                shift_info = await build_shift_info(current_user.id, shift_date, fresh_session)
+        except Exception as e:
+            print(f"Warning: Could not fetch shift info via build_shift_info: {e}")
             shift_info = None
 
-        # Get work location (with error handling)
-        work_location = None
-        try:
+    # Get work location (with error handling)
+    work_location = None
+    try:
+        from src.db.database import AsyncSessionLocal
+        async with AsyncSessionLocal() as fresh_session:
             work_location = await get_employee_work_location(current_user.id, fresh_session)
-        except Exception as e:
-            print(f"Warning: Could not fetch work location: {e}")
+    except Exception as e:
+        print(f"Warning: Could not fetch work location: {e}")
 
     # Calculate today's total hours
     today_total_hours = None

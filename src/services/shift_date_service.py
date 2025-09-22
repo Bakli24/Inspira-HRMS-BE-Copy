@@ -108,33 +108,49 @@ class ShiftDateService:
         local_date = local_time.date()
         local_time_only = local_time.time()
 
-        # We need to check both current date and previous date for night shifts
+        # Step 1: Check both current date and previous date for roster entries
+        # We need to check both because we don't know which shift type until we find the roster
         potential_dates = [local_date]
         if local_time_only < cls.NIGHT_SHIFT_ROLLOVER:
             potential_dates.append(local_date - timedelta(days=1))
 
+        print(f"🔍 Checking potential dates for roster: {potential_dates}")
+
+        # Step 2: Look for roster entries and calculate correct shift date for each
         for check_date in potential_dates:
             roster_data = await cls._get_roster_shift(employee_id, check_date, session)
             if roster_data:
                 roster_entry, shift = roster_data
+                print(f"📅 Found roster entry for {check_date}: {roster_entry.shift_code}")
+
                 if shift:
-                    # Use local time for shift date calculation (no timezone conversion needed)
+                    # Calculate the correct shift date using the actual shift object
                     calculated_shift_date = cls._calculate_shift_date_from_local_time(
                         local_time, shift
                     )
-                    # Verify this shift date matches the roster date
+                    print(f"🧮 Calculated shift date for {shift.name} shift: {calculated_shift_date}")
+
+                    # FIXED: Only return if the calculated shift date matches the roster date
+                    # This ensures we respect the rollover logic
                     if calculated_shift_date == check_date:
-                        print(f"✅ Found matching shift for date {check_date}: {shift.name}")
+                        print(f"✅ MATCH: Found correct shift for date {check_date}: {shift.name}")
                         return calculated_shift_date, shift, None
+                    else:
+                        print(f"❌ NO MATCH: Calculated date {calculated_shift_date} != roster date {check_date}")
                 else:
-                    # Create basic shift from roster code
+                    # Create basic shift from roster code for calculation
                     basic_shift = cls._create_basic_shift_from_code(roster_entry.shift_code)
                     calculated_shift_date = cls._calculate_shift_date_from_local_time(
                         local_time, basic_shift
                     )
+                    print(f"🧮 Calculated shift date for {roster_entry.shift_code} shift: {calculated_shift_date}")
+
+                    # FIXED: Only return if the calculated shift date matches the roster date
                     if calculated_shift_date == check_date:
-                        print(f"✅ Found matching roster shift for date {check_date}: {roster_entry.shift_code}")
+                        print(f"✅ MATCH: Found correct roster shift for date {check_date}: {roster_entry.shift_code}")
                         return calculated_shift_date, basic_shift, None
+                    else:
+                        print(f"❌ NO MATCH: Calculated date {calculated_shift_date} != roster date {check_date}")
 
         # No roster data found = No schedule for this employee on this date
         # Return local date as fallback
@@ -235,19 +251,29 @@ class ShiftDateService:
         if local_time < cls.NIGHT_SHIFT_ROLLOVER:
             potential_dates.append(local_date - timedelta(days=1))
 
+        print(f"🔍 Checking potential dates for roster: {potential_dates}")
+
         for check_date in potential_dates:
             roster_data = await cls._get_roster_shift(employee_id, check_date, session)
             if roster_data:
                 roster_entry, shift = roster_data
+                print(f"📅 Found roster entry for {check_date}: {roster_entry.shift_code}")
+
                 if shift:
                     calculated_shift_date = cls.calculate_shift_date(
                         local_punch_time if employee_timezone else punch_time,
                         shift,
                         employee_timezone,
                     )
-                    # Verify this shift date matches the roster date (for night shifts)
+                    print(f"🧮 Calculated shift date for {shift.name} shift: {calculated_shift_date}")
+
+                    # FIXED: Only return if the calculated shift date matches the roster date
+                    # This ensures we respect the rollover logic
                     if calculated_shift_date == check_date:
+                        print(f"✅ MATCH: Found correct shift for date {check_date}: {shift.name}")
                         return calculated_shift_date, shift, None
+                    else:
+                        print(f"❌ NO MATCH: Calculated date {calculated_shift_date} != roster date {check_date}")
                 else:
                     # Create basic shift from roster code
                     basic_shift = cls._create_basic_shift_from_code(roster_entry.shift_code)
@@ -256,8 +282,14 @@ class ShiftDateService:
                         basic_shift,
                         employee_timezone,
                     )
+                    print(f"🧮 Calculated shift date for {roster_entry.shift_code} shift: {calculated_shift_date}")
+
+                    # FIXED: Only return if the calculated shift date matches the roster date
                     if calculated_shift_date == check_date:
+                        print(f"✅ MATCH: Found correct roster shift for date {check_date}: {roster_entry.shift_code}")
                         return calculated_shift_date, basic_shift, None
+                    else:
+                        print(f"❌ NO MATCH: Calculated date {calculated_shift_date} != roster date {check_date}")
 
         # No roster data found = No schedule for this employee on this date
         # Return None for shift to indicate no schedule
