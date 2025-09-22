@@ -54,7 +54,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: oneinspira-backend:v25.09.22
+    image: oneinspira-backend:v25.09.19
     container_name: oneinspira-backend-uat
     restart: unless-stopped
     ports:
@@ -70,11 +70,6 @@ services:
       - HOST=0.0.0.0
       - PORT=8000
       - LOG_LEVEL=info
-
-      # Security configuration (fallback when Vault is not available)
-      - SECRET_KEY=hyISCHRM4a0We330IvSmz4RHWmHNQqFdkXQF2YALjRejofl_
-      - ALGORITHM=HS256
-      - ACCESS_TOKEN_EXPIRE_MINUTES=1440
 
       # Vault configuration for environment variables
       - VAULT_ADDR=https://vault-server:8200/
