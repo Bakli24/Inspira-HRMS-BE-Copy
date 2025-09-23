@@ -176,23 +176,25 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         Get today's live attendance status summary with counts
         - HR can see all employees
         - Managers can see only their reportees
+
+        OPTIMIZED: Uses JOINs instead of massive IN clauses for better performance
         """
         from datetime import date as date_type
 
         today = date_type.today()
 
         try:
-            # Base query for employees based on user role
-            employee_query = select(Employee).where(Employee.is_active == True)
+            # Define base employee filter condition based on user role
+            employee_filter = Employee.is_active == True
 
-            # Apply role-based filtering
             if current_user:
                 if current_user.is_hr or current_user.is_admin:
-                    # HR and admin can see all employees
+                    # HR and admin can see all employees - no additional filter
                     pass
                 elif current_user.is_manager:
                     # Managers can only see their reportees
-                    employee_query = employee_query.where(
+                    employee_filter = and_(
+                        Employee.is_active == True,
                         Employee.manager_l1_id == current_user.id
                     )
                 else:
@@ -208,20 +210,13 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                         "last_updated": datetime.now(timezone.utc).isoformat(),
                     }
 
-            # Get total staff count
+            # Get total staff count using direct filter
             total_result = await self.read_db.execute(
-                select(func.count()).select_from(employee_query.subquery())
+                select(func.count()).select_from(Employee).where(employee_filter)
             )
             total_staff = total_result.scalar() or 0
 
-            # Get filtered employee IDs for manager access
-            employee_ids_result = await self.read_db.execute(
-                select(Employee.id).select_from(employee_query.subquery())
-            )
-            employee_ids = [row[0] for row in employee_ids_result.fetchall()]
-
-            # If no employees found (e.g., empty list), return zero counts
-            if not employee_ids:
+            if total_staff == 0:
                 return {
                     "date": today.isoformat(),
                     "total_staff": 0,
@@ -233,65 +228,57 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                     "last_updated": datetime.now(timezone.utc).isoformat(),
                 }
 
-            # For managers, use the same logic as drilldown method to get accurate counts
-            if current_user and current_user.is_manager:
-                # Get counts using drilldown method logic
-                punched_in_data = await self.get_attendance_drilldown(
-                    status="punched_in", current_user=current_user
-                )
-                punched_in = punched_in_data.get("pagination", {}).get("total_records", 0)
+            # OPTIMIZED: Use JOINs instead of IN clauses for all counts
 
-                completed_data = await self.get_attendance_drilldown(
-                    status="completed", current_user=current_user
-                )
-                completed = completed_data.get("pagination", {}).get("total_records", 0)
-
-                on_leave_data = await self.get_attendance_drilldown(
-                    status="on_leave", current_user=current_user
-                )
-                on_leave = on_leave_data.get("pagination", {}).get("total_records", 0)
-
-                # For now, set comp_off to 0 as the comp_off drilldown logic seems incorrect
-                comp_off = 0
-            else:
-                # For HR/Admin, use the original aggregate queries (they work fine)
-                # Get punched in count
-                punched_in_query = select(func.count(func.distinct(PunchRecord.employee_id))).where(
+            # Get punched in count using JOIN
+            punched_in_query = (
+                select(func.count(func.distinct(PunchRecord.employee_id)))
+                .select_from(PunchRecord.__table__.join(Employee.__table__, PunchRecord.employee_id == Employee.id))
+                .where(
                     and_(
-                        func.date(PunchRecord.punch_in) == today,
+                        PunchRecord.date == today,  # Use indexed date column
                         PunchRecord.punch_in.isnot(None),
-                        PunchRecord.employee_id.in_(employee_ids) if employee_ids else True
+                        employee_filter
                     )
                 )
-                punched_result = await self.read_db.execute(punched_in_query)
-                punched_in = punched_result.scalar() or 0
+            )
+            punched_result = await self.read_db.execute(punched_in_query)
+            punched_in = punched_result.scalar() or 0
 
-                # Get completed shift count
-                completed_query = select(func.count(func.distinct(PunchRecord.employee_id))).where(
+            # Get completed shift count using JOIN
+            completed_query = (
+                select(func.count(func.distinct(PunchRecord.employee_id)))
+                .select_from(PunchRecord.__table__.join(Employee.__table__, PunchRecord.employee_id == Employee.id))
+                .where(
                     and_(
-                        func.date(PunchRecord.punch_in) == today,
+                        PunchRecord.date == today,
                         PunchRecord.punch_in.isnot(None),
                         PunchRecord.punch_out.isnot(None),
-                        PunchRecord.employee_id.in_(employee_ids) if employee_ids else True
+                        employee_filter
                     )
                 )
-                completed_result = await self.read_db.execute(completed_query)
-                completed = completed_result.scalar() or 0
+            )
+            completed_result = await self.read_db.execute(completed_query)
+            completed = completed_result.scalar() or 0
 
-                # Get on leave count
-                leave_query = select(func.count(func.distinct(LeaveApplication.employee_id))).where(
+            # Get on leave count using JOIN
+            leave_query = (
+                select(func.count(func.distinct(LeaveApplication.employee_id)))
+                .select_from(LeaveApplication.__table__.join(Employee.__table__, LeaveApplication.employee_id == Employee.id))
+                .where(
                     and_(
                         LeaveApplication.status == LeaveStatus.APPROVED,
                         LeaveApplication.start_date <= today,
                         LeaveApplication.end_date >= today,
-                        LeaveApplication.employee_id.in_(employee_ids) if employee_ids else True
+                        employee_filter
                     )
                 )
-                leave_result = await self.read_db.execute(leave_query)
-                on_leave = leave_result.scalar() or 0
+            )
+            leave_result = await self.read_db.execute(leave_query)
+            on_leave = leave_result.scalar() or 0
 
-                # Comp-off count
-                comp_off = 0
+            # Comp-off count (placeholder for future implementation)
+            comp_off = 0
 
             # Calculate absent (not punched in, not on leave, not on comp-off)
             absent = max(0, total_staff - punched_in - on_leave - comp_off)
