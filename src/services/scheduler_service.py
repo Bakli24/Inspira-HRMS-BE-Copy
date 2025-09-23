@@ -177,12 +177,12 @@ class SchedulerService:
             replace_existing=True,
         )
 
-        # Daily Oracle dumps at 2:00 AM UTC
+        # Oracle dumps every 6 hours starting at 14:00 UTC (14:00, 20:00, 02:00, 08:00)
         self.scheduler.add_job(
             func=self._run_oracle_dumps,
-            trigger=CronTrigger(hour=2, minute=0, second=0),
-            id="daily_oracle_dumps",
-            name="Daily Oracle Data Dumps",
+            trigger=CronTrigger(hour="14,20,2,8", minute=0, second=0),
+            id="oracle_dumps_6hourly",
+            name="Oracle Data Dumps (Every 6 Hours)",
             replace_existing=True,
         )
 
@@ -322,7 +322,7 @@ class SchedulerService:
                 # Store result for monitoring
                 self._add_to_history(
                     {
-                        "job_id": "daily_oracle_dumps",
+                        "job_id": "oracle_dumps_6hourly",
                         "timestamp": datetime.utcnow().isoformat(),
                         "status": "completed",
                         "message": "Oracle dumps executed successfully",
@@ -518,7 +518,7 @@ async def generate_health_report_now():
 
 async def run_oracle_dumps_now():
     """Manually trigger Oracle dumps execution"""
-    scheduler_service.run_job_now("daily_oracle_dumps")
+    scheduler_service.run_job_now("oracle_dumps_6hourly")
 
 
 async def run_manager_role_assignment_now():
