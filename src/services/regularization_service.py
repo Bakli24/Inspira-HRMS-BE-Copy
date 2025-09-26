@@ -9,14 +9,12 @@ This service handles:
 - Audit logging
 """
 
-import asyncio
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Dict, List, Optional, Tuple
 from uuid import UUID
 
 import pytz
-from sqlalchemy import and_, desc, func, or_, select
+from sqlalchemy import and_, desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -31,7 +29,6 @@ from src.models.regularization import (
     RegularizationStatus,
 )
 from src.models.roster import RosterEntry
-from src.models.shift import EmployeeShiftMapping, Shift
 from src.services.base_service import BaseService
 from src.services.compoff_service import create_async_notification
 from src.utils.validators import CommonValidators as validate
@@ -40,7 +37,7 @@ from src.utils.validators import CommonValidators as validate
 class RegularizationError(Exception):
     """Custom exception for regularization-specific errors"""
 
-    def __init__(self, code: str, message: str, details: Dict = None):
+    def __init__(self, code: str, message: str, details: dict = None):
         self.code = code
         self.message = message
         self.details = details or {}
@@ -60,7 +57,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 client_tz = pytz.timezone(client_timezone)
                 current_date = datetime.now(client_tz).date()
                 return current_date
-            except Exception as e:
+            except Exception:
                 # If invalid timezone, fall back to server timezone
                 pass
 
@@ -70,7 +67,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         return datetime.now(app_tz).date()
 
     @staticmethod
-    def get_payroll_cycle(date_val: date) -> Tuple[int, int]:
+    def get_payroll_cycle(date_val: date) -> tuple[int, int]:
         """
         Calculate payroll cycle (year, month) for a given date.
         Payroll cycle runs from 21st of previous month to 20th of current month.
@@ -87,7 +84,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
             return date_val.year, date_val.month
 
     @staticmethod
-    def get_payroll_cycle_dates(year: int, month: int) -> Tuple[date, date]:
+    def get_payroll_cycle_dates(year: int, month: int) -> tuple[date, date]:
         """Get start and end dates for a payroll cycle"""
         if month == 1:
             start_date = date(year - 1, 12, 21)
@@ -103,7 +100,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
     async def get_working_days_in_range(
         self, employee_id: UUID, start_date: date, end_date: date
-    ) -> List[date]:
+    ) -> list[date]:
         """
         Get list of working days (excluding off-shifts) for an employee in a date range.
         Working days are those that are not WO, Holiday, or CO shifts.
@@ -122,7 +119,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
                     RosterEntry.employee_id == employee_id,
                     RosterEntry.roster_date >= start_date,
                     RosterEntry.roster_date <= end_date,
-                    RosterEntry.is_processed == True,
+                    RosterEntry.is_processed,
                 )
             )
             .order_by(RosterEntry.roster_date)
@@ -134,8 +131,9 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
         # Process each roster entry to determine working days
         for entry in roster_entries:
-            # Check if it's a working shift (not WO, Holiday, or CO)
-            if entry.shift_code and entry.shift_code not in ["WO", "Holiday", "CO"]:
+            # Check if it's a working shift (exclude all non-working day codes)
+            non_working_codes = ["WO", "PH", "GH", "Holiday", "CO", "Comp OFF"]
+            if entry.shift_code and entry.shift_code not in non_working_codes:
                 working_days.append(entry.roster_date)
             elif entry.shift and entry.shift.shift_type not in ["OFF", "WO", "Holiday", "CO"]:
                 working_days.append(entry.roster_date)
@@ -144,7 +142,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
     async def get_incomplete_punches(
         self, employee_id: UUID, target_date: date
-    ) -> Optional[PunchRecord]:
+    ) -> PunchRecord | None:
         """
         Check if there's an incomplete punch record for the given date.
         Returns the incomplete punch record if found, None otherwise.
@@ -173,9 +171,10 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
     async def get_eligible_dates_for_regularization(
         self, employee_id: UUID, current_date: date = None, client_timezone: str = None
-    ) -> List[Dict]:
+    ) -> list[dict]:
         """
-        Get list of eligible dates for regularization within the last 15 working days.
+        Get list of eligible dates for regularization within the last 15 working days
+        AND within the current payroll cycle.
         Returns list of dictionaries with date, missing fields, and reason.
         """
         # Validate inputs
@@ -184,13 +183,26 @@ class RegularizationService(BaseService[RegularizationRequest]):
         if current_date is None:
             current_date = RegularizationService.get_current_app_date(client_timezone)
 
+        # Get current payroll cycle boundaries
+        cycle_year, cycle_month = RegularizationService.get_payroll_cycle(current_date)
+        cycle_start, cycle_end = RegularizationService.get_payroll_cycle_dates(cycle_year, cycle_month)
+
         # Calculate the date range (last 15 working days, excluding today)
-        start_date = current_date - timedelta(
+        # BUT constrain to current payroll cycle
+        lookback_start = current_date - timedelta(
             days=30
         )  # Look back 30 days to ensure we get 15 working days
         end_date = current_date - timedelta(days=1)  # Exclude today
 
-        # Get working days in the range
+        # Ensure start date is not before current payroll cycle
+        start_date = max(lookback_start, cycle_start)
+
+        print(f"📋 ELIGIBILITY_DEBUG: Current date: {current_date}")
+        print(f"📋 ELIGIBILITY_DEBUG: Payroll cycle: {cycle_year}-{cycle_month} ({cycle_start} to {cycle_end})")
+        print(f"📋 ELIGIBILITY_DEBUG: Lookback range: {lookback_start} to {end_date}")
+        print(f"📋 ELIGIBILITY_DEBUG: Constrained range: {start_date} to {end_date}")
+
+        # Get working days in the constrained range (within current payroll cycle)
         working_days = await self.get_working_days_in_range(employee_id, start_date, end_date)
 
         # Limit to last 15 working days
@@ -242,7 +254,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
                         and_(
                             RosterEntry.employee_id == employee_id,
                             RosterEntry.roster_date == work_date,
-                            RosterEntry.is_processed == True,
+                            RosterEntry.is_processed,
                         )
                     )
                     .order_by(desc(RosterEntry.created_at))
@@ -349,8 +361,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
         self,
         employee_id: UUID,
         regularization_date: date,
-        proposed_punch_in: Optional[time] = None,
-        proposed_punch_out: Optional[time] = None,
+        proposed_punch_in: time | None = None,
+        proposed_punch_out: time | None = None,
         client_timezone: str = None,
     ) -> None:
         """
@@ -488,9 +500,9 @@ class RegularizationService(BaseService[RegularizationRequest]):
         employee_id: UUID,
         regularization_date: date,
         reason_code: RegularizationReason,
-        employee_comment: Optional[str] = None,
-        proposed_punch_in: Optional[time] = None,
-        proposed_punch_out: Optional[time] = None,
+        employee_comment: str | None = None,
+        proposed_punch_in: time | None = None,
+        proposed_punch_out: time | None = None,
         client_timezone: str = None,
     ) -> RegularizationRequest:
         """
@@ -616,8 +628,9 @@ class RegularizationService(BaseService[RegularizationRequest]):
         request_id: UUID,
         approver_id: UUID,
         decision_reason: str,
-        approved_punch_in: Optional[time] = None,
-        approved_punch_out: Optional[time] = None,
+        approved_punch_in: time | None = None,
+        approved_punch_out: time | None = None,
+        client_timezone: str = "Asia/Kolkata",
     ) -> RegularizationRequest:
         """
         Approve a regularization request.
@@ -656,9 +669,10 @@ class RegularizationService(BaseService[RegularizationRequest]):
         final_punch_in = approved_punch_in or request.proposed_punch_in
         final_punch_out = approved_punch_out or request.proposed_punch_out
 
-        # Create or update punch record
+        # Create or update punch record with timezone context
         punch_record = await self._create_or_update_punch_record(
-            request.employee_id, request.regularization_date, final_punch_in, final_punch_out
+            request.employee_id, request.regularization_date, final_punch_in, final_punch_out,
+            client_timezone=client_timezone
         )
 
         # Update regularization request
@@ -752,10 +766,19 @@ class RegularizationService(BaseService[RegularizationRequest]):
         self,
         employee_id: UUID,
         work_date: date,
-        punch_in: Optional[time],
-        punch_out: Optional[time],
+        punch_in: time | None,
+        punch_out: time | None,
+        client_timezone: str = "Asia/Kolkata",
     ) -> PunchRecord:
         """Create or update punch record with regularized times"""
+        import pytz
+
+        # Get timezone object for conversion
+        try:
+            tz = pytz.timezone(client_timezone)
+        except Exception:
+            # Fallback to IST if invalid timezone
+            tz = pytz.timezone("Asia/Kolkata")
         # Try to get existing punch record
         result = await self.db.execute(
             select(PunchRecord).where(
@@ -768,29 +791,44 @@ class RegularizationService(BaseService[RegularizationRequest]):
         if punch_record:
             # Update existing record
             if punch_in:
-                punch_record.punch_in = datetime.combine(work_date, punch_in)
+                # Convert IST to UTC
+                punch_in_local = tz.localize(datetime.combine(work_date, punch_in))
+                punch_record.punch_in = punch_in_local.astimezone(pytz.UTC)
+
             if punch_out:
                 # Handle next day punch out for night shifts
                 punch_out_date = work_date
-                if punch_out < punch_in:
+                if punch_in and punch_out < punch_in:
                     punch_out_date = work_date + timedelta(days=1)
-                punch_record.punch_out = datetime.combine(punch_out_date, punch_out)
+
+                # Convert IST to UTC
+                punch_out_local = tz.localize(datetime.combine(punch_out_date, punch_out))
+                punch_record.punch_out = punch_out_local.astimezone(pytz.UTC)
 
             # Mark as regularized
             punch_record.punch_status = "REGULARIZED"
             punch_record.validation_notes = (
-                f"Regularized on {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')} UTC"
+                f"Regularized on {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')} UTC (Client TZ: {client_timezone})"
             )
             punch_record.updated_at = datetime.utcnow()
         else:
             # Create new record
-            punch_in_datetime = datetime.combine(work_date, punch_in) if punch_in else None
+            punch_in_datetime = None
             punch_out_datetime = None
+
+            if punch_in:
+                # Convert IST to UTC
+                punch_in_local = tz.localize(datetime.combine(work_date, punch_in))
+                punch_in_datetime = punch_in_local.astimezone(pytz.UTC)
+
             if punch_out:
                 punch_out_date = work_date
                 if punch_in and punch_out < punch_in:
                     punch_out_date = work_date + timedelta(days=1)
-                punch_out_datetime = datetime.combine(punch_out_date, punch_out)
+
+                # Convert IST to UTC
+                punch_out_local = tz.localize(datetime.combine(punch_out_date, punch_out))
+                punch_out_datetime = punch_out_local.astimezone(pytz.UTC)
 
             punch_record = PunchRecord(
                 employee_id=employee_id,
@@ -927,7 +965,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
     async def get_regularization_history(
         self, employee_id: UUID, limit: int = 20, offset: int = 0
-    ) -> List[RegularizationRequest]:
+    ) -> list[RegularizationRequest]:
         """Get regularization history for an employee"""
         # Validate inputs
         employee_id = validate.validate_uuid(employee_id, "Employee ID")
@@ -942,7 +980,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
         return result.scalars().all()
 
-    async def get_pending_approvals(self, manager_id: UUID) -> List[RegularizationRequest]:
+    async def get_pending_approvals(self, manager_id: UUID) -> list[RegularizationRequest]:
         """Get pending regularization requests for a manager"""
         # Validate inputs
         manager_id = validate.validate_uuid(manager_id, "Manager ID")
