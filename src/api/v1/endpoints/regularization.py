@@ -9,7 +9,6 @@ This module provides RESTful endpoints for:
 """
 
 from datetime import date, datetime, timedelta
-from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -36,8 +35,13 @@ from src.schemas.regularization_schemas import (
     RegularizationStatsResponse,
     ShiftInfo,
 )
-from src.services.regularization_service import RegularizationError, RegularizationService
-from src.utils.response_handler import APIResponse, handle_db_transaction, handle_service_errors
+from src.services.regularization_service import (
+    RegularizationError,
+    RegularizationService,
+)
+from src.utils.response_handler import (
+    handle_db_transaction,
+)
 from src.utils.validators import CommonValidators as validate
 
 router = APIRouter(prefix="/regularization", tags=["Regularization"])
@@ -45,7 +49,7 @@ router = APIRouter(prefix="/regularization", tags=["Regularization"])
 
 @router.get("/eligibility", response_model=RegularizationEligibilityResponse)
 async def check_regularization_eligibility(
-    timezone: Optional[str] = Query(None, description="Client timezone (e.g., Asia/Kolkata)"),
+    timezone: str | None = Query(None, description="Client timezone (e.g., Asia/Kolkata)"),
     session: AsyncSession = Depends(get_async_session),
     current_user: Employee = Depends(get_current_user),
 ):
@@ -103,7 +107,7 @@ async def check_regularization_eligibility(
         )
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to check eligibility: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to check eligibility: {str(e)}") from e
 
 
 @router.get("/shift-details/{date}")
@@ -168,7 +172,7 @@ async def get_shift_details_for_date(
         }
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to get shift details: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to get shift details: {str(e)}") from e
 
 
 @router.post("/submit")
@@ -177,7 +181,7 @@ async def get_shift_details_for_date(
 )
 async def submit_regularization_request(
     request_data: RegularizationRequestCreate,
-    timezone: Optional[str] = Query(None, description="Client timezone (e.g., Asia/Kolkata)"),
+    timezone: str | None = Query(None, description="Client timezone (e.g., Asia/Kolkata)"),
     session: AsyncSession = Depends(get_async_session),
     current_user: Employee = Depends(get_current_user),
 ):
@@ -237,9 +241,9 @@ async def submit_regularization_request(
         error_response = RegularizationErrorResponse(
             error_code=e.code, message=e.message, details=e.details
         )
-        raise HTTPException(status_code=400, detail=error_response.model_dump(mode="json"))
+        raise HTTPException(status_code=400, detail=error_response.model_dump(mode="json")) from e
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to submit request: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to submit request: {str(e)}") from e
 
 
 @router.get("/history", response_model=RegularizationHistoryResponse)
@@ -282,7 +286,7 @@ async def get_regularization_history(
         )
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to get history: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to get history: {str(e)}") from e
 
 
 @router.get("/stats", response_model=RegularizationStatsResponse)
@@ -346,7 +350,7 @@ async def get_regularization_stats(
         )
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to get stats: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to get stats: {str(e)}") from e
 
 
 # Manager endpoints
@@ -401,13 +405,14 @@ async def get_pending_approvals_for_manager(
         )
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to get pending approvals: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to get pending approvals: {str(e)}") from e
 
 
 @router.post("/{request_id}/action", response_model=RegularizationApprovalResponse)
 async def process_regularization_action(
     request_id: UUID,
     action_data: RegularizationRequestUpdate,
+    timezone: str | None = Query(None, description="Client timezone (e.g., Asia/Kolkata)"),
     session: AsyncSession = Depends(get_async_session),
     current_user: Employee = Depends(get_current_user),
 ):
@@ -426,6 +431,7 @@ async def process_regularization_action(
                 decision_reason=action_data.decision_reason,
                 approved_punch_in=action_data.approved_punch_in,
                 approved_punch_out=action_data.approved_punch_out,
+                client_timezone=timezone or "Asia/Kolkata",
             )
             message = "Regularization request approved successfully"
 
@@ -451,9 +457,9 @@ async def process_regularization_action(
         error_response = RegularizationErrorResponse(
             error_code=e.code, message=e.message, details=e.details
         )
-        raise HTTPException(status_code=400, detail=error_response.model_dump(mode="json"))
+        raise HTTPException(status_code=400, detail=error_response.model_dump(mode="json")) from e
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to process action: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to process action: {str(e)}") from e
 
 
 @router.get("/{request_id}", response_model=RegularizationRequestResponse)
@@ -494,7 +500,7 @@ async def get_regularization_request_details(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to get request details: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to get request details: {str(e)}") from e
 
 
 # Helper function to convert database model to response schema
