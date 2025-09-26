@@ -656,7 +656,6 @@ async def validate_punch_location_endpoint(
 
 
 @router.post("/in", response_model=PunchRecordResponse)
-@limiter.limit("10 per minute")  # Allow multiple punch attempts for troubleshooting
 async def punch_in(
     request: Request,
     punch_request: PunchInRequest,
@@ -877,7 +876,6 @@ async def punch_in(
 
 
 @router.post("/out", response_model=PunchRecordResponse)
-@limiter.limit("10 per minute")  # Allow multiple punch attempts for troubleshooting
 async def punch_out(
     request: Request,
     punch_request: PunchOutRequest,
