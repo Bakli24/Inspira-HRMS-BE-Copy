@@ -237,6 +237,9 @@ class RegularizationService(BaseService[RegularizationRequest]):
             punch_record = result.scalars().first()
 
             missing_fields = []
+            is_low_hours = False
+            total_working_hours = 0
+
             if punch_record is None:
                 missing_fields = ["punch_in", "punch_out"]
             else:
@@ -245,7 +248,15 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 if punch_record.punch_out is None:
                     missing_fields.append("punch_out")
 
-            if missing_fields:
+                # Check if both punch times exist but total hours < 4
+                if punch_record.punch_in and punch_record.punch_out:
+                    time_diff = punch_record.punch_out - punch_record.punch_in
+                    total_working_hours = time_diff.total_seconds() / 3600
+                    if total_working_hours < 4:
+                        is_low_hours = True
+                        missing_fields.append("insufficient_hours")
+
+            if missing_fields or is_low_hours:
                 # Get shift information for this date (order by latest created to get most recent entry)
                 shift_info = await self.db.execute(
                     select(RosterEntry)
@@ -299,6 +310,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
                         "missing_fields": missing_fields,
                         "existing_punch_in": punch_record.punch_in.time() if punch_record and punch_record.punch_in else None,
                         "existing_punch_out": punch_record.punch_out.time() if punch_record and punch_record.punch_out else None,
+                        "total_working_hours": total_working_hours if punch_record and punch_record.punch_in and punch_record.punch_out else None,
+                        "is_low_hours": is_low_hours,
                         "shift_info": shift_details,
                     }
                 )
@@ -409,14 +422,14 @@ class RegularizationService(BaseService[RegularizationRequest]):
         incomplete_punch = await self.get_incomplete_punches(employee_id, regularization_date)
         print(f"🔍 VALIDATE_DEBUG: Incomplete punch result: {incomplete_punch is not None}")
 
-        # Allow submission even if there's no existing punch record (missing both in/out)
+        # Allow submission for incomplete punch records OR days with insufficient working hours
         target_date_info = next(
             (ed for ed in eligible_dates if ed["date"] == regularization_date), None
         )
-        if not target_date_info or not target_date_info["missing_fields"]:
+        if not target_date_info or (not target_date_info["missing_fields"] and not target_date_info.get("is_low_hours", False)):
             raise RegularizationError(
                 "ERR_NO_INCOMPLETE_PUNCH",
-                f"No incomplete punch found for {regularization_date}. Regularization is only allowed for incomplete punch records.",
+                f"No incomplete punch or insufficient working hours found for {regularization_date}. Regularization is only allowed for incomplete punch records or days with less than 4 working hours.",
                 {"date": regularization_date.isoformat()},
             )
 
