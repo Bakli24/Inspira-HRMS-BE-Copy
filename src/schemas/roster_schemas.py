@@ -383,6 +383,74 @@ class RosterEntryListResponse(BaseModel):
     limit: int
 
 
+# Shift history schemas
+class ShiftHistoryEntry(BaseModel):
+    """Individual shift history entry showing a change"""
+
+    id: str = Field(..., description="Entry UUID")
+    roster_submission_id: str = Field(..., description="Submission that created this entry")
+
+    # Shift details
+    shift_code: str | None = Field(None, description="Shift code assigned")
+    shift_name: str | None = Field(None, description="Shift name")
+    is_week_off: bool = Field(..., description="Whether this was a week-off")
+    is_holiday: bool = Field(..., description="Whether this was a holiday")
+
+    # Effective period
+    effective_from: date = Field(..., description="When this shift became effective")
+    effective_to: date | None = Field(None, description="When this shift ended")
+    is_current: bool = Field(..., description="Whether this is the current active shift")
+
+    # Change tracking
+    change_method: str = Field(..., description="How the change was made (upload/manual)")
+    is_manual_override: bool = Field(..., description="Whether this was a manual override")
+
+    # Change metadata
+    changed_by_id: str | None = Field(None, description="Who made the change")
+    changed_by_name: str | None = Field(None, description="Name of person who made change")
+    changed_at: datetime = Field(..., description="When the change was made")
+
+    # Submission details
+    submission_title: str | None = Field(None, description="Title of the roster submission")
+    submission_method: str | None = Field(None, description="Method used for submission")
+
+    # Replacement info
+    replaced_by_submission: str | None = Field(None, description="Submission ID that replaced this")
+    replaced_at: datetime | None = Field(None, description="When this was replaced")
+
+    class Config:
+        from_attributes = True
+
+
+class ShiftHistoryQuery(BaseModel):
+    """Query parameters for shift history"""
+
+    employee_id: str = Field(..., description="Employee ID to get history for")
+    target_date: date = Field(..., description="Specific date to get shift history for")
+
+
+class ShiftHistoryResponse(BaseModel):
+    """Response for shift history"""
+
+    employee_id: str = Field(..., description="Employee ID")
+    employee_name: str | None = Field(None, description="Employee name")
+    target_date: date = Field(..., description="Date queried")
+
+    # Current assignment
+    current_shift: ShiftHistoryEntry | None = Field(None, description="Current active shift")
+
+    # History of changes
+    history: list[ShiftHistoryEntry] = Field(..., description="Chronological history of changes")
+    total_changes: int = Field(..., description="Total number of changes for this date")
+
+    # Summary
+    first_assigned_at: datetime | None = Field(None, description="When shift was first assigned")
+    last_changed_at: datetime | None = Field(None, description="When shift was last changed")
+
+    class Config:
+        from_attributes = True
+
+
 # Statistics and dashboard schemas
 class RosterStatistics(BaseModel):
     """Roster statistics for dashboard"""
