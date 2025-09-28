@@ -1786,7 +1786,7 @@ async def get_shift_history(
     if not (current_user.is_admin or current_user.is_hr or current_user.is_system_user):
         if employee_uuid != current_user.id:
             # Check if current user is the manager
-            if target_employee.manager_id != current_user.id:
+            if target_employee.manager_l1_id != current_user.id:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="You can only view shift history for yourself or your direct reports"

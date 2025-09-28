@@ -1,10 +1,10 @@
 """Attendance reporting API endpoints with comprehensive filtering and management"""
 
 import io
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -15,18 +15,9 @@ from src.api.v1.dependencies.hr_admin_access import require_hr_or_admin_access, 
 from src.db.database import get_async_read_session, get_async_session
 from src.models.employee import Employee
 from src.schemas.attendance_report_schemas import (
-    AttendanceReportQuery,
-    AttendanceReportResponse,
-    AttendanceTypesResponse,
     BulkUpdateRequest,
-    BulkUpdateResponse,
-    DepartmentsResponse,
-    ErrorResponse,
-    ExportQuery,
-    SuccessResponse,
     UpdateAttendanceRequest,
     UpdateRemarksRequest,
-    UpdateRemarksResponse,
 )
 from src.services.attendance_processing_service import AttendanceProcessingService
 from src.services.attendance_report_service import AttendanceReportService
@@ -531,11 +522,13 @@ def _generate_csv_export(
         "Remarks",
     ]
 
-    # Add daily columns
+    # Add daily columns with actual dates
     period_info = report_data["period"]
+    start_date = datetime.fromisoformat(period_info["start_date"])
     total_days = period_info["total_days"]
-    for day in range(1, total_days + 1):
-        header.append(f"Day {day:02d}")
+    for day in range(total_days):
+        current_date = start_date + timedelta(days=day)
+        header.append(current_date.strftime("%d-%b"))
 
     writer.writerow(header)
 
@@ -554,9 +547,11 @@ def _generate_csv_export(
             emp["remarks"],
         ]
 
-        # Add daily attendance
-        for day in range(1, total_days + 1):
-            day_key = f"{day:02d}"
+        # Add daily attendance using actual dates
+        start_date = datetime.fromisoformat(period_info["start_date"])
+        for day in range(total_days):
+            current_date = start_date + timedelta(days=day)
+            day_key = f"{current_date.day:02d}"
             row.append(emp["attendance_data"].get(day_key, "A"))
 
         writer.writerow(row)
@@ -595,11 +590,13 @@ def _generate_excel_export(
         "Department", "Total Payable Days", "Total Present Days", "Total Absent Days", "Remarks"
     ]
 
-    # Add daily columns
+    # Add daily columns with actual dates
     period_info = report_data["period"]
+    start_date = datetime.fromisoformat(period_info["start_date"])
     total_days = period_info["total_days"]
-    for day in range(1, total_days + 1):
-        headers.append(f"Day {day:02d}")
+    for day in range(total_days):
+        current_date = start_date + timedelta(days=day)
+        headers.append(current_date.strftime("%d-%b"))
 
     # Write headers with formatting
     header_fill = PatternFill(start_color="366092", end_color="366092", fill_type="solid")
@@ -626,9 +623,11 @@ def _generate_excel_export(
             emp["remarks"]
         ]
 
-        # Add daily attendance data
-        for day in range(1, total_days + 1):
-            day_key = f"{day:02d}"
+        # Add daily attendance data using actual dates
+        start_date = datetime.fromisoformat(period_info["start_date"])
+        for day in range(total_days):
+            current_date = start_date + timedelta(days=day)
+            day_key = f"{current_date.day:02d}"
             data.append(emp["attendance_data"].get(day_key, "A"))
 
         # Write row data
