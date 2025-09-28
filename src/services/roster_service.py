@@ -408,7 +408,7 @@ class RosterService(BaseService[RosterSubmission]):
                 created_count = 0
                 updated_count = 0
 
-                # Group entries by employee_id and roster_date for efficient processing
+                # Create new entries and handle existing ones properly
                 for entry_data in entries_to_create:
                     # Check if entry already exists for this employee+date
                     existing_query = (
@@ -429,34 +429,37 @@ class RosterService(BaseService[RosterSubmission]):
                     existing_entry = result.scalar_one_or_none()
 
                     if existing_entry:
-                        # Update existing entry with new data
+                        # Mark existing entry as replaced instead of updating
                         print(
-                            f"🔄 Updating existing entry for employee {entry_data['employee_id']} on {entry_data['roster_date']}"
+                            f"🔄 Marking existing entry as replaced for employee {entry_data['employee_id']} on {entry_data['roster_date']}"
                         )
 
-                        # Update the entry (roster uploads can override manual changes)
-                        print(
-                            f"🔄 Updating entry (was manual_override: {existing_entry.is_manual_override})"
-                        )
-                        existing_entry.shift_id = entry_data["shift_id"]
-                        existing_entry.shift_code = entry_data["shift_code"]
-                        existing_entry.location_id = entry_data["location_id"]
-                        existing_entry.is_week_off = entry_data["is_week_off"]
-                        existing_entry.is_holiday = entry_data["is_holiday"]
-                        existing_entry.original_data = entry_data["original_data"]
-                        existing_entry.roster_submission_id = entry_data["roster_submission_id"]
-                        existing_entry.is_manual_override = False  # Reset manual override flag
+                        # Add replacement info to original_data
+                        if existing_entry.original_data:
+                            existing_entry.original_data["replaced_by_submission"] = str(entry_data["roster_submission_id"])
+                            existing_entry.original_data["replaced_at"] = datetime.now(timezone.utc).isoformat()
+                        else:
+                            existing_entry.original_data = {
+                                "replaced_by_submission": str(entry_data["roster_submission_id"]),
+                                "replaced_at": datetime.now(timezone.utc).isoformat(),
+                            }
+
+                        # Set effective_to to the day before the new entry's effective_from
+                        # This ensures no gaps and proper temporal succession
+                        new_entry_effective_from = entry_data.get("effective_from", entry_data["roster_date"])
+                        if isinstance(new_entry_effective_from, str):
+                            new_entry_effective_from = datetime.fromisoformat(new_entry_effective_from).date()
+                        existing_entry.effective_to = new_entry_effective_from - timedelta(days=1)
                         existing_entry.updated_at = datetime.now(timezone.utc)
-
                         updated_count += 1
-                    else:
-                        # Create new entry
-                        print(
-                            f"➕ Creating new entry for employee {entry_data['employee_id']} on {entry_data['roster_date']}"
-                        )
-                        new_entry = RosterEntry(**entry_data)
-                        self.db.add(new_entry)
-                        created_count += 1
+
+                    # Always create new entry with this submission ID
+                    print(
+                        f"➕ Creating new entry for employee {entry_data['employee_id']} on {entry_data['roster_date']}"
+                    )
+                    new_entry = RosterEntry(**entry_data)
+                    self.db.add(new_entry)
+                    created_count += 1
 
                 await self.db.commit()
                 print(
@@ -725,7 +728,10 @@ class RosterService(BaseService[RosterSubmission]):
                     RosterEntry.is_processed == True,
                 )
             )
-            .order_by(RosterEntry.created_at.desc())
+            .order_by(
+                RosterEntry.is_manual_override.desc(),
+                RosterEntry.created_at.desc()
+            )
             .limit(1)
         )
 
@@ -2014,7 +2020,7 @@ class RosterService(BaseService[RosterSubmission]):
 
                     existing_entries = existing_entries_result.scalars().all()
 
-                    # Mark each existing entry as replaced
+                    # Mark each existing entry as replaced using versioning approach
                     for entry in existing_entries:
                         # Add a note about replacement
                         if entry.original_data:
@@ -2028,9 +2034,9 @@ class RosterService(BaseService[RosterSubmission]):
                                 "replaced_at": datetime.now(timezone.utc).isoformat(),
                             }
 
-                        # Mark as manual override to distinguish from original entries
-                        entry.is_manual_override = True
-                        entry.processing_error = f"Replaced by roster override: {new_submission_id}"
+                        # Set effective_to to mark when this entry was replaced
+                        # Use the roster_date as the replacement date since this is an override
+                        entry.effective_to = roster_date - timedelta(days=1)
                         entry.updated_at = datetime.now(timezone.utc)
 
                         replaced_count += 1

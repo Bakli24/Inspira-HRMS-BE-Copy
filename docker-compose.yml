@@ -84,10 +84,9 @@ services:
       # Python path and virtual environment activation
       - PYTHONPATH=/app
 
-    # volumes:
-    #   - .:/app
-    #   - ./logs:/app/logs
-    #   - ./media:/app/media
+    volumes:
+      - /HRMS/Project/oneinspira/backend:/app/logs
+      - /HRMS/Project/media:/app/media
     working_dir: /app
     entrypoint: ["/app/entrypoint.sh"]
     healthcheck:

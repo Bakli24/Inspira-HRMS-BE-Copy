@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.admin import admin_router
 from src.api.v1 import api_router
 from src.core.config import get_settings
-from src.core.logging_config import log_exception, setup_logging
+from src.core.logging_config import configure_uvicorn_logging, log_exception, setup_logging
 from src.core.security import create_access_token
 from src.db.database import get_async_session
 from src.middleware import CSRFProtectionMiddleware, InputSanitizationMiddleware
@@ -30,7 +30,7 @@ from src.utils.template_helpers import get_templates
 
 settings = get_settings()
 
-# Setup logging first
+# Setup logging first - ensure it works with uvicorn
 app_logger = setup_logging(log_level=settings.log_level, log_dir="logs")
 
 # Templates for standalone JWT generator
@@ -266,6 +266,9 @@ app_logger.info(f"✅ Admin static files mounted from {static_dir}")
 # Startup and shutdown events
 @app.on_event("startup")
 async def startup_event():
+    # Configure uvicorn logging to use our custom setup
+    configure_uvicorn_logging()
+
     app_logger.info("HRMS Application starting up...")
     app_logger.info(f"Environment: {settings.environment}")
     app_logger.info(f"Debug mode: {settings.debug}")

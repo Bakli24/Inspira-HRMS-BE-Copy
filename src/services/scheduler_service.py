@@ -177,12 +177,12 @@ class SchedulerService:
             replace_existing=True,
         )
 
-        # Daily Oracle dumps at 2:00 AM UTC
+        # Oracle dumps every 6 hours starting at 14:00 UTC (14:00, 20:00, 02:00, 08:00)
         self.scheduler.add_job(
             func=self._run_oracle_dumps,
-            trigger=CronTrigger(hour=2, minute=0, second=0),
-            id="daily_oracle_dumps",
-            name="Daily Oracle Data Dumps",
+            trigger=CronTrigger(hour="14,20,2,8", minute=0, second=0),
+            id="oracle_dumps_6hourly",
+            name="Oracle Data Dumps (Every 6 Hours)",
             replace_existing=True,
         )
 
@@ -297,18 +297,22 @@ class SchedulerService:
 
             # Get the project root directory
             project_root = Path(__file__).parent.parent.parent
-            script_path = project_root / "scripts" / "oracle_dumps" / "run_dumps.py"
+            vault_runner_script = project_root / "scripts" / "vault-runner.sh"
+            oracle_dumps_script = "scripts/oracle_dumps/run_dumps.py"
 
-            if not script_path.exists():
-                raise FileNotFoundError(f"Oracle dumps script not found at {script_path}")
+            if not vault_runner_script.exists():
+                raise FileNotFoundError(f"Vault runner script not found at {vault_runner_script}")
 
             # Set environment variables
             env = os.environ.copy()
             env["PYTHONPATH"] = str(project_root)
 
-            # Run the Oracle dumps script
+            # Run the Oracle dumps script using vault-runner.sh with virtual environment
+            # Command: source .venv/bin/activate && scripts/vault-runner.sh python scripts/oracle_dumps/run_dumps.py
+            command = f"source .venv/bin/activate && {vault_runner_script} python {oracle_dumps_script}"
             result = subprocess.run(
-                ["/usr/bin/python3", str(script_path)],
+                command,
+                shell=True,
                 cwd=str(project_root),
                 env=env,
                 capture_output=True,
@@ -322,7 +326,7 @@ class SchedulerService:
                 # Store result for monitoring
                 self._add_to_history(
                     {
-                        "job_id": "daily_oracle_dumps",
+                        "job_id": "oracle_dumps_6hourly",
                         "timestamp": datetime.utcnow().isoformat(),
                         "status": "completed",
                         "message": "Oracle dumps executed successfully",
@@ -518,7 +522,7 @@ async def generate_health_report_now():
 
 async def run_oracle_dumps_now():
     """Manually trigger Oracle dumps execution"""
-    scheduler_service.run_job_now("daily_oracle_dumps")
+    scheduler_service.run_job_now("oracle_dumps_6hourly")
 
 
 async def run_manager_role_assignment_now():

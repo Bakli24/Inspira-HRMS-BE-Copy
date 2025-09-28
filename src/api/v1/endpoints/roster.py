@@ -8,6 +8,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.v1.dependencies.auth import get_current_user
+from src.core.config import get_settings
 from src.db.database import get_async_session
 from src.models.employee import Employee
 from src.models.leave import Holiday, HolidayType
@@ -489,7 +490,8 @@ async def submit_roster(
                     )
 
                 # Create media directory if it doesn't exist
-                media_dir = "media/rosters"
+                settings = get_settings()
+                media_dir = os.path.join(settings.media_root, "rosters")
                 os.makedirs(media_dir, exist_ok=True)
 
                 # Generate unique filename
@@ -615,7 +617,8 @@ async def submit_roster_with_file(
             )
 
         # Create media directory if it doesn't exist
-        media_dir = "media/rosters"
+        settings = get_settings()
+        media_dir = os.path.join(settings.media_root, "rosters")
         os.makedirs(media_dir, exist_ok=True)
 
         # Generate unique filename
