@@ -5,8 +5,8 @@ from src.core.config import get_settings
 
 settings = get_settings()
 
-# Determine if we should echo SQL (only in debug mode)
-echo_sql = settings.debug and settings.log_level.upper() == "DEBUG"
+# Determine if we should echo SQL (disabled for cleaner debugging)
+echo_sql = False  # Temporarily disabled to see email debug logs clearly
 
 # NOTE: Sync engine is maintained only in alembic/env.py for migrations
 

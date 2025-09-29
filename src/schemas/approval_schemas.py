@@ -30,3 +30,4 @@ class ApprovalInboxItem(BaseModel):
 class ApprovalStatusUpdate(BaseModel):
     approval_request_id: int
     new_status: str  # 'APPROVED' or 'REJECTED'
+    comments: Optional[str] = None  # Manager's decision reason/comments

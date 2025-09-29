@@ -52,51 +52,86 @@ class WorkflowEmailService:
         manager: Optional[Employee] = None,
     ) -> bool:
         """Send email notification when regularization request is submitted"""
+        print("🔔 WORKFLOW_EMAIL_DEBUG: ========== WORKFLOW EMAIL SERVICE START ==========")
+        print(f"🔔 WORKFLOW_EMAIL_DEBUG: Method called with request ID: {regularization_request.id}")
+        print(f"🔔 WORKFLOW_EMAIL_DEBUG: Employee provided: {employee is not None}")
+        print(f"🔔 WORKFLOW_EMAIL_DEBUG: Manager provided: {manager is not None}")
+
         try:
             # Get employee and manager if not provided
             if not employee or not manager:
+                print("🔔 WORKFLOW_EMAIL_DEBUG: Need to fetch employee/manager from database...")
                 employee, manager = await self._get_employee_with_manager(
                     regularization_request.employee_id
                 )
+                print(f"🔔 WORKFLOW_EMAIL_DEBUG: Fetched employee: {employee.first_name if employee else 'None'}")
+                print(f"🔔 WORKFLOW_EMAIL_DEBUG: Fetched manager: {manager.first_name if manager else 'None'}")
 
-            if not manager or not manager.email:
+            if not manager:
+                print("🔔 WORKFLOW_EMAIL_DEBUG: ❌ CRITICAL: Manager not found!")
+                logger.warning(f"Manager not found for employee {regularization_request.employee_id}")
+                return False
+
+            if not manager.email:
+                print(f"🔔 WORKFLOW_EMAIL_DEBUG: ❌ CRITICAL: Manager {manager.first_name} {manager.last_name} has no email!")
                 logger.warning(
                     f"Manager not found or has no email for employee {regularization_request.employee_id}"
                 )
                 return False
 
-            # Prepare template data
+            print(f"🔔 WORKFLOW_EMAIL_DEBUG: ✅ Manager email found: {manager.email}")
+
+            # Prepare template data for the enhanced template
+            print("🔔 WORKFLOW_EMAIL_DEBUG: Preparing template data...")
             template_data = {
+                "employee_name": f"{employee.first_name} {employee.last_name}",
+                "manager_name": f"{manager.first_name} {manager.last_name}",
                 "date": regularization_request.regularization_date.strftime("%B %d, %Y"),
                 "reason": (
-                    regularization_request.reason_code.value
+                    str(regularization_request.reason_code).replace("_", " ").title()
                     if regularization_request.reason_code
                     else "Not specified"
                 ),
-                "location": regularization_request.location or "Not specified",
+                "location": "Office",  # Default location since location field doesn't exist
                 "submission_date": regularization_request.created_at.strftime(
                     "%B %d, %Y at %I:%M %p"
                 ),
+                "employee_id": employee.employee_id or str(employee.id)[:8],
+                "employee_comment": regularization_request.employee_comment or "No additional comments provided",
                 "approval_link": (
-                    f"{self.settings.frontend_url}/approvals/regularization/{regularization_request.id}"
-                    if hasattr(self.settings, "frontend_url")
-                    else "#"
+                    f"{self.settings.frontend_url}/manager/approvals/regularization/{regularization_request.id}"
+                    if hasattr(self.settings, "frontend_url") and self.settings.frontend_url
+                    else f"/manager/approvals/regularization/{regularization_request.id}"
                 ),
             }
 
-            # Send email to manager
+            print("🔔 WORKFLOW_EMAIL_DEBUG: Template data prepared:")
+            for key, value in template_data.items():
+                print(f"🔔 WORKFLOW_EMAIL_DEBUG:   {key}: {value}")
+
+            # Send email to manager with employee CC
+            print("🔔 WORKFLOW_EMAIL_DEBUG: Calling email_service.send_workflow_email...")
+            print(f"🔔 WORKFLOW_EMAIL_DEBUG: Template: regularization_request_submitted")
+            print(f"🔔 WORKFLOW_EMAIL_DEBUG: To: {manager.email}")
+            print(f"🔔 WORKFLOW_EMAIL_DEBUG: CC: {employee.email}")
+
             success = await self.email_service.send_workflow_email(
                 template_name="regularization_request_submitted",
                 to_employee=manager,
                 template_data=template_data,
+                cc_employees=[employee],
                 manager=manager,
             )
 
+            print(f"🔔 WORKFLOW_EMAIL_DEBUG: Email service returned success: {success}")
+
             if success:
+                print("🔔 WORKFLOW_EMAIL_DEBUG: ✅ Email sent successfully!")
                 logger.info(
                     f"Regularization request email sent to manager {manager.email} for request {regularization_request.id}"
                 )
             else:
+                print("🔔 WORKFLOW_EMAIL_DEBUG: ❌ Email service returned failure!")
                 logger.error(
                     f"Failed to send regularization request email to manager {manager.email}"
                 )
@@ -104,8 +139,15 @@ class WorkflowEmailService:
             return success
 
         except Exception as e:
+            print(f"🔔 WORKFLOW_EMAIL_DEBUG: ❌ EXCEPTION in workflow email service!")
+            print(f"🔔 WORKFLOW_EMAIL_DEBUG: Exception type: {type(e).__name__}")
+            print(f"🔔 WORKFLOW_EMAIL_DEBUG: Exception message: {str(e)}")
+            import traceback
+            print(f"🔔 WORKFLOW_EMAIL_DEBUG: Full traceback: {traceback.format_exc()}")
             logger.error(f"Error sending regularization request email: {str(e)}")
             return False
+        finally:
+            print("🔔 WORKFLOW_EMAIL_DEBUG: ========== WORKFLOW EMAIL SERVICE END ==========")
 
     async def send_compoff_request_submitted(
         self,
@@ -345,6 +387,150 @@ class WorkflowEmailService:
         except Exception as e:
             logger.error(f"Error sending approval status update email: {str(e)}")
             return False
+
+    async def send_regularization_approved(
+        self,
+        regularization_request: "RegularizationRequest",
+        employee: Optional[Employee] = None,
+        manager: Optional[Employee] = None,
+        template_data: Optional[Dict[str, Any]] = None,
+    ) -> bool:
+        """Send email notification when regularization request is approved"""
+        print("✅ APPROVAL_EMAIL_DEBUG: ========== REGULARIZATION APPROVED EMAIL START ==========")
+        print(f"✅ APPROVAL_EMAIL_DEBUG: Sending approval email for request {regularization_request.id}")
+
+        try:
+            # Get employee if not provided
+            if not employee:
+                employee, _ = await self._get_employee_with_manager(regularization_request.employee_id)
+
+            if not employee.email:
+                print(f"✅ APPROVAL_EMAIL_DEBUG: ❌ Employee {regularization_request.employee_id} has no email")
+                logger.warning(f"Employee {regularization_request.employee_id} has no email address")
+                return False
+
+            print(f"✅ APPROVAL_EMAIL_DEBUG: Employee email: {employee.email}")
+
+            # Use provided template data or create default
+            if not template_data:
+                template_data = {
+                    "employee_name": f"{employee.first_name} {employee.last_name}",
+                    "date": regularization_request.regularization_date.strftime("%B %d, %Y"),
+                    "reason": (
+                        str(regularization_request.reason_code).replace("_", " ").title()
+                        if regularization_request.reason_code
+                        else "Not specified"
+                    ),
+                    "location": "Office",  # Default location since location field doesn't exist
+                    "manager_name": f"{manager.first_name} {manager.last_name}" if manager else "Your Manager",
+                    "approval_date": datetime.now().strftime("%B %d, %Y at %I:%M %p"),
+                    "decision_reason": regularization_request.decision_reason or "No additional notes",
+                    "employee_comment": regularization_request.employee_comment or "No additional comments provided",
+                    "portal_link": "/attendance/regularization",
+                }
+
+            print("✅ APPROVAL_EMAIL_DEBUG: Final template data:")
+            for key, value in template_data.items():
+                print(f"✅ APPROVAL_EMAIL_DEBUG:   {key}: {value}")
+
+            # Send email to employee with manager CC
+            success = await self.email_service.send_workflow_email(
+                template_name="regularization_approved",
+                to_employee=employee,
+                template_data=template_data,
+                cc_employees=[manager],
+                manager=manager,
+            )
+
+            print(f"✅ APPROVAL_EMAIL_DEBUG: Email service returned: {success}")
+
+            if success:
+                logger.info(f"Regularization approval email sent to {employee.email} for request {regularization_request.id}")
+            else:
+                logger.error(f"Failed to send regularization approval email to {employee.email}")
+
+            return success
+
+        except Exception as e:
+            print(f"✅ APPROVAL_EMAIL_DEBUG: ❌ Exception in approval email: {str(e)}")
+            import traceback
+            print(f"✅ APPROVAL_EMAIL_DEBUG: Full traceback: {traceback.format_exc()}")
+            logger.error(f"Error sending regularization approval email: {str(e)}")
+            return False
+        finally:
+            print("✅ APPROVAL_EMAIL_DEBUG: ========== REGULARIZATION APPROVED EMAIL END ==========")
+
+    async def send_regularization_rejected(
+        self,
+        regularization_request: "RegularizationRequest",
+        employee: Optional[Employee] = None,
+        manager: Optional[Employee] = None,
+        template_data: Optional[Dict[str, Any]] = None,
+    ) -> bool:
+        """Send email notification when regularization request is rejected"""
+        print("❌ REJECTION_EMAIL_DEBUG: ========== REGULARIZATION REJECTED EMAIL START ==========")
+        print(f"❌ REJECTION_EMAIL_DEBUG: Sending rejection email for request {regularization_request.id}")
+
+        try:
+            # Get employee if not provided
+            if not employee:
+                employee, _ = await self._get_employee_with_manager(regularization_request.employee_id)
+
+            if not employee.email:
+                print(f"❌ REJECTION_EMAIL_DEBUG: ❌ Employee {regularization_request.employee_id} has no email")
+                logger.warning(f"Employee {regularization_request.employee_id} has no email address")
+                return False
+
+            print(f"❌ REJECTION_EMAIL_DEBUG: Employee email: {employee.email}")
+
+            # Use provided template data or create default
+            if not template_data:
+                template_data = {
+                    "employee_name": f"{employee.first_name} {employee.last_name}",
+                    "date": regularization_request.regularization_date.strftime("%B %d, %Y"),
+                    "reason": (
+                        str(regularization_request.reason_code).replace("_", " ").title()
+                        if regularization_request.reason_code
+                        else "Not specified"
+                    ),
+                    "location": "Office",  # Default location since location field doesn't exist
+                    "manager_name": f"{manager.first_name} {manager.last_name}" if manager else "Your Manager",
+                    "rejection_date": datetime.now().strftime("%B %d, %Y at %I:%M %p"),
+                    "decision_reason": regularization_request.decision_reason or "No specific reason provided",
+                    "employee_comment": regularization_request.employee_comment or "No additional comments provided",
+                    "portal_link": "/attendance/regularization",
+                }
+
+            print("❌ REJECTION_EMAIL_DEBUG: Final template data:")
+            for key, value in template_data.items():
+                print(f"❌ REJECTION_EMAIL_DEBUG:   {key}: {value}")
+
+            # Send email to employee with manager CC
+            success = await self.email_service.send_workflow_email(
+                template_name="regularization_rejected",
+                to_employee=employee,
+                template_data=template_data,
+                cc_employees=[manager],
+                manager=manager,
+            )
+
+            print(f"❌ REJECTION_EMAIL_DEBUG: Email service returned: {success}")
+
+            if success:
+                logger.info(f"Regularization rejection email sent to {employee.email} for request {regularization_request.id}")
+            else:
+                logger.error(f"Failed to send regularization rejection email to {employee.email}")
+
+            return success
+
+        except Exception as e:
+            print(f"❌ REJECTION_EMAIL_DEBUG: ❌ Exception in rejection email: {str(e)}")
+            import traceback
+            print(f"❌ REJECTION_EMAIL_DEBUG: Full traceback: {traceback.format_exc()}")
+            logger.error(f"Error sending regularization rejection email: {str(e)}")
+            return False
+        finally:
+            print("❌ REJECTION_EMAIL_DEBUG: ========== REGULARIZATION REJECTED EMAIL END ==========")
 
 
 # Helper function to send workflow emails asynchronously

@@ -529,7 +529,10 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 employee_comment, max_length=500, field_name="Employee Comment"
             )
 
+        print("🚨🚨🚨 REGULARIZATION SUBMISSION STARTED 🚨🚨🚨")
         print(f"🔍 SUBMIT_DEBUG: Starting regularization submission for employee {employee_id}")
+        print(f"🔍 SUBMIT_DEBUG: Date: {regularization_date}, Reason: {reason_code}")
+        print("🚨🚨🚨 SQL DEBUG DISABLED - SHOULD SEE EMAIL DEBUG LOGS 🚨🚨🚨")
 
         # Get employee details with manager info preloaded
         print("🔍 SUBMIT_DEBUG: Fetching employee details...")
@@ -887,18 +890,42 @@ class RegularizationService(BaseService[RegularizationRequest]):
         )
 
         # Send email notification to manager
-        print("📨 NOTIFY_DEBUG: Sending email notification to manager...")
+        print("📨 NOTIFY_DEBUG: ==================== EMAIL WORKFLOW START ====================")
+        print(f"📨 NOTIFY_DEBUG: Attempting to send email notification to manager...")
+        print(f"📨 NOTIFY_DEBUG: Employee: {employee.first_name} {employee.last_name} ({employee.email})")
+        print(f"📨 NOTIFY_DEBUG: Manager: {manager.first_name} {manager.last_name} ({manager.email})")
+        print(f"📨 NOTIFY_DEBUG: Request ID: {request.id}")
+        print(f"📨 NOTIFY_DEBUG: Request Date: {request.regularization_date}")
+        print(f"📨 NOTIFY_DEBUG: Request Reason: {request.reason_code}")
+
         try:
+            print("📨 NOTIFY_DEBUG: Importing WorkflowEmailService...")
             from src.services.workflow_email_service import WorkflowEmailService
 
+            print("📨 NOTIFY_DEBUG: Creating WorkflowEmailService instance...")
             email_service = WorkflowEmailService(self.db)
-            await email_service.send_regularization_request_submitted(
+
+            print("📨 NOTIFY_DEBUG: Calling send_regularization_request_submitted...")
+            email_result = await email_service.send_regularization_request_submitted(
                 regularization_request=request, employee=employee, manager=manager
             )
-            print("📨 NOTIFY_DEBUG: Email notification sent to manager successfully")
+
+            print(f"📨 NOTIFY_DEBUG: Email service returned: {email_result}")
+
+            if email_result:
+                print("📨 NOTIFY_DEBUG: ✅ Email notification sent to manager successfully!")
+            else:
+                print("📨 NOTIFY_DEBUG: ❌ Email service returned False - email failed")
+
         except Exception as e:
-            print(f"📨 NOTIFY_DEBUG: Failed to send email notification: {str(e)}")
+            print(f"📨 NOTIFY_DEBUG: ❌ CRITICAL ERROR - Failed to send email notification: {str(e)}")
+            print(f"📨 NOTIFY_DEBUG: Exception type: {type(e).__name__}")
+            import traceback
+            print(f"📨 NOTIFY_DEBUG: Full traceback: {traceback.format_exc()}")
             # Continue with in-app notifications even if email fails
+
+        print("📨 NOTIFY_DEBUG: ==================== EMAIL WORKFLOW END ====================")
+
 
         # Notification to employee (Information tab)
         print("📨 NOTIFY_DEBUG: Creating employee notification...")
@@ -936,12 +963,25 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
     async def _send_approval_notifications(self, request: RegularizationRequest):
         """Send notifications when regularization is approved"""
-        # Get manager details
+        print("🎉 APPROVAL_DEBUG: ==================== APPROVAL NOTIFICATION START ====================")
+        print(f"🎉 APPROVAL_DEBUG: Sending approval notifications for request {request.id}")
+
+        # Get employee and manager details with relationships preloaded
+        from sqlalchemy.orm import selectinload
+
+        employee_result = await self.db.execute(
+            select(Employee).where(Employee.id == request.employee_id)
+        )
+        employee = employee_result.scalar_one()
+
         manager_result = await self.db.execute(
             select(Employee).where(Employee.id == request.approver_id)
         )
         manager = manager_result.scalar_one()
         manager_name = f"{manager.first_name} {manager.last_name}"
+
+        print(f"🎉 APPROVAL_DEBUG: Employee: {employee.first_name} {employee.last_name} ({employee.email})")
+        print(f"🎉 APPROVAL_DEBUG: Manager: {manager.first_name} {manager.last_name} ({manager.email})")
 
         # Notification to employee (Information tab)
         await create_async_notification(
@@ -955,14 +995,78 @@ class RegularizationService(BaseService[RegularizationRequest]):
             reference_id=request.id,
         )
 
+        # Send email notification to employee
+        print("🎉 APPROVAL_DEBUG: Sending email notification to employee...")
+        try:
+            from src.services.workflow_email_service import WorkflowEmailService
+            from src.core.config import get_settings
+
+            settings = get_settings()
+            email_service = WorkflowEmailService(self.db)
+
+            # Prepare template data for approval email
+            template_data = {
+                "employee_name": f"{employee.first_name} {employee.last_name}",
+                "date": request.regularization_date.strftime("%B %d, %Y"),
+                "reason": (
+                    str(request.reason_code).replace("_", " ").title()
+                    if request.reason_code
+                    else "Not specified"
+                ),
+                "location": "Office",  # Default location since location field doesn't exist
+                "manager_name": manager_name,
+                "approval_date": datetime.now().strftime("%B %d, %Y at %I:%M %p"),
+                "decision_reason": request.decision_reason or "No additional notes provided",
+                "employee_comment": request.employee_comment or "No additional comments provided",
+                "portal_link": (
+                    f"{settings.frontend_url}/attendance/regularization"
+                    if hasattr(settings, "frontend_url") and settings.frontend_url
+                    else "/attendance/regularization"
+                ),
+            }
+
+            print("🎉 APPROVAL_DEBUG: Template data prepared for approval email:")
+            for key, value in template_data.items():
+                print(f"🎉 APPROVAL_DEBUG:   {key}: {value}")
+
+            # Send approval email to employee
+            email_success = await email_service.send_regularization_approved(
+                regularization_request=request,
+                employee=employee,
+                manager=manager,
+                template_data=template_data
+            )
+
+            print(f"🎉 APPROVAL_DEBUG: Approval email sent: {email_success}")
+
+        except Exception as e:
+            print(f"🎉 APPROVAL_DEBUG: ❌ Failed to send approval email: {str(e)}")
+            import traceback
+            print(f"🎉 APPROVAL_DEBUG: Full traceback: {traceback.format_exc()}")
+
+        print("🎉 APPROVAL_DEBUG: ==================== APPROVAL NOTIFICATION END ====================")
+
     async def _send_rejection_notifications(self, request: RegularizationRequest):
         """Send notifications when regularization is rejected"""
-        # Get manager details
+        print("❌ REJECTION_DEBUG: ==================== REJECTION NOTIFICATION START ====================")
+        print(f"❌ REJECTION_DEBUG: Sending rejection notifications for request {request.id}")
+
+        # Get employee and manager details with relationships preloaded
+        from sqlalchemy.orm import selectinload
+
+        employee_result = await self.db.execute(
+            select(Employee).where(Employee.id == request.employee_id)
+        )
+        employee = employee_result.scalar_one()
+
         manager_result = await self.db.execute(
             select(Employee).where(Employee.id == request.approver_id)
         )
         manager = manager_result.scalar_one()
         manager_name = f"{manager.first_name} {manager.last_name}"
+
+        print(f"❌ REJECTION_DEBUG: Employee: {employee.first_name} {employee.last_name} ({employee.email})")
+        print(f"❌ REJECTION_DEBUG: Manager: {manager.first_name} {manager.last_name} ({manager.email})")
 
         # Notification to employee (Information tab)
         await create_async_notification(
@@ -975,6 +1079,57 @@ class RegularizationService(BaseService[RegularizationRequest]):
             reference_type="regularization_request",
             reference_id=request.id,
         )
+
+        # Send email notification to employee
+        print("❌ REJECTION_DEBUG: Sending email notification to employee...")
+        try:
+            from src.services.workflow_email_service import WorkflowEmailService
+            from src.core.config import get_settings
+
+            settings = get_settings()
+            email_service = WorkflowEmailService(self.db)
+
+            # Prepare template data for rejection email
+            template_data = {
+                "employee_name": f"{employee.first_name} {employee.last_name}",
+                "date": request.regularization_date.strftime("%B %d, %Y"),
+                "reason": (
+                    str(request.reason_code).replace("_", " ").title()
+                    if request.reason_code
+                    else "Not specified"
+                ),
+                "location": "Office",  # Default location since location field doesn't exist
+                "manager_name": manager_name,
+                "rejection_date": datetime.now().strftime("%B %d, %Y at %I:%M %p"),
+                "decision_reason": request.decision_reason or "No specific reason provided",
+                "employee_comment": request.employee_comment or "No additional comments provided",
+                "portal_link": (
+                    f"{settings.frontend_url}/attendance/regularization"
+                    if hasattr(settings, "frontend_url") and settings.frontend_url
+                    else "/attendance/regularization"
+                ),
+            }
+
+            print("❌ REJECTION_DEBUG: Template data prepared for rejection email:")
+            for key, value in template_data.items():
+                print(f"❌ REJECTION_DEBUG:   {key}: {value}")
+
+            # Send rejection email to employee
+            email_success = await email_service.send_regularization_rejected(
+                regularization_request=request,
+                employee=employee,
+                manager=manager,
+                template_data=template_data
+            )
+
+            print(f"❌ REJECTION_DEBUG: Rejection email sent: {email_success}")
+
+        except Exception as e:
+            print(f"❌ REJECTION_DEBUG: ❌ Failed to send rejection email: {str(e)}")
+            import traceback
+            print(f"❌ REJECTION_DEBUG: Full traceback: {traceback.format_exc()}")
+
+        print("❌ REJECTION_DEBUG: ==================== REJECTION NOTIFICATION END ====================")
 
     async def get_regularization_history(
         self, employee_id: UUID, limit: int = 20, offset: int = 0
@@ -1018,6 +1173,7 @@ async def handle_approval_status_change(
     approval_request_id: int,
     new_status: ApprovalStatus,
     approver_id: UUID = None,
+    decision_reason: str = None,
 ):
     """
     Handle regularization approval status change.
@@ -1045,9 +1201,9 @@ async def handle_approval_status_change(
 
     if new_status == ApprovalStatus.APPROVED:
         await service.approve_regularization_request(
-            request.id, approver_id or request.approver_id, "Approved via approval system"
+            request.id, approver_id or request.approver_id, decision_reason or "Approved via approval system"
         )
     elif new_status == ApprovalStatus.REJECTED:
         await service.reject_regularization_request(
-            request.id, approver_id or request.approver_id, "Rejected via approval system"
+            request.id, approver_id or request.approver_id, decision_reason or "Rejected via approval system"
         )
