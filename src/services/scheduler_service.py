@@ -297,18 +297,22 @@ class SchedulerService:
 
             # Get the project root directory
             project_root = Path(__file__).parent.parent.parent
-            script_path = project_root / "scripts" / "oracle_dumps" / "run_dumps.py"
+            vault_runner_script = project_root / "scripts" / "vault-runner.sh"
+            oracle_dumps_script = "scripts/oracle_dumps/run_dumps.py"
 
-            if not script_path.exists():
-                raise FileNotFoundError(f"Oracle dumps script not found at {script_path}")
+            if not vault_runner_script.exists():
+                raise FileNotFoundError(f"Vault runner script not found at {vault_runner_script}")
 
             # Set environment variables
             env = os.environ.copy()
             env["PYTHONPATH"] = str(project_root)
 
-            # Run the Oracle dumps script
+            # Run the Oracle dumps script using vault-runner.sh with virtual environment
+            # Command: source .venv/bin/activate && scripts/vault-runner.sh python scripts/oracle_dumps/run_dumps.py
+            command = f"source .venv/bin/activate && {vault_runner_script} python {oracle_dumps_script}"
             result = subprocess.run(
-                ["/usr/bin/python3", str(script_path)],
+                command,
+                shell=True,
                 cwd=str(project_root),
                 env=env,
                 capture_output=True,

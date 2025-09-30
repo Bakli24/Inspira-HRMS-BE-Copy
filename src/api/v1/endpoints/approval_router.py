@@ -278,6 +278,10 @@ async def update_approval_status(
     entity_type = request.entity_type.lower()
     new_status = ApprovalStatus[data.new_status]
 
+    # Update approval request comments
+    if data.comments:
+        request.comments = data.comments
+
     # ROUTE TO SERVICE FUNCTION BASED ON TYPE
     if entity_type == "compoff":
         from src.services.compoff_service import (
@@ -298,7 +302,7 @@ async def update_approval_status(
             handle_approval_status_change as handle_regularization,
         )
 
-        await handle_regularization(session, data.approval_request_id, new_status, current_user.id)
+        await handle_regularization(session, data.approval_request_id, new_status, current_user.id, data.comments)
 
     else:
         raise HTTPException(status_code=400, detail=f"Unknown entity_type: {entity_type}")

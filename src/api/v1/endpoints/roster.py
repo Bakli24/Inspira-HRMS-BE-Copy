@@ -3,11 +3,12 @@ import os
 from datetime import date, datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.v1.dependencies.auth import get_current_user
+from src.core.config import get_settings
 from src.db.database import get_async_session
 from src.models.employee import Employee
 from src.models.leave import Holiday, HolidayType
@@ -34,6 +35,8 @@ from src.schemas.roster_schemas import (  # Enhanced schemas; Override schemas
     RosterUpdateResponse,
     RosterValidationRequest,
     RosterValidationResponse,
+    ShiftHistoryQuery,
+    ShiftHistoryResponse,
     ValidationError,
     ValidationSummary,
 )
@@ -489,7 +492,8 @@ async def submit_roster(
                     )
 
                 # Create media directory if it doesn't exist
-                media_dir = "media/rosters"
+                settings = get_settings()
+                media_dir = os.path.join(settings.media_root, "rosters")
                 os.makedirs(media_dir, exist_ok=True)
 
                 # Generate unique filename
@@ -615,7 +619,8 @@ async def submit_roster_with_file(
             )
 
         # Create media directory if it doesn't exist
-        media_dir = "media/rosters"
+        settings = get_settings()
+        media_dir = os.path.join(settings.media_root, "rosters")
         os.makedirs(media_dir, exist_ok=True)
 
         # Generate unique filename
@@ -1733,3 +1738,62 @@ async def get_employee_shift_schedule(
         },
         "retrieved_at": datetime.utcnow(),
     }
+
+
+@router.get("/shift-history", response_model=ShiftHistoryResponse)
+@handle_service_errors("get_shift_history")
+async def get_shift_history(
+    employee_id: str = Query(..., description="Employee ID to get shift history for"),
+    target_date: date = Query(..., description="Date to get shift history for (YYYY-MM-DD)"),
+    current_user: Employee = Depends(get_current_user),
+    db: AsyncSession = Depends(get_async_session),
+):
+    """
+    Get shift history for a specific employee on a specific date.
+
+    Shows the complete timeline of changes for a shift assignment:
+    - When it was first assigned
+    - Any subsequent changes through re-uploads
+    - Manual overrides
+    - Who made each change and when
+    """
+    # Look up employee by employee_id (like "IEIPL2416") or UUID
+    try:
+        # First try to treat it as UUID
+        employee_uuid = UUID(employee_id)
+        employee_result = await db.execute(
+            select(Employee).where(Employee.id == employee_uuid)
+        )
+    except ValueError:
+        # If not UUID, look up by employee_id string
+        employee_result = await db.execute(
+            select(Employee).where(Employee.employee_id == employee_id)
+        )
+
+    target_employee = employee_result.scalar_one_or_none()
+    if not target_employee:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Employee with ID '{employee_id}' not found"
+        )
+
+    employee_uuid = target_employee.id
+
+    # Check access permissions
+    # HR/Admin can view anyone's history
+    # Employees can only view their own history
+    # Managers can view their direct reports' history
+    if not (current_user.is_admin or current_user.is_hr or current_user.is_system_user):
+        if employee_uuid != current_user.id:
+            # Check if current user is the manager
+            if target_employee.manager_l1_id != current_user.id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="You can only view shift history for yourself or your direct reports"
+                )
+
+    # Get shift history
+    roster_service = RosterService(db)
+    history_data = await roster_service.get_shift_history(employee_uuid, target_date)
+
+    return ShiftHistoryResponse(**history_data)

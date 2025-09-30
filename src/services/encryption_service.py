@@ -99,7 +99,7 @@ class EncryptionService:
             decrypted_bytes = self.cipher.decrypt(encrypted_bytes)
             return decrypted_bytes.decode("utf-8")
         except Exception as e:
-            logger.error(f"Decryption failed: {e}")
+            logger.debug(f"Decryption failed: {e}")
             # Return None rather than raising to handle corrupted data gracefully
             return None
 

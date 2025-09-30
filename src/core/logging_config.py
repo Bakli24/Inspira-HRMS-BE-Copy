@@ -59,6 +59,10 @@ def setup_logging(log_level: str = "INFO", log_dir: str = "logs"):
     log_path = Path(log_dir)
     log_path.mkdir(exist_ok=True)
 
+    # Set PYTHONUNBUFFERED to ensure logs are flushed immediately
+    import os
+    os.environ['PYTHONUNBUFFERED'] = '1'
+
     # Convert string level to logging level
     numeric_level = getattr(logging, log_level.upper(), logging.INFO)
 
@@ -200,6 +204,28 @@ def get_logger(name: str = None):
     if name:
         return logging.getLogger(f"hrms.{name}")
     return logging.getLogger("hrms")
+
+
+def configure_uvicorn_logging():
+    """Configure uvicorn loggers to use our custom logging setup"""
+    # Get the root logger configuration
+    root_logger = logging.getLogger()
+
+    # Configure uvicorn loggers to use our handlers
+    uvicorn_loggers = [
+        'uvicorn',
+        'uvicorn.access',
+        'uvicorn.error'
+    ]
+
+    for logger_name in uvicorn_loggers:
+        logger = logging.getLogger(logger_name)
+        # Clear existing handlers
+        logger.handlers.clear()
+        # Set to propagate to root logger (which has our handlers)
+        logger.propagate = True
+        # Ensure the logger level doesn't block messages
+        logger.setLevel(logging.DEBUG)
 
 
 def log_exception(logger, exc_info=None, extra_context=None):
