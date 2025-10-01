@@ -409,128 +409,108 @@ class RosterService(BaseService[RosterSubmission]):
                 updated_count = 0
 
                 # Create new entries and handle existing ones properly
-                for entry_data in entries_to_create:
-                    # Check if entry already exists for this employee+date
-                    existing_query = (
-                        select(RosterEntry)
-                        .where(
-                            and_(
-                                RosterEntry.employee_id == entry_data["employee_id"],
-                                RosterEntry.roster_date == entry_data["roster_date"],
+                for i, entry_data in enumerate(entries_to_create):
+                    try:
+                        # Check if entry already exists for this employee+date using precedence logic
+                        from src.services.roster_precedence import get_active_roster_entry
+                        existing_entry = await get_active_roster_entry(self.db, entry_data["employee_id"], entry_data["roster_date"])
+
+                        if existing_entry:
+                            # Latest change wins - always update existing entry regardless of source
+                            # Check if the new entry has the same shift as existing entry - skip if identical
+                            if existing_entry.shift_code == entry_data["shift_code"]:
+                                print(
+                                    f"⏭️  Skipping roster upload for employee {entry_data['employee_id']} on {entry_data['roster_date']} - identical shift already exists"
+                                )
+                                # Don't create duplicate entries with same shift
+                                failed_entries += 1
+                                successful_entries -= 1  # Adjust count since we added it earlier
+                                continue
+
+                            # Different shift - update existing entry instead of creating new one
+                            # This implements "latest change wins" regardless of whether it was manual or roster upload
+                            print(
+                                f"🔄 Updating existing entry for employee {entry_data['employee_id']} on {entry_data['roster_date']}: {existing_entry.shift_code} → {entry_data['shift_code']} (latest change wins)"
                             )
-                        )
-                        .order_by(
-                            RosterEntry.is_manual_override.desc(), RosterEntry.created_at.desc()
-                        )
-                        .limit(1)
-                    )  # Get the most recent entry
 
-                    result = await self.db.execute(existing_query)
-                    existing_entry = result.scalar_one_or_none()
+                            # Store original shift info in original_data
+                            if existing_entry.original_data:
+                                existing_entry.original_data["previous_shift"] = existing_entry.shift_code
+                                existing_entry.original_data["updated_by_submission"] = str(entry_data["roster_submission_id"])
+                                existing_entry.original_data["updated_at"] = datetime.now(timezone.utc).isoformat()
+                            else:
+                                existing_entry.original_data = {
+                                    "previous_shift": existing_entry.shift_code,
+                                    "updated_by_submission": str(entry_data["roster_submission_id"]),
+                                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                                }
 
-                    if existing_entry:
-                        # Mark existing entry as replaced instead of updating
-                        print(
-                            f"🔄 Marking existing entry as replaced for employee {entry_data['employee_id']} on {entry_data['roster_date']}"
+                            # Update the existing entry with new shift data
+                            existing_entry.shift_id = entry_data["shift_id"]
+                            existing_entry.shift_code = entry_data["shift_code"]
+                            existing_entry.roster_submission_id = entry_data["roster_submission_id"]
+                            existing_entry.updated_at = datetime.now(timezone.utc)
+                            existing_entry.is_week_off = entry_data.get("is_week_off", False)
+                            existing_entry.is_holiday = entry_data.get("is_holiday", False)
+
+                            updated_count += 1
+                            # Skip creating new entry since we updated existing one
+                            continue
+
+                        # Check if this entry represents a manual override by comparing
+                        # the current shift_code with what was originally in the data
+                        original_shift_for_date = None
+                        if entry_data.get("original_data"):
+                            # Calculate which day this roster_date corresponds to
+                            roster_start = entry_data.get("effective_from", entry_data["roster_date"])
+                            if isinstance(roster_start, str):
+                                roster_start = datetime.fromisoformat(roster_start).date()
+
+                            days_diff = (entry_data["roster_date"] - roster_start).days + 1
+                            day_key = f"day_{days_diff}"
+                            original_shift_for_date = entry_data["original_data"].get(day_key, "").strip()
+
+                        # Determine if this is a manual override
+                        is_manual_override = (
+                            original_shift_for_date and
+                            original_shift_for_date != entry_data["shift_code"] and
+                            original_shift_for_date != "" and
+                            entry_data["shift_code"] != ""
                         )
 
-                        # Add replacement info to original_data
-                        if existing_entry.original_data:
-                            existing_entry.original_data["replaced_by_submission"] = str(entry_data["roster_submission_id"])
-                            existing_entry.original_data["replaced_at"] = datetime.now(timezone.utc).isoformat()
+                        if is_manual_override:
+                            print(f"🔄 Manual override detected for {entry_data['employee_id']} on {entry_data['roster_date']}: {original_shift_for_date} -> {entry_data['shift_code']}")
+
+                            # Create ONLY the override entry, but store original planned shift info
+                            entry_data["is_manual_override"] = True
+
+                            # Add comprehensive override metadata to original_data
+                            if entry_data["original_data"]:
+                                entry_data["original_data"]["is_override"] = True
+                                entry_data["original_data"]["original_planned_shift"] = original_shift_for_date
+                                entry_data["original_data"]["final_assigned_shift"] = entry_data["shift_code"]
+                                entry_data["original_data"]["override_reason"] = "Manual adjustment during roster processing"
+                                entry_data["original_data"]["override_detected_at"] = datetime.now(timezone.utc).isoformat()
+
+                            print(f"➕ Creating manual override entry: {original_shift_for_date} -> {entry_data['shift_code']}")
+                            override_entry = RosterEntry(**entry_data)
+                            self.db.add(override_entry)
+                            created_count += 1
+
                         else:
-                            existing_entry.original_data = {
-                                "replaced_by_submission": str(entry_data["roster_submission_id"]),
-                                "replaced_at": datetime.now(timezone.utc).isoformat(),
-                            }
+                            # Regular entry, no override detected
+                            print(f"➕ Creating regular entry for employee {entry_data['employee_id']} on {entry_data['roster_date']}")
+                            entry_data["is_manual_override"] = False
+                            new_entry = RosterEntry(**entry_data)
+                            self.db.add(new_entry)
+                            created_count += 1
 
-                        # Set effective_to to the day before the new entry's effective_from
-                        # This ensures no gaps and proper temporal succession
-                        new_entry_effective_from = entry_data.get("effective_from", entry_data["roster_date"])
-                        if isinstance(new_entry_effective_from, str):
-                            new_entry_effective_from = datetime.fromisoformat(new_entry_effective_from).date()
-                        existing_entry.effective_to = new_entry_effective_from - timedelta(days=1)
-                        existing_entry.updated_at = datetime.now(timezone.utc)
-                        updated_count += 1
-
-                    # Check if this entry represents a manual override by comparing
-                    # the current shift_code with what was originally in the data
-                    original_shift_for_date = None
-                    if entry_data.get("original_data"):
-                        # Calculate which day this roster_date corresponds to
-                        roster_start = entry_data.get("effective_from", entry_data["roster_date"])
-                        if isinstance(roster_start, str):
-                            roster_start = datetime.fromisoformat(roster_start).date()
-
-                        days_diff = (entry_data["roster_date"] - roster_start).days + 1
-                        day_key = f"day_{days_diff}"
-                        original_shift_for_date = entry_data["original_data"].get(day_key, "").strip()
-
-                    # Determine if this is a manual override
-                    is_manual_override = (
-                        original_shift_for_date and
-                        original_shift_for_date != entry_data["shift_code"] and
-                        original_shift_for_date != "" and
-                        entry_data["shift_code"] != ""
-                    )
-
-                    if is_manual_override:
-                        print(f"🔄 Manual override detected for {entry_data['employee_id']} on {entry_data['roster_date']}: {original_shift_for_date} -> {entry_data['shift_code']}")
-
-                        # Create original planned entry first
-                        original_entry_data = entry_data.copy()
-                        original_entry_data["shift_code"] = original_shift_for_date
-
-                        # Look up the original shift ID
-                        original_shift_uuid = None
-                        if original_shift_for_date and original_shift_for_date not in ["WO", "Holiday", ""]:
-                            original_shift_result = await self.db.execute(
-                                select(Shift.id).where(Shift.code == original_shift_for_date)
-                            )
-                            original_shift_uuid = original_shift_result.scalar_one_or_none()
-
-                        original_entry_data["shift_id"] = original_shift_uuid
-                        original_entry_data["is_manual_override"] = False
-                        original_entry_data["is_week_off"] = original_shift_for_date == "WO"
-                        original_entry_data["is_holiday"] = original_shift_for_date == "Holiday"
-
-                        # Set effective period for original entry (ends just before override)
-                        original_entry_data["effective_to"] = entry_data["roster_date"] - timedelta(days=1)
-
-                        # Add override tracking to original_data
-                        if original_entry_data["original_data"]:
-                            original_entry_data["original_data"]["overridden_by_submission"] = str(entry_data["roster_submission_id"])
-                            original_entry_data["original_data"]["overridden_at"] = datetime.now(timezone.utc).isoformat()
-                            original_entry_data["original_data"]["original_planned_shift"] = original_shift_for_date
-                            original_entry_data["original_data"]["override_to_shift"] = entry_data["shift_code"]
-
-                        print(f"➕ Creating original planned entry: {original_shift_for_date}")
-                        original_entry = RosterEntry(**original_entry_data)
-                        self.db.add(original_entry)
-                        created_count += 1
-
-                        # Now create the override entry
-                        entry_data["is_manual_override"] = True
-
-                        # Add override metadata to original_data
-                        if entry_data["original_data"]:
-                            entry_data["original_data"]["is_override"] = True
-                            entry_data["original_data"]["original_planned_shift"] = original_shift_for_date
-                            entry_data["original_data"]["override_reason"] = "Manual adjustment during roster processing"
-                            entry_data["original_data"]["overridden_from_submission"] = str(entry_data["roster_submission_id"])
-
-                        print(f"➕ Creating manual override entry: {entry_data['shift_code']}")
-                        override_entry = RosterEntry(**entry_data)
-                        self.db.add(override_entry)
-                        created_count += 1
-
-                    else:
-                        # Regular entry, no override detected
-                        print(f"➕ Creating regular entry for employee {entry_data['employee_id']} on {entry_data['roster_date']}")
-                        entry_data["is_manual_override"] = False
-                        new_entry = RosterEntry(**entry_data)
-                        self.db.add(new_entry)
-                        created_count += 1
+                    except Exception as e:
+                        print(f"❌ Error creating entry {i+1} for employee {entry_data.get('employee_id')} on {entry_data.get('roster_date')}: {str(e)}")
+                        failed_entries += 1
+                        successful_entries -= 1  # Adjust count since we added it earlier
+                        # Continue processing other entries
+                        continue
 
                 await self.db.commit()
                 print(
@@ -1654,6 +1634,197 @@ class RosterService(BaseService[RosterSubmission]):
                     violations.append(violation)
 
         return violations
+
+    # Roster Precedence Logic (TDD Implementation)
+
+    async def get_active_roster_entry(
+        self, employee_id: UUID, target_date: date
+    ) -> RosterEntry | None:
+        """
+        Get the active (highest priority) roster entry for an employee on a specific date.
+
+        Precedence rules:
+        1. Manual assignments (is_manual_override = True) take priority over roster uploads
+        2. Among entries of same type, latest created_at wins
+        3. Only processed entries are considered
+        """
+        result = await self.db.execute(
+            select(RosterEntry)
+            .options(
+                selectinload(RosterEntry.shift),
+                selectinload(RosterEntry.location),
+                selectinload(RosterEntry.roster_submission),
+            )
+            .where(
+                and_(
+                    RosterEntry.employee_id == employee_id,
+                    RosterEntry.roster_date == target_date,
+                    RosterEntry.is_processed == True,
+                )
+            )
+            .order_by(
+                # Priority 1: Manual overrides first
+                RosterEntry.is_manual_override.desc(),
+                # Priority 2: Latest creation time
+                RosterEntry.created_at.desc(),
+            )
+            .limit(1)
+        )
+
+        return result.scalar_one_or_none()
+
+    async def get_roster_history(
+        self, employee_id: UUID, target_date: date
+    ) -> dict[str, Any]:
+        """
+        Get complete roster assignment history for an employee on a specific date.
+        Shows all assignments made over time with their precedence.
+        """
+        # Get all entries for this employee and date, ordered chronologically
+        result = await self.db.execute(
+            select(RosterEntry)
+            .options(
+                selectinload(RosterEntry.shift),
+                selectinload(RosterEntry.roster_submission)
+                .selectinload(RosterSubmission.submitted_by),
+            )
+            .where(
+                and_(
+                    RosterEntry.employee_id == employee_id,
+                    RosterEntry.roster_date == target_date,
+                )
+            )
+            .order_by(RosterEntry.created_at.asc())
+        )
+
+        all_entries = result.scalars().all()
+
+        # Get active entry using precedence logic
+        active_entry = await self.get_active_roster_entry(employee_id, target_date)
+
+        # Format history entries
+        history_entries = []
+        for entry in all_entries:
+            history_entries.append({
+                "id": str(entry.id),
+                "shift_id": str(entry.shift_id) if entry.shift_id else None,
+                "shift_code": entry.shift_code,
+                "shift_name": entry.shift.name if entry.shift else None,
+                "is_manual_override": entry.is_manual_override,
+                "created_at": entry.created_at,
+                "submission_title": entry.roster_submission.title if entry.roster_submission else None,
+                "is_active": entry.id == active_entry.id if active_entry else False,
+            })
+
+        return {
+            "active_assignment": {
+                "id": str(active_entry.id),
+                "shift_id": str(active_entry.shift_id) if active_entry.shift_id else None,
+                "shift_code": active_entry.shift_code,
+                "shift_name": active_entry.shift.name if active_entry.shift else None,
+                "is_manual_override": active_entry.is_manual_override,
+                "created_at": active_entry.created_at,
+            } if active_entry else None,
+            "all_assignments": history_entries,
+            "total_changes": len(history_entries),
+        }
+
+    async def get_employee_schedule_data(
+        self, employee_id: UUID, month: int, year: int
+    ) -> list[dict]:
+        """
+        Get employee schedule data for a month with proper precedence handling.
+        This is used by the schedule API to return the correct active shifts.
+        """
+        # Calculate date range (21st of previous month to 20th of target month)
+        if month == 1:
+            prev_month, prev_year = 12, year - 1
+        else:
+            prev_month, prev_year = month - 1, year
+
+        start_date = date(prev_year, prev_month, 21)
+        end_date = date(year, month, 20)
+
+        # Get all roster entries for this period
+        result = await self.db.execute(
+            select(RosterEntry, Shift)
+            .outerjoin(Shift, RosterEntry.shift_id == Shift.id)
+            .where(
+                and_(
+                    RosterEntry.employee_id == employee_id,
+                    RosterEntry.roster_date >= start_date,
+                    RosterEntry.roster_date <= end_date,
+                    RosterEntry.is_processed == True,
+                )
+            )
+            .order_by(RosterEntry.roster_date, RosterEntry.created_at)
+        )
+
+        all_entries = result.all()
+
+        # Group entries by date and apply precedence logic
+        entries_by_date = {}
+        for entry, shift in all_entries:
+            roster_date = entry.roster_date
+            if roster_date not in entries_by_date:
+                entries_by_date[roster_date] = []
+            entries_by_date[roster_date].append((entry, shift))
+
+        # Build schedule using precedence logic
+        schedule = []
+        current_date = start_date
+
+        while current_date <= end_date:
+            if current_date in entries_by_date:
+                # Apply precedence rules to get active entry
+                date_entries = entries_by_date[current_date]
+
+                # Sort by precedence: manual override first, then latest created_at
+                date_entries.sort(
+                    key=lambda x: (x[0].is_manual_override, x[0].created_at),
+                    reverse=True
+                )
+
+                active_entry, active_shift = date_entries[0]
+
+                shift_timings = None
+                if active_shift:
+                    shift_timings = f"{active_shift.start_time.strftime('%I:%M %p')} – {active_shift.calculated_end_time.strftime('%I:%M %p')}"
+
+                schedule.append({
+                    "date": current_date,
+                    "day_name": current_date.strftime("%a"),
+                    "day_number": current_date.day,
+                    "month_name": current_date.strftime("%B"),
+                    "shift_id": str(active_entry.shift_id) if active_entry.shift_id else None,
+                    "shift_code": active_entry.shift_code,
+                    "shift_name": active_shift.name if active_shift else active_entry.shift_code,
+                    "shift_timings": shift_timings,
+                    "is_week_off": active_entry.is_week_off,
+                    "is_holiday": active_entry.is_holiday,
+                    "is_working_day": not (active_entry.is_week_off or active_entry.is_holiday),
+                    "can_edit": current_date >= date.today(),
+                    "assigned_by": None,
+                    "assigned_at": active_entry.created_at,
+                    "notes": None,
+                })
+            else:
+                # No roster entry
+                schedule.append({
+                    "date": current_date,
+                    "day_name": current_date.strftime("%a"),
+                    "day_number": current_date.day,
+                    "month_name": current_date.strftime("%B"),
+                    "shift_code": None,
+                    "shift_name": "No Schedule",
+                    "is_week_off": False,
+                    "is_working_day": False,
+                    "can_edit": current_date >= date.today(),
+                })
+
+            current_date += timedelta(days=1)
+
+        return schedule
 
     # Roster Override Methods
 

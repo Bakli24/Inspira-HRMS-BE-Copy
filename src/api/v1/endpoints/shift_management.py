@@ -464,7 +464,7 @@ async def get_employee_shift_schedule_for_management(
     # End date is 20th of target month
     end_date = date(year, month, 20)
 
-    # Get roster entries for this period
+    # Get roster entries with precedence logic applied
     roster_result = await db.execute(
         select(RosterEntry, Shift)
         .outerjoin(Shift, RosterEntry.shift_id == Shift.id)
@@ -473,18 +473,32 @@ async def get_employee_shift_schedule_for_management(
                 RosterEntry.employee_id == employee_uuid,
                 RosterEntry.roster_date >= start_date,
                 RosterEntry.roster_date <= end_date,
+                RosterEntry.is_processed == True,
             )
         )
         .order_by(RosterEntry.roster_date)
     )
 
-    roster_entries = roster_result.all()
+    all_roster_entries = roster_result.all()
 
-    # Create lookup dict for roster entries
+    # Group entries by date and apply precedence logic
+    entries_by_date = {}
+    for entry, shift in all_roster_entries:
+        roster_date = entry.roster_date
+        if roster_date not in entries_by_date:
+            entries_by_date[roster_date] = []
+        entries_by_date[roster_date].append((entry, shift))
+
+    # Create lookup dict using precedence logic
     roster_dict = {}
-    for entry_data in roster_entries:
-        entry, shift = entry_data
-        roster_dict[entry.roster_date] = (entry, shift)
+    for roster_date, date_entries in entries_by_date.items():
+        # Apply precedence: manual override first, then latest created_at
+        date_entries.sort(
+            key=lambda x: (x[0].is_manual_override, x[0].created_at),
+            reverse=True
+        )
+        # Use the highest priority entry
+        roster_dict[roster_date] = date_entries[0]
 
     # Generate schedule for each day
     schedule = []
