@@ -38,7 +38,7 @@ class ShiftValidationService:
     GENERAL_SHIFT = "General"
 
     # Special shift codes that should not allow punching
-    NON_WORK_SHIFTS = ["WO", "Holiday", "Comp OFF"]
+    NON_WORK_SHIFTS = ["WO", "Holiday", "Comp OFF", "PH", "Public Holiday"]
 
     @classmethod
     def validate_punch_in(

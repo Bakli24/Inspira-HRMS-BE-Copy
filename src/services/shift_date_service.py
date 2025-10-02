@@ -27,6 +27,18 @@ class ShiftDateService:
     # Rollover times
     REGULAR_SHIFT_ROLLOVER = time(0, 0)  # Midnight - 12:00 AM
     NIGHT_SHIFT_ROLLOVER = time(12, 0)  # Noon - 12:00 PM
+    PH_WO_SHIFT_ROLLOVER = time(7, 0)  # 7:00 AM - Special rollover for PH/WO shifts
+
+    # Non-working day shift codes that need special rollover
+    NON_WORKING_SHIFT_CODES = ["PH", "WO", "Public Holiday"]
+
+    @classmethod
+    def _is_ph_wo_shift(cls, shift: Optional[Shift]) -> bool:
+        """Check if shift is a PH or WO shift that needs special rollover logic"""
+        if not shift:
+            return False
+        return (shift.code in cls.NON_WORKING_SHIFT_CODES or
+                shift.name in cls.NON_WORKING_SHIFT_CODES)
 
     @classmethod
     def calculate_shift_date(
@@ -70,8 +82,18 @@ class ShiftDateService:
         if not shift:
             return current_date
 
+        # Special handling for PH/WO shifts - rollover at 7:00 AM
+        if cls._is_ph_wo_shift(shift):
+            # PH/WO shift rollover at 7:00 AM in employee's timezone
+            if current_time < cls.PH_WO_SHIFT_ROLLOVER:
+                # It's before 7:00 AM, so this punch belongs to previous day's PH/WO shift
+                return current_date - timedelta(days=1)
+            else:
+                # It's after 7:00 AM, so this punch belongs to today's PH/WO shift
+                return current_date
+
         # For night shifts (overnight shifts)
-        if shift.is_overnight:
+        elif shift.is_overnight:
             # Night shift rollover at noon (12:00 PM) in employee's timezone
             if current_time < cls.NIGHT_SHIFT_ROLLOVER:
                 # It's before noon, so this punch belongs to previous day's night shift
@@ -109,10 +131,15 @@ class ShiftDateService:
         local_time_only = local_time.time()
 
         # Step 1: Check both current date and previous date for roster entries
-        # CRITICAL FIX: For times before noon, check previous day's night shift FIRST
+        # Enhanced logic to handle different rollover times
         potential_dates = []
-        if local_time_only < cls.NIGHT_SHIFT_ROLLOVER:
-            # Before noon - prioritize previous day's night shift
+
+        if local_time_only < cls.PH_WO_SHIFT_ROLLOVER:
+            # Before 7:00 AM - check previous day's PH/WO shifts FIRST, then night shifts
+            potential_dates.append(local_date - timedelta(days=1))
+            potential_dates.append(local_date)
+        elif local_time_only < cls.NIGHT_SHIFT_ROLLOVER:
+            # Between 7:00 AM and noon - prioritize previous day's night shift, current day's PH/WO
             potential_dates.append(local_date - timedelta(days=1))
             potential_dates.append(local_date)
         else:
@@ -185,8 +212,18 @@ class ShiftDateService:
         if not shift:
             return current_date
 
+        # Special handling for PH/WO shifts - rollover at 7:00 AM
+        if cls._is_ph_wo_shift(shift):
+            # PH/WO shift rollover at 7:00 AM
+            if current_time < cls.PH_WO_SHIFT_ROLLOVER:
+                # It's before 7:00 AM, so this punch belongs to previous day's PH/WO shift
+                return current_date - timedelta(days=1)
+            else:
+                # It's after 7:00 AM, so this punch belongs to today's PH/WO shift
+                return current_date
+
         # For night shifts (overnight shifts)
-        if shift.is_overnight:
+        elif shift.is_overnight:
             # Night shift rollover at noon (12:00 PM) in local time
             if current_time < cls.NIGHT_SHIFT_ROLLOVER:
                 # It's before noon, so this punch belongs to previous day's night shift
@@ -251,11 +288,15 @@ class ShiftDateService:
             local_date = punch_time.date()
             local_time = punch_time.time()
 
-        # We need to check both current date and previous date for night shifts (using local time)
-        # CRITICAL FIX: For times before noon, check previous day's night shift FIRST
+        # Enhanced logic to handle different rollover times (PH/WO: 7AM, Night: 12PM, Regular: 12AM)
         potential_dates = []
-        if local_time < cls.NIGHT_SHIFT_ROLLOVER:
-            # Before noon - prioritize previous day's night shift
+
+        if local_time < cls.PH_WO_SHIFT_ROLLOVER:
+            # Before 7:00 AM - check previous day's PH/WO shifts FIRST, then night shifts
+            potential_dates.append(local_date - timedelta(days=1))
+            potential_dates.append(local_date)
+        elif local_time < cls.NIGHT_SHIFT_ROLLOVER:
+            # Between 7:00 AM and noon - prioritize previous day's night shift, current day's PH/WO
             potential_dates.append(local_date - timedelta(days=1))
             potential_dates.append(local_date)
         else:
@@ -372,6 +413,9 @@ class ShiftDateService:
             "Evening": {"start_time": time(17, 0), "duration": 8.0, "is_overnight": True},
             "Night": {"start_time": time(21, 0), "duration": 10.0, "is_overnight": True},
             "General": {"start_time": time(9, 0), "duration": 8.0, "is_overnight": False},
+            "PH": {"start_time": time(0, 0), "duration": 24.0, "is_overnight": False},  # PH shift - special rollover
+            "WO": {"start_time": time(0, 0), "duration": 24.0, "is_overnight": False},  # WO shift - special rollover
+            "Public Holiday": {"start_time": time(0, 0), "duration": 24.0, "is_overnight": False},  # PH shift - special rollover
         }
 
         definition = shift_definitions.get(shift_code, shift_definitions["General"])
@@ -420,7 +464,14 @@ class ShiftDateService:
             end_datetime = datetime.combine(shift_date + timedelta(days=1), time(0, 0))
             return start_datetime, end_datetime
 
-        if shift.is_overnight:
+        if cls._is_ph_wo_shift(shift):
+            # PH/WO shift: rollover is at 7:00 AM, so valid range is from 7:00 AM of shift_date to 7:00 AM of next day
+            start_datetime = datetime.combine(shift_date, cls.PH_WO_SHIFT_ROLLOVER)
+            end_datetime = datetime.combine(
+                shift_date + timedelta(days=1), cls.PH_WO_SHIFT_ROLLOVER
+            )
+            return start_datetime, end_datetime
+        elif shift.is_overnight:
             # Night shift: starts on shift_date evening, ends next day morning
             # But rollover is at noon, so valid range is from noon of shift_date to noon of next day
             start_datetime = datetime.combine(shift_date, cls.NIGHT_SHIFT_ROLLOVER)
@@ -445,21 +496,38 @@ class ShiftDateService:
         shift_date = cls.calculate_shift_date(punch_time, shift)
         punch_date = punch_time.date()
 
+        # Determine shift type and rollover logic
+        if shift and cls._is_ph_wo_shift(shift):
+            shift_type = "ph_wo"
+            rollover_time = cls.PH_WO_SHIFT_ROLLOVER.strftime("%H:%M")
+        elif shift and shift.is_overnight:
+            shift_type = "night"
+            rollover_time = cls.NIGHT_SHIFT_ROLLOVER.strftime("%H:%M")
+        else:
+            shift_type = "regular"
+            rollover_time = cls.REGULAR_SHIFT_ROLLOVER.strftime("%H:%M")
+
         explanation = {
             "punch_time": punch_time.isoformat(),
             "punch_date": punch_date.isoformat(),
             "calculated_shift_date": shift_date.isoformat(),
-            "shift_type": "night" if (shift and shift.is_overnight) else "regular",
-            "rollover_time": (
-                cls.NIGHT_SHIFT_ROLLOVER.strftime("%H:%M")
-                if (shift and shift.is_overnight)
-                else cls.REGULAR_SHIFT_ROLLOVER.strftime("%H:%M")
-            ),
+            "shift_type": shift_type,
+            "rollover_time": rollover_time,
             "date_adjusted": shift_date != punch_date,
             "explanation": "",
         }
 
-        if shift and shift.is_overnight:
+        # Generate explanation based on shift type
+        if shift and cls._is_ph_wo_shift(shift):
+            if punch_time.time() < cls.PH_WO_SHIFT_ROLLOVER:
+                explanation["explanation"] = (
+                    f"PH/WO shift punch before {cls.PH_WO_SHIFT_ROLLOVER.strftime('%H:%M')} belongs to previous day's shift"
+                )
+            else:
+                explanation["explanation"] = (
+                    f"PH/WO shift punch after {cls.PH_WO_SHIFT_ROLLOVER.strftime('%H:%M')} belongs to today's shift"
+                )
+        elif shift and shift.is_overnight:
             if punch_time.time() < cls.NIGHT_SHIFT_ROLLOVER:
                 explanation["explanation"] = (
                     f"Night shift punch before {cls.NIGHT_SHIFT_ROLLOVER.strftime('%H:%M')} belongs to previous day's shift"
