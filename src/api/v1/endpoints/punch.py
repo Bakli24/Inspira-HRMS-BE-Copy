@@ -72,7 +72,7 @@ async def build_shift_info(
 
         roster_data = roster_result.first()
     except Exception as e:
-        print(f"Error fetching roster data: {e}")
+        # print(f"Error fetching roster data: {e}")
         return None
 
     if roster_data:
@@ -439,7 +439,7 @@ async def get_punch_status(
             )
             debug_source = f"client timezone: {client_timezone}, local_time: {local_time}"
         except Exception as e:
-            print(f"⚠️ Error with client timezone calculation: {e}, falling back to UTC")
+            # # print(f"⚠️ Error with client timezone calculation: {e}, falling back to UTC")
             shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
                 current_user.id, current_time, session
             )
@@ -452,16 +452,16 @@ async def get_punch_status(
             )
             debug_source = "server UTC (no client timezone provided)"
         except Exception as e:
-            print(f"⚠️ Error in shift date calculation: {e}, using current date as fallback")
+            # # print(f"⚠️ Error in shift date calculation: {e}, using current date as fallback")
             shift_date = current_time.date()
             shift = None
             shift_mapping_id = None
             debug_source = f"fallback to current date due to error: {e}"
 
-    print(f"🐛 STATUS DEBUG - Employee: {current_user.employee_id}")
-    print(f"🐛 Server UTC time: {current_time}")
-    print(f"🐛 Calculated shift date: {shift_date}")
-    print(f"🐛 Calculation source: {debug_source}")
+    # # print(f"🐛 STATUS DEBUG - Employee: {current_user.employee_id}")
+    # # print(f"🐛 Server UTC time: {current_time}")
+    # # print(f"🐛 Calculated shift date: {shift_date}")
+    # # print(f"🐛 Calculation source: {debug_source}")
 
     # Get punch record for calculated shift date (with error handling)
     punch_record = None
@@ -469,7 +469,8 @@ async def get_punch_status(
         punch_record = await get_punch_record_for_shift_date(current_user.id, shift_date, session)
     except Exception as e:
         # Punch records table may not exist yet
-        print(f"Warning: Could not fetch punch record: {e}")
+        # # print(f"Warning: Could not fetch punch record: {e}")
+        pass
 
     # FIXED: Use the shift object already found by ShiftDateService instead of re-querying
     # This ensures we use the correct shift with proper rollover logic
@@ -493,26 +494,26 @@ async def get_punch_status(
                 is_week_off=False,  # This would need to be checked from roster if needed
                 roster_location=None,  # This would need to be fetched from roster if needed
             )
-            print(f"✅ STATUS FIX: Using shift from ShiftDateService: {shift.name} for date {shift_date}")
+            # # print(f"✅ STATUS FIX: Using shift from ShiftDateService: {shift.name} for date {shift_date}")
         except Exception as e:
-            print(f"Warning: Could not create shift info from ShiftDateService shift: {e}")
+            # # print(f"Warning: Could not create shift info from ShiftDateService shift: {e}")
             # Fallback to build_shift_info if conversion fails
             try:
                 from src.db.database import AsyncSessionLocal
                 async with AsyncSessionLocal() as fresh_session:
                     shift_info = await build_shift_info(current_user.id, shift_date, fresh_session)
             except Exception as fallback_e:
-                print(f"Warning: Fallback build_shift_info also failed: {fallback_e}")
+                # # print(f"Warning: Fallback build_shift_info also failed: {fallback_e}")
                 shift_info = None
     else:
-        print(f"⚠️ STATUS DEBUG: No shift found by ShiftDateService, trying build_shift_info fallback")
+        # # print(f"⚠️ STATUS DEBUG: No shift found by ShiftDateService, trying build_shift_info fallback")
         # Fallback to original logic if ShiftDateService didn't find a shift
         try:
             from src.db.database import AsyncSessionLocal
             async with AsyncSessionLocal() as fresh_session:
                 shift_info = await build_shift_info(current_user.id, shift_date, fresh_session)
         except Exception as e:
-            print(f"Warning: Could not fetch shift info via build_shift_info: {e}")
+            # # print(f"Warning: Could not fetch shift info via build_shift_info: {e}")
             shift_info = None
 
     # Get work location (with error handling)
@@ -522,7 +523,8 @@ async def get_punch_status(
         async with AsyncSessionLocal() as fresh_session:
             work_location = await get_employee_work_location(current_user.id, fresh_session)
     except Exception as e:
-        print(f"Warning: Could not fetch work location: {e}")
+        # # print(f"Warning: Could not fetch work location: {e}")
+        pass
 
     # Calculate today's total hours
     today_total_hours = None
@@ -535,7 +537,8 @@ async def get_punch_status(
         try:
             current_punch_record = await create_punch_record_response(punch_record, session)
         except Exception as e:
-            print(f"Warning: Could not create punch record response: {e}")
+            # # print(f"Warning: Could not create punch record response: {e}")
+            pass
 
     # Prepare response
     response = PunchStatusResponse(
@@ -700,20 +703,20 @@ async def punch_in(
     if punch_request.local_time and validated_timezone:
         # Use the client-provided local time directly for calendar date
         calendar_date = punch_request.local_time.date()
-        print(f"🐛 Using client local_time for calendar date: {calendar_date}")
+        # # print(f"🐛 Using client local_time for calendar date: {calendar_date}")
     else:
         # Fallback to converting server punch_time to employee timezone
         employee_timezone_obj = TimezoneService.get_timezone_by_name(validated_timezone)
         employee_local_punch_time = TimezoneService.convert_utc_to_employee_timezone(punch_time, employee_timezone_obj)
         calendar_date = employee_local_punch_time.date()
-        print(f"🐛 Using server punch_time for calendar date: {calendar_date}")
+        # # print(f"🐛 Using server punch_time for calendar date: {calendar_date}")
 
-    print(f"🐛 PUNCH IN DEBUG - Employee: {current_user.employee_id}")
-    print(f"🐛 Punch time: {punch_time}")
-    print(f"🐛 Calendar date: {calendar_date}")
-    print(f"🐛 Calculated shift date: {shift_date}")
-    print(f"🐛 Shift info: {shift.name if shift else 'No shift'}")
-    print(f"🐛 Debug: {debug_info}")
+    # print(f"🐛 PUNCH IN DEBUG - Employee: {current_user.employee_id}")
+    # print(f"🐛 Punch time: {punch_time}")
+    # print(f"🐛 Calendar date: {calendar_date}")
+    # print(f"🐛 Calculated shift date: {shift_date}")
+    # print(f"🐛 Shift info: {shift.name if shift else 'No shift'}")
+    # print(f"🐛 Debug: {debug_info}")
 
     # Check if already punched in for this calendar date
     existing_punch = await get_punch_record_for_calendar_date(current_user.id, calendar_date, session)
@@ -755,12 +758,12 @@ async def punch_in(
                 location_warning = (
                     f"⚠️ TIMING WARNING: {message}. Punch allowed for new system setup."
                 )
-                print(f"⚠️ PUNCH TIMING WARNING - {message}")
+                # # print(f"⚠️ PUNCH TIMING WARNING - {message}")
             elif validation_result == ShiftValidationResult.TOO_LATE:
                 location_warning = (
                     f"⚠️ TIMING WARNING: {message}. Punch allowed for new system setup."
                 )
-                print(f"⚠️ PUNCH TIMING WARNING - {message}")
+                # # print(f"⚠️ PUNCH TIMING WARNING - {message}")
 
         if validation_result == ShiftValidationResult.NON_WORKING_DAY_ALLOWED:
             # Add warning for non-working day punch
@@ -790,9 +793,10 @@ async def punch_in(
     # Set shift mapping ID (fix for null shift_mapping_id issue)
     if shift_mapping_id:
         punch_record.shift_mapping_id = shift_mapping_id
-        print(f"🐛 Set shift_mapping_id: {shift_mapping_id}")
+        # # print(f"🐛 Set shift_mapping_id: {shift_mapping_id}")
     else:
-        print("🐛 No shift mapping ID found - shift from roster or no shift")
+        pass
+        # # print("🐛 No shift mapping ID found - shift from roster or no shift")
 
     # Set expected location and validate
     if work_location and work_location.latitude and work_location.longitude:
@@ -871,7 +875,7 @@ async def punch_in(
     # Commit the transaction
     await session.commit()
 
-    print(f"✅ PUNCH IN SUCCESS - Saved with shift date: {shift_date}")
+    # # print(f"✅ PUNCH IN SUCCESS - Saved with shift date: {shift_date}")
     return await create_punch_record_response(saved_punch, session, location_warning)
 
 
@@ -915,10 +919,10 @@ async def punch_out(
         )
         debug_info = ShiftDateService.explain_shift_date_calculation(punch_time, shift)
 
-    print(f"🐛 PUNCH OUT DEBUG - Employee: {current_user.employee_id}")
-    print(f"🐛 Punch time: {punch_time}")
-    print(f"🐛 Calculated shift date: {shift_date}")
-    print(f"🐛 Debug: {debug_info}")
+    # print(f"🐛 PUNCH OUT DEBUG - Employee: {current_user.employee_id}")
+    # print(f"🐛 Punch time: {punch_time}")
+    # print(f"🐛 Calculated shift date: {shift_date}")
+    # print(f"🐛 Debug: {debug_info}")
 
     # For punch-out, find the most recent punch-in record without punch-out for the current shift date
     # This handles overnight shifts correctly and filters by shift date
@@ -932,9 +936,9 @@ async def punch_out(
 
     # TIMEZONE FIX: Detect and correct negative duration issues
     if punch_record.punch_in and punch_time <= punch_record.punch_in:
-        print("🚨 TIMEZONE_FIX: Detected potential timezone issue!")
-        print(f"   punch_in: {punch_record.punch_in}")
-        print(f"   punch_out (original): {punch_time}")
+        # print("🚨 TIMEZONE_FIX: Detected potential timezone issue!")
+        # print(f"   punch_in: {punch_record.punch_in}")
+        # print(f"   punch_out (original): {punch_time}")
 
         # If punch_out is earlier than punch_in, assume client sent local time instead of UTC
         # Get employee timezone and correct the conversion
@@ -956,20 +960,20 @@ async def punch_out(
 
                 corrected_punch_time = local_time.astimezone(timezone.utc)
 
-                print(f"   punch_out (corrected): {corrected_punch_time}")
-                print(f"   Employee timezone: {employee_timezone}")
+                # print(f"   punch_out (corrected): {corrected_punch_time}")
+                # print(f"   Employee timezone: {employee_timezone}")
 
                 # Only use corrected time if it makes sense (after punch_in)
                 if corrected_punch_time > punch_record.punch_in:
                     punch_time = corrected_punch_time
-                    print("   ✅ Using corrected punch_out time")
+                    # # print("   ✅ Using corrected punch_out time")
                 else:
-                    print("   ⚠️ Corrected time still invalid, using server time")
+                    # # print("   ⚠️ Corrected time still invalid, using server time")
                     punch_time = datetime.now(timezone.utc)
 
             except Exception as e:
-                print(f"   ❌ Timezone correction failed: {e}")
-                print("   ⚠️ Using server time as fallback")
+                # # print(f"   ❌ Timezone correction failed: {e}")
+                # # print("   ⚠️ Using server time as fallback")
                 punch_time = datetime.now(timezone.utc)
 
     if punch_record.punch_out:
@@ -995,23 +999,23 @@ async def punch_out(
             if validation_result == ShiftValidationResult.TOO_EARLY:
                 # Even in strict mode, allow early punch out with warning
                 punch_record.validation_notes = f"Early punch out warning: {message}"
-                print(f"⚠️ EARLY PUNCH OUT WARNING - {message}")
+                # # print(f"⚠️ EARLY PUNCH OUT WARNING - {message}")
             elif validation_result == ShiftValidationResult.TOO_LATE:
                 # For very late punch out, could block in strict mode, but allow with warning for now
                 punch_record.validation_notes = f"Late punch out warning: {message}"
-                print(f"⚠️ LATE PUNCH OUT WARNING - {message}")
+                # # print(f"⚠️ LATE PUNCH OUT WARNING - {message}")
         else:
             # Lenient mode - allow with warnings for punch out
             if validation_result == ShiftValidationResult.TOO_EARLY:
                 punch_record.validation_notes = (
                     f"⚠️ TIMING WARNING: Early punch out - {message}. Allowed for new system setup."
                 )
-                print(f"⚠️ PUNCH OUT TIMING WARNING - Early: {message}")
+                # # print(f"⚠️ PUNCH OUT TIMING WARNING - Early: {message}")
             elif validation_result == ShiftValidationResult.TOO_LATE:
                 punch_record.validation_notes = (
                     f"⚠️ TIMING WARNING: Late punch out - {message}. Allowed for new system setup."
                 )
-                print(f"⚠️ PUNCH OUT TIMING WARNING - Late: {message}")
+                # # print(f"⚠️ PUNCH OUT TIMING WARNING - Late: {message}")
 
     # Update punch out details
     punch_record.punch_out = punch_time
@@ -1050,15 +1054,15 @@ async def punch_out(
             punch_record.overtime_hours = Decimal("0.00")
 
     # Check for comp off eligibility if work was done on WO shift or public holiday (use shift date)
-    print("🚫 COMP_OFF_DEBUG: Starting comp-off eligibility check...")
-    print(f"🚫 COMP_OFF_DEBUG: Total hours worked: {punch_record.total_hours}")
-    print("🚫 COMP_OFF_DEBUG: Minimum required: 4.0 hours")
-    print(
-        f"🚫 COMP_OFF_DEBUG: Meets hour requirement: {punch_record.total_hours and punch_record.total_hours >= Decimal('4.0')}"
-    )
+    # print("🚫 COMP_OFF_DEBUG: Starting comp-off eligibility check...")
+    # print(f"🚫 COMP_OFF_DEBUG: Total hours worked: {punch_record.total_hours}")
+    # print("🚫 COMP_OFF_DEBUG: Minimum required: 4.0 hours")
+    # print(
+    #     f"🚫 COMP_OFF_DEBUG: Meets hour requirement: {punch_record.total_hours and punch_record.total_hours >= Decimal('4.0')}"
+    # )
 
     if punch_record.total_hours and punch_record.total_hours >= Decimal("4.0"):
-        print("🚫 COMP_OFF_DEBUG: ✅ Hour requirement met, checking work type...")
+        # # print("🚫 COMP_OFF_DEBUG: ✅ Hour requirement met, checking work type...")
         try:
             # Create comp off approval request using the new approval-based system
             from src.services.compoff_service import (
@@ -1070,7 +1074,7 @@ async def punch_out(
             is_wo_shift = False
             is_ph_shift = False
 
-            print("🚫 COMP_OFF_DEBUG: Checking roster entry for WO or PH shift...")
+            # # print("🚫 COMP_OFF_DEBUG: Checking roster entry for WO or PH shift...")
             roster_result = await session.execute(
                 select(RosterEntry)
                 .where(
@@ -1088,19 +1092,19 @@ async def punch_out(
                 # Check for WO shift code or PH shift code in roster
                 is_wo_shift = roster_entry.shift_code == "WO"
                 is_ph_shift = roster_entry.shift_code in ["PH", "Public Holiday", "Holiday"]
-                print(
-                    f"🚫 COMP_OFF_DEBUG: Roster found - shift_code: '{roster_entry.shift_code}', is_wo_shift: {is_wo_shift}, is_ph_shift: {is_ph_shift}"
-                )
+                # # print(
+                # #     f"🚫 COMP_OFF_DEBUG: Roster found - shift_code: '{roster_entry.shift_code}', is_wo_shift: {is_wo_shift}, is_ph_shift: {is_ph_shift}"
+                # # )
             else:
                 is_ph_shift = False
-                print(
-                    f"🚫 COMP_OFF_DEBUG: ❌ No roster entry found for employee {current_user.employee_id} on {shift_date}"
-                )
+                # # print(
+                # #     f"🚫 COMP_OFF_DEBUG: ❌ No roster entry found for employee {current_user.employee_id} on {shift_date}"
+                # # )
 
             # Determine work type and create comp-off approval request if eligible
-            print("🚫 COMP_OFF_DEBUG: Final eligibility check:")
-            print(f"  🚫 is_wo_shift: {is_wo_shift}")
-            print(f"  🚫 is_ph_shift: {is_ph_shift}")
+            # print("🚫 COMP_OFF_DEBUG: Final eligibility check:")
+            # print(f"  🚫 is_wo_shift: {is_wo_shift}")
+            # print(f"  🚫 is_ph_shift: {is_ph_shift}")
 
             # REQUIREMENT: Comp-off ONLY for WO or PH shifts mapped in roster (NOT for general public holidays)
             if is_wo_shift:
@@ -1113,13 +1117,13 @@ async def punch_out(
                 work_type = "REGULAR"
                 should_create_compoff = False
 
-            print(f"🚫 COMP_OFF_DEBUG: Work type determined: {work_type}")
-            print(f"🚫 COMP_OFF_DEBUG: Should create comp-off: {should_create_compoff}")
-            print(f"🚫 COMP_OFF_DEBUG: Eligibility criteria: (WO shift mapped: {is_wo_shift}) OR (PH shift mapped: {is_ph_shift})")
-            print(f"🚫 COMP_OFF_DEBUG: Grade eligibility will be checked in auto_generate_compoff_credit_request (M0, M1, M2, M3 only)")
+            # print(f"🚫 COMP_OFF_DEBUG: Work type determined: {work_type}")
+            # print(f"🚫 COMP_OFF_DEBUG: Should create comp-off: {should_create_compoff}")
+            # print(f"🚫 COMP_OFF_DEBUG: Eligibility criteria: (WO shift mapped: {is_wo_shift}) OR (PH shift mapped: {is_ph_shift})")
+            # print(f"🚫 COMP_OFF_DEBUG: Grade eligibility will be checked in auto_generate_compoff_credit_request (M0, M1, M2, M3 only)")
 
             if should_create_compoff:
-                print("🚫 COMP_OFF_DEBUG: ✅ Creating comp-off approval request...")
+                # # print("🚫 COMP_OFF_DEBUG: ✅ Creating comp-off approval request...")
                 # Convert punch times to datetime objects for the approval service
                 punch_in_dt = datetime.combine(shift_date, punch_record.punch_in.time())
                 punch_out_dt = datetime.combine(shift_date, punch_record.punch_out.time())
@@ -1135,10 +1139,10 @@ async def punch_out(
                         source_punch_id=punch_record.punch_id,
                     )
                 except Exception as e:
-                    print(f"Error creating compoff request: {e}")
+                    # # print(f"Error creating compoff request: {e}")
                     import traceback
 
-                    traceback.print_exc()
+                    # traceback.print_exc()
                     result = None
 
                 if result:
@@ -1154,13 +1158,13 @@ async def punch_out(
                         comp_off_type = work_type.lower().replace("_", " ")
 
                     punch_record.validation_notes = f"Comp-off approval request submitted: {credits} credit(s) for working {hours_worked}hrs on {comp_off_type}"
-                    print("🚫 COMP_OFF_DEBUG: ✅ SUCCESS! Comp-off approval request created:")
-                    print(f"  🚫 Employee: {current_user.employee_id}")
-                    print(f"  🚫 Date: {shift_date}")
-                    print(f"  🚫 Credits: {credits}")
-                    print(f"  🚫 Hours worked: {hours_worked}")
-                    print(f"  🚫 Work type: {comp_off_type}")
-                    print(f"  🚫 Result ID: {result.id}")
+                    # print("🚫 COMP_OFF_DEBUG: ✅ SUCCESS! Comp-off approval request created:")
+                    # print(f"  🚫 Employee: {current_user.employee_id}")
+                    # print(f"  🚫 Date: {shift_date}")
+                    # print(f"  🚫 Credits: {credits}")
+                    # print(f"  🚫 Hours worked: {hours_worked}")
+                    # print(f"  🚫 Work type: {comp_off_type}")
+                    # print(f"  🚫 Result ID: {result.id}")
                 else:
                     if work_type == "WO_SHIFT":
                         comp_off_type = "WO shift"
@@ -1170,26 +1174,28 @@ async def punch_out(
                         comp_off_type = work_type.lower().replace("_", " ")
 
                     punch_record.validation_notes = f"{comp_off_type.title()} work detected but comp-off request creation failed"
-                    print(
-                        f"🚫 COMP_OFF_DEBUG: ❌ FAILED! Comp-off request creation failed for {comp_off_type} work"
-                    )
+                    # print(
+                    #     f"🚫 COMP_OFF_DEBUG: ❌ FAILED! Comp-off request creation failed for {comp_off_type} work"
+                    # )
             else:
-                print(
-                    "🚫 COMP_OFF_DEBUG: ❌ NOT ELIGIBLE: No WO or PH shift mapped in roster, no comp-off will be created"
-                )
+                pass
+                # print(
+                #     "🚫 COMP_OFF_DEBUG: ❌ NOT ELIGIBLE: No WO or PH shift mapped in roster, no comp-off will be created"
+                # )
 
         except Exception as e:
-            print(f"🚫 COMP_OFF_DEBUG: ❌ EXCEPTION: Could not create comp off balance: {e}")
+            # print(f"🚫 COMP_OFF_DEBUG: ❌ EXCEPTION: Could not create comp off balance: {e}")
             import traceback
 
-            traceback.print_exc()
+            # traceback.print_exc()
             punch_record.validation_notes = f"Work detected - Comp off creation failed: {str(e)}"
     else:
-        print("🚫 COMP_OFF_DEBUG: ❌ NOT ELIGIBLE: Hours requirement not met")
-        if not punch_record.total_hours:
-            print("  🚫 Reason: No total_hours calculated")
-        else:
-            print(f"  🚫 Reason: {punch_record.total_hours} < 4.0 hours minimum")
+        pass
+        # print("🚫 COMP_OFF_DEBUG: ❌ NOT ELIGIBLE: Hours requirement not met")
+        # if not punch_record.total_hours:
+        #     print("  🚫 Reason: No total_hours calculated")
+        # else:
+        #     print(f"  🚫 Reason: {punch_record.total_hours} < 4.0 hours minimum")
 
     # Add audit log entry with location warning if applicable
     audit_details = {
@@ -1248,7 +1254,7 @@ async def punch_out(
     # Commit the transaction
     await session.commit()
 
-    print(f"✅ PUNCH OUT SUCCESS - Completed for shift date: {shift_date}")
+    # # print(f"✅ PUNCH OUT SUCCESS - Completed for shift date: {shift_date}")
     return await create_punch_record_response(punch_record, session, location_warning)
 
 
@@ -1381,14 +1387,14 @@ async def get_today_punch(
             current_user.id, current_time, session
         )
     except Exception as e:
-        print(f"⚠️ Error in shift date calculation: {e}, using current date as fallback")
+        # # print(f"⚠️ Error in shift date calculation: {e}, using current date as fallback")
         shift_date = current_time.date()
         shift = None
         shift_mapping_id = None
 
-    print(f"🐛 TODAY DEBUG - Employee: {current_user.employee_id}")
-    print(f"🐛 Current time: {current_time}")
-    print(f"🐛 Calculated shift date: {shift_date}")
+    # print(f"🐛 TODAY DEBUG - Employee: {current_user.employee_id}")
+    # print(f"🐛 Current time: {current_time}")
+    # print(f"🐛 Calculated shift date: {shift_date}")
 
     punch_record = await get_punch_record_for_shift_date(current_user.id, shift_date, session)
 
@@ -1435,9 +1441,9 @@ async def get_detailed_shift_info(
                 # Already timezone-aware, convert to the target timezone
                 localized_time = local_time.astimezone(local_tz)
             reference_time = localized_time.astimezone(timezone.utc)
-            print(f"🌍 Using client-provided local time: {local_time} in {effective_timezone} -> UTC: {reference_time}")
+            # # print(f"🌍 Using client-provided local time: {local_time} in {effective_timezone} -> UTC: {reference_time}")
         except Exception as e:
-            print(f"⚠️ Invalid client local time: {e}, falling back to server time")
+            # # print(f"⚠️ Invalid client local time: {e}, falling back to server time")
             reference_time = datetime.now(timezone.utc)
     else:
         # Use server UTC time
@@ -1446,7 +1452,7 @@ async def get_detailed_shift_info(
     # Handle target_date logic properly
     if target_date:
         # Query specific date - use build_shift_info directly for historical/future dates
-        print(f"🎯 Querying specific target date: {target_date}")
+        # # print(f"🎯 Querying specific target date: {target_date}")
         shift_info = await build_shift_info(current_user.id, target_date, session)
 
         if not shift_info:
@@ -1504,7 +1510,7 @@ async def get_detailed_shift_info(
         return validation_info
     else:
         # Use current time with rollover logic for "current shift" determination
-        print(f"🕐 Calculating current shift using rollover logic")
+        # # print(f"🕐 Calculating current shift using rollover logic")
         shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
             current_user.id, reference_time, session, effective_timezone
         )
@@ -1530,13 +1536,13 @@ async def get_detailed_shift_info(
         }
     )
 
-    print(f"🐛 SHIFT-INFO DEBUG - Employee: {current_user.employee_id}")
-    print(f"🐛 Target date parameter: {target_date}")
-    print(f"🐛 Reference time UTC: {reference_time}")
-    print(f"🐛 Effective timezone: {effective_timezone}")
-    print(f"🐛 Employee local time: {employee_local_time}")
-    print(f"🐛 Calculated shift date: {shift_date}")
-    print(f"🐛 Timezone-aware shift date: {timezone_aware_shift_date}")
+    # print(f"🐛 SHIFT-INFO DEBUG - Employee: {current_user.employee_id}")
+    # print(f"🐛 Target date parameter: {target_date}")
+    # print(f"🐛 Reference time UTC: {reference_time}")
+    # print(f"🐛 Effective timezone: {effective_timezone}")
+    # print(f"🐛 Employee local time: {employee_local_time}")
+    # print(f"🐛 Calculated shift date: {shift_date}")
+    # print(f"🐛 Timezone-aware shift date: {timezone_aware_shift_date}")
 
     if not shift:
         return {
@@ -1777,6 +1783,158 @@ async def get_employee_attendance_status(
     )
 
 
+@router.get("/employee/{employee_code}/history", response_model=AttendanceHistoryResponse)
+@handle_service_errors("Get employee attendance history")
+async def get_employee_attendance_history(
+    employee_code: str,
+    start_date: date = Query(None, description="Start date for history (YYYY-MM-DD)"),
+    end_date: date = Query(None, description="End date for history (YYYY-MM-DD)"),
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(30, ge=1, le=100, description="Items per page"),
+    current_user: Employee = Depends(get_current_hr_manager_user),
+    session: AsyncSession = Depends(get_async_read_session),
+):
+    """
+    Get attendance history for a specific employee with date range filtering
+
+    **Access:** HR Manager only (requires both is_hr and is_manager to be True)
+
+    **Parameters:**
+    - employee_code: Employee ID (e.g., IEIPL2708)
+    - start_date: Start date (defaults to first day of current month)
+    - end_date: End date (defaults to today)
+    - page: Page number (default: 1)
+    - page_size: Items per page (default: 30, max: 100)
+
+    **Returns:**
+    - Paginated attendance history with summary statistics
+    """
+
+    # Validate employee code format
+    validate.validate_required_field(employee_code, "Employee code")
+    validate.validate_employee_id_format(employee_code)
+
+    # Get employee by employee_id
+    employee_query = select(Employee).where(Employee.employee_id == employee_code)
+    employee_result = await session.execute(employee_query)
+    employee = employee_result.scalar_one_or_none()
+
+    if not employee:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Employee with code {employee_code} not found"
+        )
+
+    # Set default date range if not provided
+    end_date_final = end_date or date.today()
+    start_date_final = start_date or date(end_date_final.year, end_date_final.month, 1)
+
+    # Validate date range
+    if start_date_final > end_date_final:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="start_date must be before or equal to end_date"
+        )
+
+    # Build query for punch records
+    base_query = (
+        select(PunchRecord)
+        .where(
+            and_(
+                PunchRecord.employee_id == employee.id,
+                PunchRecord.date >= start_date_final,
+                PunchRecord.date <= end_date_final,
+            )
+        )
+        .order_by(desc(PunchRecord.date))
+    )
+
+    # Get total count
+    count_query = select(func.count(PunchRecord.punch_id)).where(
+        and_(
+            PunchRecord.employee_id == employee.id,
+            PunchRecord.date >= start_date_final,
+            PunchRecord.date <= end_date_final,
+        )
+    )
+
+    total_count_result = await session.execute(count_query)
+    total_count = total_count_result.scalar()
+
+    # Apply pagination
+    offset = (page - 1) * page_size
+    paginated_query = base_query.offset(offset).limit(page_size)
+
+    result = await session.execute(paginated_query)
+    punch_records = result.scalars().all()
+
+    # Convert to attendance records format
+    attendance_records = []
+    for punch in punch_records:
+        # Calculate enhanced attendance status
+        attendance_status = calculate_attendance_status(punch)
+
+        attendance_record = AttendanceRecordResponse(
+            id=punch.punch_id,
+            employee_id=punch.employee_id,
+            attendance_date=punch.date,
+            first_punch_in=punch.punch_in,
+            last_punch_out=punch.punch_out,
+            total_hours_worked=punch.total_hours,
+            regular_hours=punch.regular_hours,
+            overtime_hours=punch.overtime_hours,
+            break_time_taken=punch.break_time_taken,
+            attendance_status=attendance_status,
+            punch_status=punch.punch_status,
+            validation_notes=punch.validation_notes,
+            is_holiday=punch.is_holiday,
+            is_weekend=punch.is_weekend,
+            is_leave=False,  # This would come from leave records
+            created_at=punch.created_at,
+            updated_at=punch.updated_at,
+        )
+        attendance_records.append(attendance_record)
+
+    # Calculate summary statistics
+    total_pages = (total_count + page_size - 1) // page_size
+
+    # Count work days with new status logic (PRESENT + HALF_DAY count as work days)
+    work_statuses = ["PRESENT", "HALF_DAY"]
+    total_work_days = len([r for r in attendance_records if r.attendance_status in work_statuses])
+
+    total_hours_worked = sum(r.total_hours_worked or Decimal("0") for r in attendance_records)
+    average_hours_per_day = total_hours_worked / max(total_work_days, 1)
+
+    late_days = len(
+        [
+            r
+            for r in attendance_records
+            if r.first_punch_in and r.first_punch_in.time() > time(9, 30)
+        ]
+    )  # Assuming 9:30 AM as late threshold
+
+    early_out_days = len(
+        [
+            r
+            for r in attendance_records
+            if r.last_punch_out and r.last_punch_out.time() < time(17, 30)
+        ]
+    )  # Assuming 5:30 PM as early out threshold
+
+    return AttendanceHistoryResponse(
+        records=attendance_records,
+        total_count=total_count,
+        page=page,
+        page_size=page_size,
+        total_pages=total_pages,
+        total_work_days=total_work_days,
+        total_hours_worked=total_hours_worked,
+        average_hours_per_day=average_hours_per_day,
+        late_days=late_days,
+        early_out_days=early_out_days,
+    )
+
+
 @router.put("/employee/{employee_code}/date/{target_date}/override-times")
 @handle_db_transaction(commit_transaction=True, success_message="Punch times updated successfully")
 @handle_service_errors("Update employee punch times")
@@ -1925,11 +2083,11 @@ async def update_employee_punch_times(
     )
 
     # Create notification for employee about attendance regularization
-    print(f"🔔 NOTIFICATION_DEBUG: Starting notification creation for employee {employee_code}")
-    print(f"🔔 Employee ID: {employee.id}")
-    print(f"🔔 HR Manager: {current_user.employee_id} (ID: {current_user.id})")
-    print(f"🔔 Target Date: {target_date}")
-    print(f"🔔 Reason: {update_request.reason}")
+    # print(f"🔔 NOTIFICATION_DEBUG: Starting notification creation for employee {employee_code}")
+    # print(f"🔔 Employee ID: {employee.id}")
+    # print(f"🔔 HR Manager: {current_user.employee_id} (ID: {current_user.id})")
+    # print(f"🔔 Target Date: {target_date}")
+    # print(f"🔔 Reason: {update_request.reason}")
 
     notification_service = NotificationService(session)
 
@@ -1938,18 +2096,18 @@ async def update_employee_punch_times(
     if update_request.punch_in and (not previous_values.get("punch_in") or
                                    previous_values["punch_in"] != update_request.punch_in.isoformat()):
         changes_made.append("punch in time")
-        print(f"🔔 NOTIFICATION_DEBUG: Punch in time changed - Old: {previous_values.get('punch_in')}, New: {update_request.punch_in.isoformat()}")
+        # print(f"🔔 NOTIFICATION_DEBUG: Punch in time changed - Old: {previous_values.get('punch_in')}, New: {update_request.punch_in.isoformat()}")
     if update_request.punch_out and (not previous_values.get("punch_out") or
                                     previous_values["punch_out"] != update_request.punch_out.isoformat()):
         changes_made.append("punch out time")
-        print(f"🔔 NOTIFICATION_DEBUG: Punch out time changed - Old: {previous_values.get('punch_out')}, New: {update_request.punch_out.isoformat()}")
+        # print(f"🔔 NOTIFICATION_DEBUG: Punch out time changed - Old: {previous_values.get('punch_out')}, New: {update_request.punch_out.isoformat()}")
 
     changes_text = " and ".join(changes_made) if changes_made else "attendance record"
     action_type = "updated" if previous_values.get("punch_in") or previous_values.get("punch_out") else "created"
 
-    print(f"🔔 NOTIFICATION_DEBUG: Changes detected: {changes_made}")
-    print(f"🔔 NOTIFICATION_DEBUG: Action type: {action_type}")
-    print(f"🔔 NOTIFICATION_DEBUG: Changes text: {changes_text}")
+    # print(f"🔔 NOTIFICATION_DEBUG: Changes detected: {changes_made}")
+    # print(f"🔔 NOTIFICATION_DEBUG: Action type: {action_type}")
+    # print(f"🔔 NOTIFICATION_DEBUG: Changes text: {changes_text}")
 
     # Create notification message
     notification_title = f"Attendance Record {action_type.title()}"
@@ -1958,8 +2116,8 @@ async def update_employee_punch_times(
         f"Reason: {update_request.reason}"
     )
 
-    print(f"🔔 NOTIFICATION_DEBUG: Notification title: {notification_title}")
-    print(f"🔔 NOTIFICATION_DEBUG: Notification message: {notification_message}")
+    # print(f"🔔 NOTIFICATION_DEBUG: Notification title: {notification_title}")
+    # print(f"🔔 NOTIFICATION_DEBUG: Notification message: {notification_message}")
 
     # Prepare notification metadata for debugging
     notification_metadata = {
@@ -1985,11 +2143,11 @@ async def update_employee_punch_times(
         action_type
     ]
 
-    print(f"🔔 NOTIFICATION_DEBUG: Metadata prepared: {notification_metadata}")
-    print(f"🔔 NOTIFICATION_DEBUG: Tags: {notification_tags}")
+    # print(f"🔔 NOTIFICATION_DEBUG: Metadata prepared: {notification_metadata}")
+    # print(f"🔔 NOTIFICATION_DEBUG: Tags: {notification_tags}")
 
     try:
-        print(f"🔔 NOTIFICATION_DEBUG: Attempting to create notification...")
+        # print(f"🔔 NOTIFICATION_DEBUG: Attempting to create notification...")
 
         notification = await notification_service.create_notification(
             recipient_id=employee.id,
@@ -2007,38 +2165,40 @@ async def update_employee_punch_times(
             tags=notification_tags,
         )
 
-        print(f"🔔 ✅ NOTIFICATION_SUCCESS: Notification created successfully!")
-        print(f"🔔 Notification ID: {notification.id}")
-        print(f"🔔 Recipient: {employee_code} (ID: {employee.id})")
-        print(f"🔔 Title: {notification_title}")
-        print(f"🔔 Type: {NotificationType.READ}")
-        print(f"🔔 Category: {NotificationCategory.ATTENDANCE_REGULARIZATION}")
-        print(f"🔔 Priority: {NotificationPriority.NORMAL}")
+        # print(f"🔔 ✅ NOTIFICATION_SUCCESS: Notification created successfully!")
+        # print(f"🔔 Notification ID: {notification.id}")
+        # print(f"🔔 Recipient: {employee_code} (ID: {employee.id})")
+        # print(f"🔔 Title: {notification_title}")
+        # print(f"🔔 Type: {NotificationType.READ}")
+        # print(f"🔔 Category: {NotificationCategory.ATTENDANCE_REGULARIZATION}")
+        # print(f"🔔 Priority: {NotificationPriority.NORMAL}")
+        pass
 
     except Exception as e:
-        print(f"🔔 ❌ NOTIFICATION_ERROR: Failed to create notification for employee {employee_code}")
-        print(f"🔔 Error type: {type(e).__name__}")
-        print(f"🔔 Error message: {str(e)}")
-        print(f"🔔 Employee ID: {employee.id}")
-        print(f"🔔 HR Manager ID: {current_user.id}")
-        print(f"🔔 Punch Record ID: {punch_record.punch_id}")
-        print(f"🔔 Target Date: {target_date}")
+        # print(f"🔔 ❌ NOTIFICATION_ERROR: Failed to create notification for employee {employee_code}")
+        # print(f"🔔 Error type: {type(e).__name__}")
+        # print(f"🔔 Error message: {str(e)}")
+        # print(f"🔔 Employee ID: {employee.id}")
+        # print(f"🔔 HR Manager ID: {current_user.id}")
+        # print(f"🔔 Punch Record ID: {punch_record.punch_id}")
+        # print(f"🔔 Target Date: {target_date}")
 
-        # Additional debugging for specific error types
-        if "recipient_id" in str(e).lower():
-            print(f"🔔 DEBUG: Recipient ID validation issue - Employee ID: {employee.id}, Type: {type(employee.id)}")
-        if "reference_id" in str(e).lower():
-            print(f"🔔 DEBUG: Reference ID validation issue - Punch Record ID: {punch_record.punch_id}, Type: {type(punch_record.punch_id)}")
-        if "sender_id" in str(e).lower():
-            print(f"🔔 DEBUG: Sender ID validation issue - HR Manager ID: {current_user.id}, Type: {type(current_user.id)}")
+        # # Additional debugging for specific error types
+        # if "recipient_id" in str(e).lower():
+        #     print(f"🔔 DEBUG: Recipient ID validation issue - Employee ID: {employee.id}, Type: {type(employee.id)}")
+        # if "reference_id" in str(e).lower():
+        #     print(f"🔔 DEBUG: Reference ID validation issue - Punch Record ID: {punch_record.punch_id}, Type: {type(punch_record.punch_id)}")
+        # if "sender_id" in str(e).lower():
+        #     print(f"🔔 DEBUG: Sender ID validation issue - HR Manager ID: {current_user.id}, Type: {type(current_user.id)}")
 
         # Print full traceback for debugging
         import traceback
-        print(f"🔔 FULL_TRACEBACK:")
-        traceback.print_exc()
+        # print(f"🔔 FULL_TRACEBACK:")
+        # traceback.print_exc()
 
         # Don't fail the main operation if notification fails
-        print(f"🔔 NOTIFICATION_DEBUG: Continuing with main operation despite notification failure")
+        # print(f"🔔 NOTIFICATION_DEBUG: Continuing with main operation despite notification failure")
+        pass
 
     return UpdatePunchTimesResponse(
         success=True,

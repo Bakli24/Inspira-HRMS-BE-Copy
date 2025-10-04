@@ -340,9 +340,12 @@ async def get_regularization_stats(
             elif req.status.value == "REJECTED":
                 rejected_count += 1
 
+        # Get actual quota usage excluding CLIENT_HOLIDAY
+        actual_quota_usage = await service.get_actual_quota_usage(current_user.id)
+
         return RegularizationStatsResponse(
             current_cycle=quota_info,
-            total_requests_this_cycle=quota.regularizations_used,
+            total_requests_this_cycle=actual_quota_usage,
             pending_requests=pending_count,
             approved_requests=approved_count,
             rejected_requests=rejected_count,

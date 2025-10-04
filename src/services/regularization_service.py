@@ -370,6 +370,34 @@ class RegularizationService(BaseService[RegularizationRequest]):
         )
         return quota
 
+    async def get_actual_quota_usage(self, employee_id: UUID, target_date: date = None) -> int:
+        """
+        Calculate actual quota usage by counting approved regularization requests
+        excluding CLIENT_HOLIDAY requests for the current payroll cycle.
+        """
+        employee_id = validate.validate_uuid(employee_id, "Employee ID")
+
+        if target_date is None:
+            target_date = RegularizationService.get_current_app_date()
+
+        cycle_year, cycle_month = RegularizationService.get_payroll_cycle(target_date)
+
+        # Count approved requests excluding CLIENT_HOLIDAY
+        result = await self.db.execute(
+            select(RegularizationRequest).where(
+                and_(
+                    RegularizationRequest.employee_id == employee_id,
+                    RegularizationRequest.payroll_cycle_year == cycle_year,
+                    RegularizationRequest.payroll_cycle_month == cycle_month,
+                    RegularizationRequest.status == RegularizationStatus.APPROVED,
+                    RegularizationRequest.reason_code != RegularizationReason.CLIENT_HOLIDAY,
+                )
+            )
+        )
+
+        approved_requests = result.scalars().all()
+        return len(approved_requests)
+
     async def validate_regularization_request(
         self,
         employee_id: UUID,
@@ -377,6 +405,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         proposed_punch_in: time | None = None,
         proposed_punch_out: time | None = None,
         client_timezone: str = None,
+        reason_code: RegularizationReason = None,
     ) -> None:
         """
         Comprehensive validation for regularization request.
@@ -453,26 +482,29 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 {"date": regularization_date.isoformat()},
             )
 
-        # 5. Check payroll cycle quota
-        print("🔍 VALIDATE_DEBUG: Checking quota...")
-        quota = await self.get_or_create_quota(employee_id, regularization_date)
-        print(
-            f"🔍 VALIDATE_DEBUG: Quota check completed: {quota.regularizations_used}/{quota.regularizations_limit}"
-        )
-        if quota.is_quota_exhausted:
-            cycle_start, cycle_end = RegularizationService.get_payroll_cycle_dates(
-                quota.payroll_cycle_year, quota.payroll_cycle_month
+        # 5. Check payroll cycle quota (exempt CLIENT_HOLIDAY from quota validation)
+        if reason_code != RegularizationReason.CLIENT_HOLIDAY:
+            print("🔍 VALIDATE_DEBUG: Checking quota...")
+            quota = await self.get_or_create_quota(employee_id, regularization_date)
+            print(
+                f"🔍 VALIDATE_DEBUG: Quota check completed: {quota.regularizations_used}/{quota.regularizations_limit}"
             )
-            raise RegularizationError(
-                "ERR_QUOTA_EXCEEDED",
-                f"Regularization quota exceeded for current payroll cycle. Used: {quota.regularizations_used}/{quota.regularizations_limit}",
-                {
-                    "used": quota.regularizations_used,
-                    "limit": quota.regularizations_limit,
-                    "cycle_start": cycle_start.isoformat(),
-                    "cycle_end": cycle_end.isoformat(),
-                },
-            )
+            if quota.is_quota_exhausted:
+                cycle_start, cycle_end = RegularizationService.get_payroll_cycle_dates(
+                    quota.payroll_cycle_year, quota.payroll_cycle_month
+                )
+                raise RegularizationError(
+                    "ERR_QUOTA_EXCEEDED",
+                    f"Regularization quota exceeded for current payroll cycle. Used: {quota.regularizations_used}/{quota.regularizations_limit}",
+                    {
+                        "used": quota.regularizations_used,
+                        "limit": quota.regularizations_limit,
+                        "cycle_start": cycle_start.isoformat(),
+                        "cycle_end": cycle_end.isoformat(),
+                    },
+                )
+        else:
+            print("🔍 VALIDATE_DEBUG: Skipping quota check for CLIENT_HOLIDAY request")
 
         # 6. Validate proposed times if provided
         print("🔍 VALIDATE_DEBUG: Validating proposed times...")
@@ -553,7 +585,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         # Validate the request
         print("🔍 SUBMIT_DEBUG: Starting validation...")
         await self.validate_regularization_request(
-            employee_id, regularization_date, proposed_punch_in, proposed_punch_out, client_timezone
+            employee_id, regularization_date, proposed_punch_in, proposed_punch_out, client_timezone, reason_code
         )
         print("🔍 SUBMIT_DEBUG: Validation completed successfully")
 
@@ -709,10 +741,11 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 approval_request.status = ApprovalStatus.APPROVED
                 approval_request.completed_at = datetime.utcnow()
 
-        # Increment quota usage
-        quota = await self.get_or_create_quota(request.employee_id, request.regularization_date)
-        quota.regularizations_used += 1
-        quota.updated_at = datetime.utcnow()
+        # Increment quota usage (exempt CLIENT_HOLIDAY from quota consumption)
+        if request.reason_code != RegularizationReason.CLIENT_HOLIDAY:
+            quota = await self.get_or_create_quota(request.employee_id, request.regularization_date)
+            quota.regularizations_used += 1
+            quota.updated_at = datetime.utcnow()
 
         # Send notifications before commit
         await self._send_approval_notifications(request)
