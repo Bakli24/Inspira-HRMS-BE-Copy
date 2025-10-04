@@ -1785,6 +1785,158 @@ async def get_employee_attendance_status(
     )
 
 
+@router.get("/employee/{employee_code}/history", response_model=AttendanceHistoryResponse)
+@handle_service_errors("Get employee attendance history")
+async def get_employee_attendance_history(
+    employee_code: str,
+    start_date: date = Query(None, description="Start date for history (YYYY-MM-DD)"),
+    end_date: date = Query(None, description="End date for history (YYYY-MM-DD)"),
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(30, ge=1, le=100, description="Items per page"),
+    current_user: Employee = Depends(get_current_hr_manager_user),
+    session: AsyncSession = Depends(get_async_read_session),
+):
+    """
+    Get attendance history for a specific employee with date range filtering
+
+    **Access:** HR Manager only (requires both is_hr and is_manager to be True)
+
+    **Parameters:**
+    - employee_code: Employee ID (e.g., IEIPL2708)
+    - start_date: Start date (defaults to first day of current month)
+    - end_date: End date (defaults to today)
+    - page: Page number (default: 1)
+    - page_size: Items per page (default: 30, max: 100)
+
+    **Returns:**
+    - Paginated attendance history with summary statistics
+    """
+
+    # Validate employee code format
+    validate.validate_required_field(employee_code, "Employee code")
+    validate.validate_employee_id_format(employee_code)
+
+    # Get employee by employee_id
+    employee_query = select(Employee).where(Employee.employee_id == employee_code)
+    employee_result = await session.execute(employee_query)
+    employee = employee_result.scalar_one_or_none()
+
+    if not employee:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Employee with code {employee_code} not found"
+        )
+
+    # Set default date range if not provided
+    end_date_final = end_date or date.today()
+    start_date_final = start_date or date(end_date_final.year, end_date_final.month, 1)
+
+    # Validate date range
+    if start_date_final > end_date_final:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="start_date must be before or equal to end_date"
+        )
+
+    # Build query for punch records
+    base_query = (
+        select(PunchRecord)
+        .where(
+            and_(
+                PunchRecord.employee_id == employee.id,
+                PunchRecord.date >= start_date_final,
+                PunchRecord.date <= end_date_final,
+            )
+        )
+        .order_by(desc(PunchRecord.date))
+    )
+
+    # Get total count
+    count_query = select(func.count(PunchRecord.punch_id)).where(
+        and_(
+            PunchRecord.employee_id == employee.id,
+            PunchRecord.date >= start_date_final,
+            PunchRecord.date <= end_date_final,
+        )
+    )
+
+    total_count_result = await session.execute(count_query)
+    total_count = total_count_result.scalar()
+
+    # Apply pagination
+    offset = (page - 1) * page_size
+    paginated_query = base_query.offset(offset).limit(page_size)
+
+    result = await session.execute(paginated_query)
+    punch_records = result.scalars().all()
+
+    # Convert to attendance records format
+    attendance_records = []
+    for punch in punch_records:
+        # Calculate enhanced attendance status
+        attendance_status = calculate_attendance_status(punch)
+
+        attendance_record = AttendanceRecordResponse(
+            id=punch.punch_id,
+            employee_id=punch.employee_id,
+            attendance_date=punch.date,
+            first_punch_in=punch.punch_in,
+            last_punch_out=punch.punch_out,
+            total_hours_worked=punch.total_hours,
+            regular_hours=punch.regular_hours,
+            overtime_hours=punch.overtime_hours,
+            break_time_taken=punch.break_time_taken,
+            attendance_status=attendance_status,
+            punch_status=punch.punch_status,
+            validation_notes=punch.validation_notes,
+            is_holiday=punch.is_holiday,
+            is_weekend=punch.is_weekend,
+            is_leave=False,  # This would come from leave records
+            created_at=punch.created_at,
+            updated_at=punch.updated_at,
+        )
+        attendance_records.append(attendance_record)
+
+    # Calculate summary statistics
+    total_pages = (total_count + page_size - 1) // page_size
+
+    # Count work days with new status logic (PRESENT + HALF_DAY count as work days)
+    work_statuses = ["PRESENT", "HALF_DAY"]
+    total_work_days = len([r for r in attendance_records if r.attendance_status in work_statuses])
+
+    total_hours_worked = sum(r.total_hours_worked or Decimal("0") for r in attendance_records)
+    average_hours_per_day = total_hours_worked / max(total_work_days, 1)
+
+    late_days = len(
+        [
+            r
+            for r in attendance_records
+            if r.first_punch_in and r.first_punch_in.time() > time(9, 30)
+        ]
+    )  # Assuming 9:30 AM as late threshold
+
+    early_out_days = len(
+        [
+            r
+            for r in attendance_records
+            if r.last_punch_out and r.last_punch_out.time() < time(17, 30)
+        ]
+    )  # Assuming 5:30 PM as early out threshold
+
+    return AttendanceHistoryResponse(
+        records=attendance_records,
+        total_count=total_count,
+        page=page,
+        page_size=page_size,
+        total_pages=total_pages,
+        total_work_days=total_work_days,
+        total_hours_worked=total_hours_worked,
+        average_hours_per_day=average_hours_per_day,
+        late_days=late_days,
+        early_out_days=early_out_days,
+    )
+
+
 @router.put("/employee/{employee_code}/date/{target_date}/override-times")
 @handle_db_transaction(commit_transaction=True, success_message="Punch times updated successfully")
 @handle_service_errors("Update employee punch times")
