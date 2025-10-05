@@ -1733,8 +1733,8 @@ async def get_employee_attendance_status(
     validate.validate_required_field(employee_code, "Employee code")
     validate.validate_employee_id_format(employee_code)
 
-    # Get employee by employee_id
-    employee_query = select(Employee).where(Employee.employee_id == employee_code)
+    # Get employee by employee_id (case-insensitive)
+    employee_query = select(Employee).where(func.upper(Employee.employee_id) == employee_code.upper())
     employee_result = await session.execute(employee_query)
     employee = employee_result.scalar_one_or_none()
 
@@ -1816,8 +1816,8 @@ async def get_employee_attendance_history(
     validate.validate_required_field(employee_code, "Employee code")
     validate.validate_employee_id_format(employee_code)
 
-    # Get employee by employee_id
-    employee_query = select(Employee).where(Employee.employee_id == employee_code)
+    # Get employee by employee_id (case-insensitive)
+    employee_query = select(Employee).where(func.upper(Employee.employee_id) == employee_code.upper())
     employee_result = await session.execute(employee_query)
     employee = employee_result.scalar_one_or_none()
 
@@ -1968,8 +1968,8 @@ async def update_employee_punch_times(
     validate.validate_required_field(employee_code, "Employee code")
     validate.validate_employee_id_format(employee_code)
 
-    # Get employee by employee_id
-    employee_query = select(Employee).where(Employee.employee_id == employee_code)
+    # Get employee by employee_id (case-insensitive)
+    employee_query = select(Employee).where(func.upper(Employee.employee_id) == employee_code.upper())
     employee_result = await session.execute(employee_query)
     employee = employee_result.scalar_one_or_none()
 
