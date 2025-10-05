@@ -709,11 +709,13 @@ async def validate_compoff_avail_request(
             if days_until_expiry <= 7:
                 warnings.append(f"Some credits expire soon ({days_until_expiry} days)")
 
-            # Validate that avail date is not before the earned date
-            if start_date < earliest_balance.earned_date:
-                errors.append(
-                    f"Cannot avail comp-off for a date ({start_date}) before the earliest earned date ({earliest_balance.earned_date})"
-                )
+            # COMMENTED OUT: This validation doesn't make business sense
+            # Employees should be able to avail comp-off for any date once credits are approved
+            # The earned_date is when credit was approved, not when work was done
+            # if start_date < earliest_balance.earned_date:
+            #     errors.append(
+            #         f"Cannot avail comp-off for a date ({start_date}) before the earliest earned date ({earliest_balance.earned_date})"
+            #     )
 
     # NEW VALIDATION: Check for existing approved leave applications on the requested dates
     leave_conflict_query = await session.execute(
@@ -747,30 +749,31 @@ async def validate_compoff_avail_request(
             else:
                 errors.append(f"You already have approved leave from {conflict_start} to {conflict_end}")
 
-    # NEW VALIDATION: Check for public holidays on the requested dates  
-    current_check_date = start_date
-    holiday_conflicts = []
-    while current_check_date <= end_date:
-        holiday_query = await session.execute(
-            select(Holiday)
-            .where(
-                and_(
-                    Holiday.holiday_date == current_check_date,
-                    Holiday.is_active == True,
-                )
-            )
-            .limit(1)
-        )
-        holiday = holiday_query.scalar_one_or_none()
-        if holiday:
-            holiday_conflicts.append(f"{current_check_date} ({holiday.name})")
-        current_check_date += timedelta(days=1)
-    
-    if holiday_conflicts:
-        if len(holiday_conflicts) == 1:
-            errors.append(f"You cannot apply for comp-off on a public holiday: {holiday_conflicts[0]}")
-        else:
-            errors.append(f"You cannot apply for comp-off on public holidays: {', '.join(holiday_conflicts)}")
+    # NEW VALIDATION: Check for public holidays on the requested dates
+    # COMMENTED OUT: Employees can now apply for comp-off on public holidays
+    # current_check_date = start_date
+    # holiday_conflicts = []
+    # while current_check_date <= end_date:
+    #     holiday_query = await session.execute(
+    #         select(Holiday)
+    #         .where(
+    #             and_(
+    #                 Holiday.holiday_date == current_check_date,
+    #                 Holiday.is_active == True,
+    #             )
+    #         )
+    #         .limit(1)
+    #     )
+    #     holiday = holiday_query.scalar_one_or_none()
+    #     if holiday:
+    #         holiday_conflicts.append(f"{current_check_date} ({holiday.name})")
+    #     current_check_date += timedelta(days=1)
+    #
+    # if holiday_conflicts:
+    #     if len(holiday_conflicts) == 1:
+    #         errors.append(f"You cannot apply for comp-off on a public holiday: {holiday_conflicts[0]}")
+    #     else:
+    #         errors.append(f"You cannot apply for comp-off on public holidays: {', '.join(holiday_conflicts)}")
 
     return len(errors) == 0, errors, warnings
 
