@@ -162,6 +162,21 @@ class ShiftDateService:
                     )
                     print(f"🧮 Calculated shift date for {shift.name} shift: {calculated_shift_date}")
 
+                    # SPECIAL LOGIC FOR PH/WO SHIFTS: Only extend past midnight if user has punched in
+                    if cls._is_ph_wo_shift(shift) and calculated_shift_date == check_date:
+                        # Check if this is after midnight but before 7 AM AND if it's a previous day's PH/WO
+                        if local_time_only < cls.PH_WO_SHIFT_ROLLOVER and check_date < local_date:
+                            # Check if user has punched in on the previous day's PH/WO shift
+                            has_punched_in = await cls._check_punch_in_exists(
+                                employee_id, check_date, session
+                            )
+                            print(f"🔍 PH/WO rollover check: Time={local_time_only}, Date={check_date}, Has punch-in={has_punched_in}")
+
+                            if not has_punched_in:
+                                # User has NOT punched in on PH/WO, skip this shift and check next date
+                                print(f"⏭️  SKIP: No punch-in on {check_date} PH/WO, checking current day's shift")
+                                continue
+
                     # FIXED: Only return if the calculated shift date matches the roster date
                     # This ensures we respect the rollover logic
                     if calculated_shift_date == check_date:
@@ -176,6 +191,21 @@ class ShiftDateService:
                         local_time, basic_shift
                     )
                     print(f"🧮 Calculated shift date for {roster_entry.shift_code} shift: {calculated_shift_date}")
+
+                    # SPECIAL LOGIC FOR PH/WO SHIFTS: Only extend past midnight if user has punched in
+                    if cls._is_ph_wo_shift(basic_shift) and calculated_shift_date == check_date:
+                        # Check if this is after midnight but before 7 AM AND if it's a previous day's PH/WO
+                        if local_time_only < cls.PH_WO_SHIFT_ROLLOVER and check_date < local_date:
+                            # Check if user has punched in on the previous day's PH/WO shift
+                            has_punched_in = await cls._check_punch_in_exists(
+                                employee_id, check_date, session
+                            )
+                            print(f"🔍 PH/WO rollover check: Time={local_time_only}, Date={check_date}, Has punch-in={has_punched_in}")
+
+                            if not has_punched_in:
+                                # User has NOT punched in on PH/WO, skip this shift and check next date
+                                print(f"⏭️  SKIP: No punch-in on {check_date} PH/WO, checking current day's shift")
+                                continue
 
                     # FIXED: Only return if the calculated shift date matches the roster date
                     if calculated_shift_date == check_date:
@@ -319,6 +349,21 @@ class ShiftDateService:
                     )
                     print(f"🧮 Calculated shift date for {shift.name} shift: {calculated_shift_date}")
 
+                    # SPECIAL LOGIC FOR PH/WO SHIFTS: Only extend past midnight if user has punched in
+                    if cls._is_ph_wo_shift(shift) and calculated_shift_date == check_date:
+                        # Check if this is after midnight but before 7 AM AND if it's a previous day's PH/WO
+                        if local_time < cls.PH_WO_SHIFT_ROLLOVER and check_date < local_date:
+                            # Check if user has punched in on the previous day's PH/WO shift
+                            has_punched_in = await cls._check_punch_in_exists(
+                                employee_id, check_date, session
+                            )
+                            print(f"🔍 PH/WO rollover check: Time={local_time}, Date={check_date}, Has punch-in={has_punched_in}")
+
+                            if not has_punched_in:
+                                # User has NOT punched in on PH/WO, skip this shift and check next date
+                                print(f"⏭️  SKIP: No punch-in on {check_date} PH/WO, checking current day's shift")
+                                continue
+
                     # FIXED: Only return if the calculated shift date matches the roster date
                     # This ensures we respect the rollover logic
                     if calculated_shift_date == check_date:
@@ -336,6 +381,21 @@ class ShiftDateService:
                     )
                     print(f"🧮 Calculated shift date for {roster_entry.shift_code} shift: {calculated_shift_date}")
 
+                    # SPECIAL LOGIC FOR PH/WO SHIFTS: Only extend past midnight if user has punched in
+                    if cls._is_ph_wo_shift(basic_shift) and calculated_shift_date == check_date:
+                        # Check if this is after midnight but before 7 AM AND if it's a previous day's PH/WO
+                        if local_time < cls.PH_WO_SHIFT_ROLLOVER and check_date < local_date:
+                            # Check if user has punched in on the previous day's PH/WO shift
+                            has_punched_in = await cls._check_punch_in_exists(
+                                employee_id, check_date, session
+                            )
+                            print(f"🔍 PH/WO rollover check: Time={local_time}, Date={check_date}, Has punch-in={has_punched_in}")
+
+                            if not has_punched_in:
+                                # User has NOT punched in on PH/WO, skip this shift and check next date
+                                print(f"⏭️  SKIP: No punch-in on {check_date} PH/WO, checking current day's shift")
+                                continue
+
                     # FIXED: Only return if the calculated shift date matches the roster date
                     if calculated_shift_date == check_date:
                         print(f"✅ MATCH: Found correct roster shift for date {check_date}: {roster_entry.shift_code}")
@@ -352,6 +412,36 @@ class ShiftDateService:
             None,
             None,
         )
+
+    @classmethod
+    async def _check_punch_in_exists(
+        cls, employee_id: UUID, shift_date: date, session: AsyncSession
+    ) -> bool:
+        """
+        Check if employee has punched in on a specific shift date.
+        Used to determine if PH/WO shift should extend past midnight.
+        """
+        try:
+            from src.models.punch import PunchRecord
+
+            query = (
+                select(PunchRecord)
+                .where(
+                    and_(
+                        PunchRecord.employee_id == employee_id,
+                        PunchRecord.date == shift_date,
+                        PunchRecord.punch_in.isnot(None),
+                    )
+                )
+            )
+
+            result = await session.execute(query)
+            punch_record = result.first()
+            print(f"🔍 Punch-in check result for {shift_date}: {punch_record is not None}")
+            return punch_record is not None
+        except Exception as e:
+            print(f"⚠️ Error checking punch-in existence: {e}")
+            return False
 
     @classmethod
     async def _get_employee_shift_mapping(
