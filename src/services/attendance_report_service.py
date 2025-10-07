@@ -642,8 +642,8 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             # Extract employee IDs for bulk data loading
             employee_ids = [emp.id for emp in employees]
 
-            # OPTIMIZATION: Bulk load all related data once instead of N+1 queries
-            bulk_data = await self._bulk_load_attendance_data(employee_ids, start_date, end_date)
+            # OPTIMIZATION: Bulk load all related data once instead of N+1 queries (including remarks)
+            bulk_data = await self._bulk_load_attendance_data(employee_ids, start_date, end_date, month, year)
 
             # Build attendance data
             attendance_data = []
@@ -711,11 +711,11 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             raise ValueError(f"Failed to generate attendance report: {str(e)}")
 
     async def _bulk_load_attendance_data(
-        self, employee_ids: List[UUID], start_date: date, end_date: date
+        self, employee_ids: List[UUID], start_date: date, end_date: date, month: int = None, year: int = None
     ) -> Dict[str, Any]:
         """
         OPTIMIZATION: Bulk load all attendance-related data for multiple employees and date range
-        This replaces hundreds of individual queries with just 4 bulk queries
+        This replaces hundreds of individual queries with just 5 bulk queries
         """
 
         # Bulk load all leave applications for the period
@@ -734,16 +734,11 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         leave_result = await self.read_db.execute(leave_query)
         leaves = leave_result.scalars().all()
 
-        # Bulk load all comp-off requests for the period (enhanced status matching)
+        # Bulk load all comp-off requests for the period (secure status matching)
         comp_off_query = select(CompoffAvailRequest).where(
             and_(
                 CompoffAvailRequest.employee_id.in_(employee_ids),
-                or_(
-                    CompoffAvailRequest.status.ilike("approved"),
-                    CompoffAvailRequest.status.ilike("%approved%"),
-                    CompoffAvailRequest.status == "APPROVED",
-                    CompoffAvailRequest.status == "Approved"
-                ),
+                CompoffAvailRequest.status.in_(["APPROVED", "Approved", "approved"]),
                 or_(
                     and_(
                         CompoffAvailRequest.start_date <= end_date,
@@ -777,6 +772,33 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         punch_result = await self.read_db.execute(punch_query)
         punches = punch_result.scalars().all()
 
+        # Bulk load all remarks for the period (if month/year provided)
+        remarks_dict = {}
+        if month is not None and year is not None:
+            # Get employee codes for the given employee IDs
+            employee_codes = {emp_id: None for emp_id in employee_ids}
+
+            # We need to load remarks by employee_id, but AttendanceRemarks uses employee_code
+            # So we need to get the mapping first - but this would require another query
+            # Better approach: load all remarks for this month/year and filter in memory
+            try:
+                remarks_query = select(AttendanceRemarks).where(
+                    and_(
+                        AttendanceRemarks.employee_id.in_(employee_ids),
+                        AttendanceRemarks.month == month,
+                        AttendanceRemarks.year == year,
+                    )
+                )
+                remarks_result = await self.read_db.execute(remarks_query)
+                remarks_records = remarks_result.scalars().all()
+
+                # Organize remarks by employee_id for fast lookup
+                for remark in remarks_records:
+                    remarks_dict[remark.employee_id] = remark.remarks
+            except Exception:
+                # If remarks loading fails, continue with empty dict
+                pass
+
         # Organize data by employee_id and date for fast lookup
         return {
             "leaves": self._organize_by_employee_date(
@@ -789,6 +811,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 rosters, lambda x: (x.employee_id, x.roster_date)
             ),
             "punches": self._organize_by_employee_date(punches, lambda x: (x.employee_id, x.date)),
+            "remarks": remarks_dict,
         }
 
     def _organize_by_employee_date(self, records, key_func):
@@ -908,7 +931,27 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 current_date += timedelta(days=1)
                 continue
 
-            # Check for week off (using pre-loaded roster data) - AFTER punch check
+            # NEW LOGIC: Check for public/gazetted holiday BEFORE week off
+            # If roster has PH/GH and no punch, mark as holiday (payable)
+            if current_date in employee_rosters:
+                roster_entry = employee_rosters[current_date]
+                if roster_entry.shift_code and roster_entry.shift_code.upper() in [
+                    "PH",
+                    "GH",
+                    "PUBLIC HOLIDAY",
+                    "GAZETTED HOLIDAY",
+                    "HOLIDAY",
+                ]:
+                    # Mark as PH or GH based on shift code
+                    if "GH" in roster_entry.shift_code.upper() or "GAZETTED" in roster_entry.shift_code.upper():
+                        attendance_data_map[day_key] = "GH"
+                    else:
+                        attendance_data_map[day_key] = "PH"
+                    total_week_off += 1  # Holidays count as payable days like week off
+                    current_date += timedelta(days=1)
+                    continue
+
+            # Check for week off (using pre-loaded roster data) - AFTER punch and holiday check
             if current_date in employee_rosters:
                 roster_entry = employee_rosters[current_date]
                 if roster_entry.shift_code and roster_entry.shift_code.upper() in [
@@ -931,30 +974,14 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
 
             current_date += timedelta(days=1)
 
-        # Calculate payable days
+        # Calculate payable days (half-day counts as 0.5 for present days)
+        total_present_days = total_present + (total_half_present * 0.5)
         total_payable_days = (
             total_present + total_half_present + total_leave + total_comp_off + total_week_off
         )
-        total_present_days = total_present + total_half_present
 
-        # Get employee remarks (this could also be optimized if needed)
-        remarks = ""
-        try:
-            remarks_result = await self.read_db.execute(
-                select(AttendanceRemarks.remarks)
-                .where(
-                    and_(
-                        AttendanceRemarks.employee_code == emp.employee_id,
-                        AttendanceRemarks.month == month,
-                        AttendanceRemarks.year == year,
-                    )
-                )
-                .limit(1)
-            )
-            remarks_record = remarks_result.scalar_one_or_none()
-            remarks = remarks_record if remarks_record else ""
-        except Exception:
-            remarks = ""
+        # Get employee remarks from bulk-loaded data (no more N+1 query!)
+        remarks = bulk_data["remarks"].get(emp.id, "")
 
         return {
             "serialNo": serial_no,
@@ -970,224 +997,6 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             "attendance_data": attendance_data_map,
         }
 
-    async def _build_employee_attendance(
-        self, emp: Employee, start_date: date, end_date: date, month: int, year: int, serial_no: int
-    ) -> Dict[str, Any]:
-        """Build attendance data for a single employee"""
-
-        # Initialize attendance map
-        attendance_data_map = {}
-        current_date = start_date
-        while current_date <= end_date:
-            day_key = f"{current_date.day:02d}"
-            attendance_data_map[day_key] = ""
-            current_date += timedelta(days=1)
-
-        # Counters
-        total_present = 0
-        total_half_present = 0
-        total_absent = 0
-        total_leave = 0
-        total_comp_off = 0
-        total_week_off = 0
-
-        # Process each day
-        current_date = start_date
-        while current_date <= end_date:
-            day_key = f"{current_date.day:02d}"
-
-            # PRIORITY CHANGE: Check for comp off usage BEFORE regular leave (comp-off has higher priority)
-            is_comp_off = False
-            try:
-                # Check approved comp off avail requests (enhanced status matching)
-                comp_off_result = await self.db.execute(
-                    select(CompoffAvailRequest)
-                    .where(
-                        and_(
-                            CompoffAvailRequest.employee_id == emp.id,
-                            or_(
-                                CompoffAvailRequest.status.ilike("approved"),
-                                CompoffAvailRequest.status.ilike("%approved%"),
-                                CompoffAvailRequest.status == "APPROVED",
-                                CompoffAvailRequest.status == "Approved"
-                            ),
-                            CompoffAvailRequest.start_date <= current_date,
-                            CompoffAvailRequest.end_date >= current_date,
-                        )
-                    )
-                    .limit(1)
-                )
-                comp_off_request = comp_off_result.scalar_one_or_none()
-
-                if comp_off_request:
-                    is_comp_off = True
-                else:
-                    # Check roster entry for comp off mapping (various comp off patterns)
-                    roster_co_result = await self.db.execute(
-                        select(RosterEntry)
-                        .where(
-                            and_(
-                                RosterEntry.employee_id == emp.id,
-                                RosterEntry.roster_date == current_date,
-                                or_(
-                                    RosterEntry.shift_code.ilike("CO"),
-                                    RosterEntry.shift_code.ilike("Comp OFF"),
-                                    RosterEntry.shift_code.ilike("CompOff"),
-                                    RosterEntry.shift_code.ilike("Comp-Off"),
-                                ),
-                            )
-                        )
-                        .limit(1)
-                    )
-                    roster_co_entry = roster_co_result.scalar_one_or_none()
-
-                    if roster_co_entry:
-                        is_comp_off = True
-
-                if is_comp_off:
-                    attendance_data_map[day_key] = "CO"
-                    total_comp_off += 1
-                    current_date += timedelta(days=1)
-                    continue
-            except Exception:
-                pass
-
-            # Check for approved leave - AFTER comp-off check
-            try:
-                leave_result = await self.db.execute(
-                    select(LeaveApplication)
-                    .where(
-                        and_(
-                            LeaveApplication.employee_id == emp.id,
-                            LeaveApplication.status == LeaveStatus.APPROVED,
-                            LeaveApplication.start_date <= current_date,
-                            LeaveApplication.end_date >= current_date,
-                        )
-                    )
-                    .limit(1)
-                )
-                leave = leave_result.scalar_one_or_none()
-
-                if leave:
-                    attendance_data_map[day_key] = "L"
-                    total_leave += 1
-                    current_date += timedelta(days=1)
-                    continue
-            except Exception:
-                pass
-
-            # Check punch records first (before WO logic)
-            punch = None
-            attendance_code_from_punch = None
-            try:
-                punch_result = await self.db.execute(
-                    select(PunchRecord)
-                    .where(
-                        and_(PunchRecord.employee_id == emp.id, PunchRecord.date == current_date)
-                    )
-                    .order_by(PunchRecord.punch_in.desc())
-                    .limit(1)
-                )
-                punch = punch_result.scalar_one_or_none()
-
-                if punch:
-                    attendance_code_from_punch = self._get_attendance_code_from_punch(punch)
-            except Exception:
-                pass
-
-            # Check if this is a scheduled week off day
-            is_week_off_day = False
-            try:
-                # Check roster entry for scheduled week off (either is_week_off=True OR shift_code=WO)
-                roster_result = await self.db.execute(
-                    select(RosterEntry)
-                    .where(
-                        and_(
-                            RosterEntry.employee_id == emp.id,
-                            RosterEntry.roster_date == current_date,
-                            or_(
-                                RosterEntry.is_week_off == True,
-                                RosterEntry.shift_code.ilike("WO"),
-                                RosterEntry.shift_code.ilike("Week Off"),
-                                RosterEntry.shift_code.ilike("WeekOff"),
-                            ),
-                        )
-                    )
-                    .limit(1)
-                )
-                roster_entry = roster_result.scalar_one_or_none()
-
-                if roster_entry or current_date.weekday() in [5, 6]:  # Saturday = 5, Sunday = 6
-                    is_week_off_day = True
-            except Exception:
-                if current_date.weekday() in [5, 6]:  # Fallback to weekend check
-                    is_week_off_day = True
-
-            # Business logic: If it's a WO day but user punched in, show punch result (0.5P for working on WO)
-            if is_week_off_day:
-                if punch and punch.punch_in and punch.punch_out:
-                    # User worked on WO day - any punch with valid in/out gets 0.5P
-                    attendance_data_map[day_key] = "0.5P"
-                    total_half_present += 1
-                else:
-                    # Regular WO day with no punch
-                    attendance_data_map[day_key] = "WO"
-                    total_week_off += 1
-            else:
-                # Regular working day - use punch logic
-                if punch and attendance_code_from_punch:
-                    attendance_data_map[day_key] = attendance_code_from_punch
-
-                    if attendance_code_from_punch == "P":
-                        total_present += 1
-                    elif attendance_code_from_punch == "0.5P":
-                        total_half_present += 1
-                    else:
-                        total_absent += 1
-                else:
-                    attendance_data_map[day_key] = "A"
-                    total_absent += 1
-
-            current_date += timedelta(days=1)
-
-        # Calculate totals
-        total_present_days = total_present + (total_half_present * 0.5)
-        total_payable_days = total_present_days + total_leave + total_comp_off + total_week_off
-        total_absent_days = total_absent
-
-        # Get remarks
-        remarks = ""
-        try:
-            remarks_result = await self.db.execute(
-                select(AttendanceRemarks)
-                .where(
-                    and_(
-                        AttendanceRemarks.employee_id == emp.id,
-                        AttendanceRemarks.month == month,
-                        AttendanceRemarks.year == year,
-                    )
-                )
-                .limit(1)
-            )
-            remarks_obj = remarks_result.scalar_one_or_none()
-            if remarks_obj:
-                remarks = remarks_obj.remarks
-        except Exception:
-            pass
-
-        return {
-            "serialNo": serial_no,
-            "empCode": emp.employee_id,
-            "empName": f"{emp.first_name} {emp.last_name}",
-            "doj": emp.date_joined.isoformat() if emp.date_joined else None,
-            "function": getattr(emp, "job_title", "") or "",
-            "department": emp.department if hasattr(emp, "department") else "N/A",
-            "totalPayableDays": float(total_payable_days),
-            "totalAbsentDays": float(total_absent_days),
-            "totalPresentDays": float(total_present_days),
-            "remarks": remarks,
-            "attendance_data": attendance_data_map,
-        }
 
     def _empty_report_response(
         self, start_date: date, end_date: date, month: int, year: int, limit: int
