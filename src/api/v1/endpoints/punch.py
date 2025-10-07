@@ -347,8 +347,8 @@ def calculate_attendance_status(punch_record: PunchRecord) -> str:
 
     Rules:
     - PUNCHED_IN: Only punch in, no punch out
-    - PRESENT: Complete punch in/out with >= 7 hours
-    - HALF_DAY: Complete punch in/out with 5-6.99 hours
+    - PRESENT: Complete punch in/out with >= 8 hours
+    - HALF_DAY: Complete punch in/out with 5-7.99 hours
     - ABSENT: Complete punch in/out with < 5 hours OR no punch in
     """
     # No punch in = ABSENT
@@ -363,9 +363,9 @@ def calculate_attendance_status(punch_record: PunchRecord) -> str:
     if punch_record.punch_in and punch_record.punch_out and punch_record.total_hours is not None:
         total_hours = float(punch_record.total_hours)
 
-        if total_hours >= 7.0:
+        if total_hours >= 8.0:
             return "PRESENT"
-        elif 5.0 <= total_hours < 7.0:
+        elif 5.0 <= total_hours < 8.0:
             return "HALF_DAY"
         else:  # < 5 hours
             return "ABSENT"
@@ -1342,21 +1342,26 @@ async def get_attendance_history(
     total_hours_worked = sum(r.total_hours_worked or Decimal("0") for r in attendance_records)
     average_hours_per_day = total_hours_worked / max(total_work_days, 1)
 
-    late_days = len(
-        [
-            r
-            for r in attendance_records
-            if r.first_punch_in and r.first_punch_in.time() > time(9, 30)
-        ]
-    )  # Assuming 9:30 AM as late threshold
+    # TODO: Replace hardcoded thresholds with shift-based timing from roster
+    # late_days = len(
+    #     [
+    #         r
+    #         for r in attendance_records
+    #         if r.first_punch_in and r.first_punch_in.time() > time(9, 30)
+    #     ]
+    # )  # Hardcoded 9:30 AM threshold - should use shift start time from roster
 
-    early_out_days = len(
-        [
-            r
-            for r in attendance_records
-            if r.last_punch_out and r.last_punch_out.time() < time(17, 30)
-        ]
-    )  # Assuming 5:30 PM as early out threshold
+    # early_out_days = len(
+    #     [
+    #         r
+    #         for r in attendance_records
+    #         if r.last_punch_out and r.last_punch_out.time() < time(17, 30)
+    #     ]
+    # )  # Hardcoded 5:30 PM threshold - should use shift end time from roster
+
+    # Temporarily set to 0 until shift-based calculation is implemented
+    late_days = 0
+    early_out_days = 0
 
     return AttendanceHistoryResponse(
         records=attendance_records,

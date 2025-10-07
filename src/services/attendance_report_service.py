@@ -124,8 +124,8 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
     def _get_attendance_code_from_punch(self, punch_record: Optional[PunchRecord]) -> str:
         """
         Convert punch record to attendance code based on business logic
-        - PRESENT (P): Complete punch in-out for >= 7 hours (standardized with punch history)
-        - 0.5PRESENT (0.5P): Punch in-out for 5-6.99 hours (half day)
+        - PRESENT (P): Complete punch in-out for >= 8 hours (standardized with punch history)
+        - 0.5PRESENT (0.5P): Punch in-out for 5-7.99 hours (half day)
         - ABSENT (A): No punch, incomplete punch, or < 5 hours
         """
         if not punch_record:
@@ -138,10 +138,10 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         # Calculate total hours
         hours = float(punch_record.total_hours or 0)
 
-        if hours >= 7.0:
-            return "P"  # Present - full day (7+ hours)
+        if hours >= 8.0:
+            return "P"  # Present - full day (8+ hours)
         elif hours >= 5.0:
-            return "0.5P"  # Half day (5-6.99 hours)
+            return "0.5P"  # Half day (5-7.99 hours)
         else:
             return "A"  # Absent - insufficient hours (< 5 hours)
 
