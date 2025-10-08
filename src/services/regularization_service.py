@@ -248,11 +248,11 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 if punch_record.punch_out is None:
                     missing_fields.append("punch_out")
 
-                # Check if both punch times exist but total hours < 4
+                # Check if both punch times exist but total hours < 8
                 if punch_record.punch_in and punch_record.punch_out:
                     time_diff = punch_record.punch_out - punch_record.punch_in
                     total_working_hours = time_diff.total_seconds() / 3600
-                    if total_working_hours < 4:
+                    if total_working_hours < 8:
                         is_low_hours = True
                         missing_fields.append("insufficient_hours")
 
@@ -458,7 +458,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         if not target_date_info or (not target_date_info["missing_fields"] and not target_date_info.get("is_low_hours", False)):
             raise RegularizationError(
                 "ERR_NO_INCOMPLETE_PUNCH",
-                f"No incomplete punch or insufficient working hours found for {regularization_date}. Regularization is only allowed for incomplete punch records or days with less than 4 working hours.",
+                f"No incomplete punch or insufficient working hours found for {regularization_date}. Regularization is only allowed for incomplete punch records or days with less than 8 working hours.",
                 {"date": regularization_date.isoformat()},
             )
 
@@ -532,12 +532,12 @@ class RegularizationService(BaseService[RegularizationRequest]):
                     {"proposed_hours": total_hours, "max_hours": 16},
                 )
 
-            # Business rule: minimum 4 hours shift
-            if total_hours < 4:
+            # Business rule: minimum 8 hours shift
+            if total_hours < 8:
                 raise RegularizationError(
                     "ERR_INVALID_SHIFT_DURATION",
-                    f"Shift duration cannot be less than 4 hours. Proposed duration: {total_hours:.2f} hours",
-                    {"proposed_hours": total_hours, "min_hours": 4},
+                    f"Shift duration cannot be less than 8 hours. Proposed duration: {total_hours:.2f} hours",
+                    {"proposed_hours": total_hours, "min_hours": 8},
                 )
 
     async def submit_regularization_request(
