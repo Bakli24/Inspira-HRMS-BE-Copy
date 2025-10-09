@@ -1352,8 +1352,9 @@ async def get_attendance_history(
                 leave_dates.add(current_date)
             current_date += timedelta(days=1)
 
-    # Get all unique dates from roster entries (includes dates with and without punches)
-    all_dates = sorted(roster_entries.keys(), reverse=True)
+    # Get all unique dates from BOTH roster entries AND punch records
+    all_dates = set(roster_entries.keys()) | set(punch_records_dict.keys())
+    all_dates = sorted(all_dates, reverse=True)
 
     # Calculate total count before pagination
     total_count = len(all_dates)
@@ -1417,8 +1418,12 @@ async def get_attendance_history(
             is_weekend = attendance_date.weekday() >= 5
             current_time = datetime.now(timezone.utc)
 
+            # Use roster entry ID if available, otherwise generate a unique ID from date
+            from uuid import uuid5, NAMESPACE_DNS
+            record_id = roster_entry.id if roster_entry else uuid5(NAMESPACE_DNS, f"{current_user.id}:{attendance_date}")
+
             attendance_record = AttendanceRecordResponse(
-                id=roster_entry.id,  # Use roster entry ID as fallback
+                id=record_id,
                 employee_id=current_user.id,
                 attendance_date=attendance_date,
                 first_punch_in=None,
@@ -2048,10 +2053,11 @@ async def get_employee_attendance_history(
                 leave_dates.add(current_date)
             current_date += timedelta(days=1)
 
-    # Get all unique dates from roster entries (includes dates with and without punches)
-    all_dates = sorted(roster_entries.keys(), reverse=True)
+    # Get all unique dates from BOTH roster entries AND punch records
+    all_dates = set(roster_entries.keys()) | set(punch_records_dict.keys())
+    all_dates = sorted(all_dates, reverse=True)
 
-    # Update total count to reflect all roster dates
+    # Update total count to reflect all dates (roster + punch)
     total_count = len(all_dates)
 
     # Apply pagination to dates
@@ -2112,8 +2118,12 @@ async def get_employee_attendance_history(
             is_weekend = attendance_date.weekday() >= 5
             current_time = datetime.now(timezone.utc)
 
+            # Use roster entry ID if available, otherwise generate a unique ID from date
+            from uuid import uuid5, NAMESPACE_DNS
+            record_id = roster_entry.id if roster_entry else uuid5(NAMESPACE_DNS, f"{employee.id}:{attendance_date}")
+
             attendance_record = AttendanceRecordResponse(
-                id=roster_entry.id,  # Use roster entry ID as fallback
+                id=record_id,
                 employee_id=employee.id,
                 attendance_date=attendance_date,
                 first_punch_in=None,
