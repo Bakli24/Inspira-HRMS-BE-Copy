@@ -298,12 +298,13 @@ class AttendanceRecordResponse(BaseModel):
     break_time_taken: Decimal | None
 
     # Status
-    attendance_status: str
+    attendance_status: str  # PRESENT, ABSENT, HALF_DAY, PUNCHED_IN, LEAVE, PUBLIC_HOLIDAY, GENERAL_HOLIDAY, WEEK_OFF
     punch_status: str | None  # VALID, REGULARIZED, INVALID, etc.
     validation_notes: str | None  # Notes about regularization or validation
     is_holiday: bool
     is_weekend: bool
     is_leave: bool
+    roster_shift_code: str | None  # Shift code from roster (PH, GH, WO, etc.)
 
     # Timestamps
     created_at: datetime
