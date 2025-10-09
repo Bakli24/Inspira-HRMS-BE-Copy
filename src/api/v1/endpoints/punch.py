@@ -341,16 +341,50 @@ def validate_punch_location(
     return is_valid, distance
 
 
-def calculate_attendance_status(punch_record: PunchRecord) -> str:
+def calculate_attendance_status(
+    punch_record: PunchRecord,
+    roster_shift_code: str | None = None,
+    has_approved_leave: bool = False,
+) -> str:
     """
-    Calculate attendance status based on punch data and total hours worked.
+    Calculate attendance status based on punch data, roster shift, and leave status.
 
-    Rules:
-    - PUNCHED_IN: Only punch in, no punch out
-    - PRESENT: Complete punch in/out with >= 8 hours
-    - HALF_DAY: Complete punch in/out with 5-7.99 hours
-    - ABSENT: Complete punch in/out with < 5 hours OR no punch in
+    Priority order:
+    1. LEAVE: User has approved leave (shows punch record if exists)
+    2. PUBLIC_HOLIDAY: Roster shift is PH without complete punch in/out
+    3. GENERAL_HOLIDAY: Roster shift is GH without complete punch in/out
+    4. WEEK_OFF: Roster shift is WO without any punch
+    5. PUNCHED_IN: Only punch in, no punch out
+    6. PRESENT: Complete punch in/out with >= 8 hours
+    7. HALF_DAY: Complete punch in/out with 5-7.99 hours
+    8. ABSENT: Complete punch in/out with < 5 hours OR no punch in
+
+    Args:
+        punch_record: PunchRecord object
+        roster_shift_code: Shift code from roster (PH, GH, WO, etc.)
+        has_approved_leave: Whether employee has approved leave for this date
     """
+    # Priority 1: LEAVE - User has approved leave
+    if has_approved_leave:
+        return "LEAVE"
+
+    # Priority 2-4: Special shift codes (PH, GH, WO)
+    # Only apply if no complete punch in/out
+    has_complete_punch = punch_record.punch_in and punch_record.punch_out
+
+    if roster_shift_code:
+        # PUBLIC_HOLIDAY: PH shift without complete punch
+        if roster_shift_code == "PH" and not has_complete_punch:
+            return "PUBLIC_HOLIDAY"
+
+        # GENERAL_HOLIDAY: GH shift without complete punch
+        if roster_shift_code == "GH" and not has_complete_punch:
+            return "GENERAL_HOLIDAY"
+
+        # WEEK_OFF: WO shift without any punch in
+        if roster_shift_code == "WO" and not punch_record.punch_in:
+            return "WEEK_OFF"
+
     # No punch in = ABSENT
     if not punch_record.punch_in:
         return "ABSENT"
@@ -360,7 +394,7 @@ def calculate_attendance_status(punch_record: PunchRecord) -> str:
         return "PUNCHED_IN"
 
     # Complete punch cycle - check hours worked
-    if punch_record.punch_in and punch_record.punch_out and punch_record.total_hours is not None:
+    if has_complete_punch and punch_record.total_hours is not None:
         total_hours = float(punch_record.total_hours)
 
         if total_hours >= 8.0:
@@ -371,7 +405,7 @@ def calculate_attendance_status(punch_record: PunchRecord) -> str:
             return "ABSENT"
 
     # Fallback for edge cases (complete punch but no calculated hours)
-    if punch_record.punch_in and punch_record.punch_out:
+    if has_complete_punch:
         return "PRESENT"  # Default to present if both punches exist
 
     return "ABSENT"
@@ -1271,69 +1305,141 @@ async def get_attendance_history(
     current_user: Employee = Depends(get_current_user),
     session: AsyncSession = Depends(get_async_read_session),  # Use read replica for history
 ):
-    """Get attendance history for the authenticated employee"""
+    """Get attendance history for the authenticated employee including roster dates without punches"""
 
     # Set default date range if not provided
     end_date = query.end_date or date.today()
     start_date = query.start_date or date(end_date.year, end_date.month, 1)
 
-    # Build query for punch records
-    base_query = (
-        select(PunchRecord)
-        .where(
-            and_(
-                PunchRecord.employee_id == current_user.id,
-                PunchRecord.date >= start_date,
-                PunchRecord.date <= end_date,
-            )
-        )
-        .order_by(desc(PunchRecord.date))
-    )
-
-    # Get total count
-    count_query = select(func.count(PunchRecord.punch_id)).where(
+    # Fetch punch records for the date range (convert to dict for quick lookup)
+    punch_query = select(PunchRecord).where(
         and_(
             PunchRecord.employee_id == current_user.id,
             PunchRecord.date >= start_date,
             PunchRecord.date <= end_date,
         )
     )
+    punch_result = await session.execute(punch_query)
+    punch_records_dict = {punch.date: punch for punch in punch_result.scalars().all()}
 
-    total_count_result = await session.execute(count_query)
-    total_count = total_count_result.scalar()
+    # Fetch roster entries for the date range
+    roster_query = select(RosterEntry).where(
+        and_(
+            RosterEntry.employee_id == current_user.id,
+            RosterEntry.roster_date >= start_date,
+            RosterEntry.roster_date <= end_date,
+        )
+    )
+    roster_result = await session.execute(roster_query)
+    roster_entries = {entry.roster_date: entry for entry in roster_result.scalars().all()}
 
-    # Apply pagination
+    # Fetch approved leaves for the date range
+    leave_query = select(LeaveApplication).where(
+        and_(
+            LeaveApplication.employee_id == current_user.id,
+            LeaveApplication.status == LeaveStatus.APPROVED,
+            LeaveApplication.start_date <= end_date,
+            LeaveApplication.end_date >= start_date,
+        )
+    )
+    leave_result = await session.execute(leave_query)
+    approved_leaves = leave_result.scalars().all()
+
+    # Create a set of dates with approved leaves
+    leave_dates = set()
+    for leave_app in approved_leaves:
+        current_date = leave_app.start_date
+        while current_date <= leave_app.end_date:
+            if start_date <= current_date <= end_date:
+                leave_dates.add(current_date)
+            current_date += timedelta(days=1)
+
+    # Get all unique dates from roster entries (includes dates with and without punches)
+    all_dates = sorted(roster_entries.keys(), reverse=True)
+
+    # Calculate total count before pagination
+    total_count = len(all_dates)
+
+    # Apply pagination to dates
     offset = (query.page - 1) * query.page_size
-    paginated_query = base_query.offset(offset).limit(query.page_size)
-
-    result = await session.execute(paginated_query)
-    punch_records = result.scalars().all()
+    paginated_dates = all_dates[offset : offset + query.page_size]
 
     # Convert to attendance records format
     attendance_records = []
-    for punch in punch_records:
-        # Calculate enhanced attendance status
-        attendance_status = calculate_attendance_status(punch)
+    for attendance_date in paginated_dates:
+        # Get roster entry and punch record for this date
+        roster_entry = roster_entries.get(attendance_date)
+        punch_record = punch_records_dict.get(attendance_date)
+        roster_shift_code = roster_entry.shift_code if roster_entry else None
 
-        attendance_record = AttendanceRecordResponse(
-            id=punch.punch_id,  # Using punch_id as attendance record id
-            employee_id=punch.employee_id,
-            attendance_date=punch.date,
-            first_punch_in=punch.punch_in,
-            last_punch_out=punch.punch_out,
-            total_hours_worked=punch.total_hours,
-            regular_hours=punch.regular_hours,
-            overtime_hours=punch.overtime_hours,
-            break_time_taken=punch.break_time_taken,
-            attendance_status=attendance_status,  # Use new calculation logic
-            punch_status=punch.punch_status,  # Include punch status for regularization detection
-            validation_notes=punch.validation_notes,  # Include validation notes
-            is_holiday=punch.is_holiday,
-            is_weekend=punch.is_weekend,
-            is_leave=False,  # This would come from leave records
-            created_at=punch.created_at,
-            updated_at=punch.updated_at,
-        )
+        # Check if user has approved leave for this date
+        has_approved_leave = attendance_date in leave_dates
+
+        # Calculate attendance status
+        if punch_record:
+            # Has punch record - use full calculation
+            attendance_status = calculate_attendance_status(
+                punch_record, roster_shift_code=roster_shift_code, has_approved_leave=has_approved_leave
+            )
+
+            attendance_record = AttendanceRecordResponse(
+                id=punch_record.punch_id,
+                employee_id=punch_record.employee_id,
+                attendance_date=punch_record.date,
+                first_punch_in=punch_record.punch_in,
+                last_punch_out=punch_record.punch_out,
+                total_hours_worked=punch_record.total_hours,
+                regular_hours=punch_record.regular_hours,
+                overtime_hours=punch_record.overtime_hours,
+                break_time_taken=punch_record.break_time_taken,
+                attendance_status=attendance_status,
+                punch_status=punch_record.punch_status,
+                validation_notes=punch_record.validation_notes,
+                is_holiday=punch_record.is_holiday,
+                is_weekend=punch_record.is_weekend,
+                is_leave=has_approved_leave,
+                roster_shift_code=roster_shift_code,
+                created_at=punch_record.created_at,
+                updated_at=punch_record.updated_at,
+            )
+        else:
+            # No punch record - determine status from roster/leave only
+            if has_approved_leave:
+                attendance_status = "LEAVE"
+            elif roster_shift_code == "PH":
+                attendance_status = "PUBLIC_HOLIDAY"
+            elif roster_shift_code == "GH":
+                attendance_status = "GENERAL_HOLIDAY"
+            elif roster_shift_code == "WO":
+                attendance_status = "WEEK_OFF"
+            else:
+                attendance_status = "ABSENT"
+
+            # Create attendance record without punch data
+            is_weekend = attendance_date.weekday() >= 5
+            current_time = datetime.now(timezone.utc)
+
+            attendance_record = AttendanceRecordResponse(
+                id=roster_entry.id,  # Use roster entry ID as fallback
+                employee_id=current_user.id,
+                attendance_date=attendance_date,
+                first_punch_in=None,
+                last_punch_out=None,
+                total_hours_worked=None,
+                regular_hours=None,
+                overtime_hours=None,
+                break_time_taken=None,
+                attendance_status=attendance_status,
+                punch_status=None,
+                validation_notes=None,
+                is_holiday=False,
+                is_weekend=is_weekend,
+                is_leave=has_approved_leave,
+                roster_shift_code=roster_shift_code,
+                created_at=current_time,
+                updated_at=current_time,
+            )
+
         attendance_records.append(attendance_record)
 
     # Calculate summary statistics
@@ -1759,10 +1865,35 @@ async def get_employee_attendance_status(
     # Get punch record for the target date (use calendar date, not shift date)
     punch_record = await get_punch_record_for_calendar_date(employee.id, target_date, session)
 
-    # Calculate attendance status based on punch record only
+    # Get roster entry for the target date
+    roster_query = select(RosterEntry).where(
+        and_(
+            RosterEntry.employee_id == employee.id,
+            RosterEntry.roster_date == target_date,
+        )
+    )
+    roster_result = await session.execute(roster_query)
+    roster_entry = roster_result.scalar_one_or_none()
+    roster_shift_code = roster_entry.shift_code if roster_entry else None
+
+    # Check for approved leave on the target date
+    leave_query = select(LeaveApplication).where(
+        and_(
+            LeaveApplication.employee_id == employee.id,
+            LeaveApplication.status == LeaveStatus.APPROVED,
+            LeaveApplication.start_date <= target_date,
+            LeaveApplication.end_date >= target_date,
+        )
+    )
+    leave_result = await session.execute(leave_query)
+    has_approved_leave = leave_result.scalar_one_or_none() is not None
+
+    # Calculate attendance status based on punch record, roster, and leave
     attendance_status = None
     if punch_record:
-        attendance_status = calculate_attendance_status(punch_record)
+        attendance_status = calculate_attendance_status(
+            punch_record, roster_shift_code=roster_shift_code, has_approved_leave=has_approved_leave
+        )
     else:
         attendance_status = "ABSENT"
 
@@ -1774,9 +1905,9 @@ async def get_employee_attendance_status(
     # Simple weekend check
     is_weekend = target_date.weekday() >= 5  # Saturday=5, Sunday=6
 
-    # For now, set these to None/False since we're focusing on punch data
-    is_holiday = False
-    is_leave = False
+    # Set holiday and leave flags
+    is_holiday = punch_record.is_holiday if punch_record else False
+    is_leave = has_approved_leave
 
     return EmployeeAttendanceStatusResponse(
         employee_id=employee.id,
@@ -1879,11 +2010,52 @@ async def get_employee_attendance_history(
     result = await session.execute(paginated_query)
     punch_records = result.scalars().all()
 
+    # Fetch roster entries for the date range
+    roster_query = select(RosterEntry).where(
+        and_(
+            RosterEntry.employee_id == employee.id,
+            RosterEntry.roster_date >= start_date_final,
+            RosterEntry.roster_date <= end_date_final,
+        )
+    )
+    roster_result = await session.execute(roster_query)
+    roster_entries = {entry.roster_date: entry for entry in roster_result.scalars().all()}
+
+    # Fetch approved leaves for the date range
+    leave_query = select(LeaveApplication).where(
+        and_(
+            LeaveApplication.employee_id == employee.id,
+            LeaveApplication.status == LeaveStatus.APPROVED,
+            LeaveApplication.start_date <= end_date_final,
+            LeaveApplication.end_date >= start_date_final,
+        )
+    )
+    leave_result = await session.execute(leave_query)
+    approved_leaves = leave_result.scalars().all()
+
+    # Create a set of dates with approved leaves
+    leave_dates = set()
+    for leave_app in approved_leaves:
+        current_date = leave_app.start_date
+        while current_date <= leave_app.end_date:
+            if start_date_final <= current_date <= end_date_final:
+                leave_dates.add(current_date)
+            current_date += timedelta(days=1)
+
     # Convert to attendance records format
     attendance_records = []
     for punch in punch_records:
+        # Get roster entry for this date
+        roster_entry = roster_entries.get(punch.date)
+        roster_shift_code = roster_entry.shift_code if roster_entry else None
+
+        # Check if user has approved leave for this date
+        has_approved_leave = punch.date in leave_dates
+
         # Calculate enhanced attendance status
-        attendance_status = calculate_attendance_status(punch)
+        attendance_status = calculate_attendance_status(
+            punch, roster_shift_code=roster_shift_code, has_approved_leave=has_approved_leave
+        )
 
         attendance_record = AttendanceRecordResponse(
             id=punch.punch_id,
@@ -1900,7 +2072,8 @@ async def get_employee_attendance_history(
             validation_notes=punch.validation_notes,
             is_holiday=punch.is_holiday,
             is_weekend=punch.is_weekend,
-            is_leave=False,  # This would come from leave records
+            is_leave=has_approved_leave,
+            roster_shift_code=roster_shift_code,
             created_at=punch.created_at,
             updated_at=punch.updated_at,
         )
