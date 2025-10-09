@@ -2007,8 +2007,16 @@ async def get_employee_attendance_history(
     offset = (page - 1) * page_size
     paginated_query = base_query.offset(offset).limit(page_size)
 
-    result = await session.execute(paginated_query)
-    punch_records = result.scalars().all()
+    # Fetch punch records for the date range (convert to dict for quick lookup)
+    punch_query_all = select(PunchRecord).where(
+        and_(
+            PunchRecord.employee_id == employee.id,
+            PunchRecord.date >= start_date_final,
+            PunchRecord.date <= end_date_final,
+        )
+    )
+    punch_result_all = await session.execute(punch_query_all)
+    punch_records_dict = {punch.date: punch for punch in punch_result_all.scalars().all()}
 
     # Fetch roster entries for the date range
     roster_query = select(RosterEntry).where(
@@ -2042,41 +2050,91 @@ async def get_employee_attendance_history(
                 leave_dates.add(current_date)
             current_date += timedelta(days=1)
 
+    # Get all unique dates from roster entries (includes dates with and without punches)
+    all_dates = sorted(roster_entries.keys(), reverse=True)
+
+    # Update total count to reflect all roster dates
+    total_count = len(all_dates)
+
+    # Apply pagination to dates
+    paginated_dates = all_dates[offset : offset + page_size]
+
     # Convert to attendance records format
     attendance_records = []
-    for punch in punch_records:
-        # Get roster entry for this date
-        roster_entry = roster_entries.get(punch.date)
+    for attendance_date in paginated_dates:
+        # Get roster entry and punch record for this date
+        roster_entry = roster_entries.get(attendance_date)
+        punch_record = punch_records_dict.get(attendance_date)
         roster_shift_code = roster_entry.shift_code if roster_entry else None
 
         # Check if user has approved leave for this date
-        has_approved_leave = punch.date in leave_dates
+        has_approved_leave = attendance_date in leave_dates
 
-        # Calculate enhanced attendance status
-        attendance_status = calculate_attendance_status(
-            punch, roster_shift_code=roster_shift_code, has_approved_leave=has_approved_leave
-        )
+        # Calculate attendance status
+        if punch_record:
+            # Has punch record - use full calculation
+            attendance_status = calculate_attendance_status(
+                punch_record, roster_shift_code=roster_shift_code, has_approved_leave=has_approved_leave
+            )
 
-        attendance_record = AttendanceRecordResponse(
-            id=punch.punch_id,
-            employee_id=punch.employee_id,
-            attendance_date=punch.date,
-            first_punch_in=punch.punch_in,
-            last_punch_out=punch.punch_out,
-            total_hours_worked=punch.total_hours,
-            regular_hours=punch.regular_hours,
-            overtime_hours=punch.overtime_hours,
-            break_time_taken=punch.break_time_taken,
-            attendance_status=attendance_status,
-            punch_status=punch.punch_status,
-            validation_notes=punch.validation_notes,
-            is_holiday=punch.is_holiday,
-            is_weekend=punch.is_weekend,
-            is_leave=has_approved_leave,
-            roster_shift_code=roster_shift_code,
-            created_at=punch.created_at,
-            updated_at=punch.updated_at,
-        )
+            attendance_record = AttendanceRecordResponse(
+                id=punch_record.punch_id,
+                employee_id=punch_record.employee_id,
+                attendance_date=punch_record.date,
+                first_punch_in=punch_record.punch_in,
+                last_punch_out=punch_record.punch_out,
+                total_hours_worked=punch_record.total_hours,
+                regular_hours=punch_record.regular_hours,
+                overtime_hours=punch_record.overtime_hours,
+                break_time_taken=punch_record.break_time_taken,
+                attendance_status=attendance_status,
+                punch_status=punch_record.punch_status,
+                validation_notes=punch_record.validation_notes,
+                is_holiday=punch_record.is_holiday,
+                is_weekend=punch_record.is_weekend,
+                is_leave=has_approved_leave,
+                roster_shift_code=roster_shift_code,
+                created_at=punch_record.created_at,
+                updated_at=punch_record.updated_at,
+            )
+        else:
+            # No punch record - determine status from roster/leave only
+            if has_approved_leave:
+                attendance_status = "LEAVE"
+            elif roster_shift_code == "PH":
+                attendance_status = "PUBLIC_HOLIDAY"
+            elif roster_shift_code == "GH":
+                attendance_status = "GENERAL_HOLIDAY"
+            elif roster_shift_code == "WO":
+                attendance_status = "WEEK_OFF"
+            else:
+                attendance_status = "ABSENT"
+
+            # Create attendance record without punch data
+            is_weekend = attendance_date.weekday() >= 5
+            current_time = datetime.now(timezone.utc)
+
+            attendance_record = AttendanceRecordResponse(
+                id=roster_entry.id,  # Use roster entry ID as fallback
+                employee_id=employee.id,
+                attendance_date=attendance_date,
+                first_punch_in=None,
+                last_punch_out=None,
+                total_hours_worked=None,
+                regular_hours=None,
+                overtime_hours=None,
+                break_time_taken=None,
+                attendance_status=attendance_status,
+                punch_status=None,
+                validation_notes=None,
+                is_holiday=False,
+                is_weekend=is_weekend,
+                is_leave=has_approved_leave,
+                roster_shift_code=roster_shift_code,
+                created_at=current_time,
+                updated_at=current_time,
+            )
+
         attendance_records.append(attendance_record)
 
     # Calculate summary statistics
