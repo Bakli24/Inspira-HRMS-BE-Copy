@@ -69,6 +69,15 @@ class RegularizationQuotaInfo(BaseModel):
     is_quota_exhausted: bool
     cycle_start_date: date
     cycle_end_date: date
+    is_grace_period_active: bool = Field(
+        description="True if grace period is active (no quota enforcement until Sept 20, 2025)"
+    )
+    grace_period_end_date: Optional[date] = Field(
+        None, description="Grace period end date (Sept 20, 2025)"
+    )
+    pending_regularizations: int = Field(
+        description="Number of pending regularization requests in current cycle"
+    )
 
 
 class RegularizationEligibilityResponse(BaseModel):
