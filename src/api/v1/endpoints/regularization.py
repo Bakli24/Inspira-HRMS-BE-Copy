@@ -91,15 +91,25 @@ async def check_regularization_eligibility(
             quota.payroll_cycle_year, quota.payroll_cycle_month
         )
 
+        # Check grace period status
+        is_grace_period = RegularizationService.is_grace_period_active(current_date)
+        grace_period_end = date(2025, 9, 20) if is_grace_period else None
+
+        # Get pending regularizations count for current cycle
+        pending_count = await service.get_pending_regularizations_count(current_user.id, current_date)
+
         quota_info = RegularizationQuotaInfo(
             payroll_cycle_year=quota.payroll_cycle_year,
             payroll_cycle_month=quota.payroll_cycle_month,
             regularizations_used=quota.regularizations_used,
             regularizations_limit=quota.regularizations_limit,
             regularizations_remaining=quota.regularizations_remaining,
-            is_quota_exhausted=quota.is_quota_exhausted,
+            is_quota_exhausted=quota.is_quota_exhausted if not is_grace_period else False,  # Never exhausted during grace
             cycle_start_date=cycle_start,
             cycle_end_date=cycle_end,
+            is_grace_period_active=is_grace_period,
+            grace_period_end_date=grace_period_end,
+            pending_regularizations=pending_count,
         )
 
         return RegularizationEligibilityResponse(

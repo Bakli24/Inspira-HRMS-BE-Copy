@@ -3,7 +3,8 @@ Regularization service implementing comprehensive attendance regularization work
 
 This service handles:
 - Eligibility validation (15-day window, working days only)
-- Quota management (7 regularizations per payroll cycle)
+- Quota management (7 regularizations per payroll cycle, after grace period)
+- Grace period: Until Sept 20, 2025 - No quota enforcement, extended eligibility
 - Approval workflow integration
 - Notification system integration
 - Audit logging
@@ -98,6 +99,21 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
         return start_date, end_date
 
+    @staticmethod
+    def is_grace_period_active(check_date: date = None) -> bool:
+        """
+        Check if regularization grace period is active (no quota enforcement).
+        Grace period: Until September 20, 2025
+        After this date, normal quota system (7 per cycle) applies.
+        """
+        if check_date is None:
+            check_date = RegularizationService.get_current_app_date()
+
+        # Grace period end date: September 20, 2025
+        GRACE_PERIOD_END = date(2025, 9, 20)
+
+        return check_date <= GRACE_PERIOD_END
+
     async def get_working_days_in_range(
         self, employee_id: UUID, start_date: date, end_date: date
     ) -> list[date]:
@@ -175,6 +191,10 @@ class RegularizationService(BaseService[RegularizationRequest]):
         """
         Get list of eligible dates for regularization within the last 15 working days
         AND within the current payroll cycle.
+
+        GRACE PERIOD: Until Sept 20, 2025 - All dates up to Sept 20, 2025 are eligible
+        AFTER Sept 20: Normal 15-day working day rule applies
+
         Returns list of dictionaries with date, missing fields, and reason.
         """
         # Validate inputs
@@ -187,15 +207,25 @@ class RegularizationService(BaseService[RegularizationRequest]):
         cycle_year, cycle_month = RegularizationService.get_payroll_cycle(current_date)
         cycle_start, cycle_end = RegularizationService.get_payroll_cycle_dates(cycle_year, cycle_month)
 
-        # Calculate the date range (last 15 working days, excluding today)
-        # BUT constrain to current payroll cycle
-        lookback_start = current_date - timedelta(
-            days=30
-        )  # Look back 30 days to ensure we get 15 working days
-        end_date = current_date - timedelta(days=1)  # Exclude today
+        # Check if grace period is active
+        grace_period_active = RegularizationService.is_grace_period_active(current_date)
+        GRACE_PERIOD_END = date(2025, 9, 20)
 
-        # Ensure start date is not before current payroll cycle
-        start_date = max(lookback_start, cycle_start)
+        if grace_period_active:
+            # During grace period: Show all dates up to Sept 20, 2025
+            # Start from current payroll cycle start or a reasonable lookback
+            lookback_start = current_date - timedelta(days=30)  # Look back 30 days for extended coverage
+            start_date = max(lookback_start, cycle_start)
+            end_date = min(current_date - timedelta(days=1), GRACE_PERIOD_END)  # Don't go beyond grace period end
+            print(f"📋 ELIGIBILITY_DEBUG: Grace period ACTIVE - Extended eligibility till {GRACE_PERIOD_END}")
+        else:
+            # After grace period: Normal 15-day working day rule
+            lookback_start = current_date - timedelta(
+                days=30
+            )  # Look back 30 days to ensure we get 15 working days
+            end_date = current_date - timedelta(days=1)  # Exclude today
+            start_date = max(lookback_start, cycle_start)
+            print(f"📋 ELIGIBILITY_DEBUG: Grace period ENDED - Normal 15-day rule applies")
 
         print(f"📋 ELIGIBILITY_DEBUG: Current date: {current_date}")
         print(f"📋 ELIGIBILITY_DEBUG: Payroll cycle: {cycle_year}-{cycle_month} ({cycle_start} to {cycle_end})")
@@ -205,8 +235,13 @@ class RegularizationService(BaseService[RegularizationRequest]):
         # Get working days in the constrained range (within current payroll cycle)
         working_days = await self.get_working_days_in_range(employee_id, start_date, end_date)
 
-        # Limit to last 15 working days
-        eligible_working_days = working_days[-15:] if len(working_days) >= 15 else working_days
+        # During grace period: Show ALL working days. After: Limit to 15 working days
+        if grace_period_active:
+            eligible_working_days = working_days  # No limit during grace period
+            print(f"📋 ELIGIBILITY_DEBUG: Grace period - Showing all {len(working_days)} working days")
+        else:
+            eligible_working_days = working_days[-15:] if len(working_days) >= 15 else working_days
+            print(f"📋 ELIGIBILITY_DEBUG: Normal period - Limited to last 15 working days ({len(eligible_working_days)} days)")
 
         eligible_dates = []
 
@@ -398,6 +433,32 @@ class RegularizationService(BaseService[RegularizationRequest]):
         approved_requests = result.scalars().all()
         return len(approved_requests)
 
+    async def get_pending_regularizations_count(self, employee_id: UUID, target_date: date = None) -> int:
+        """
+        Count pending regularization requests for the current payroll cycle.
+        """
+        employee_id = validate.validate_uuid(employee_id, "Employee ID")
+
+        if target_date is None:
+            target_date = RegularizationService.get_current_app_date()
+
+        cycle_year, cycle_month = RegularizationService.get_payroll_cycle(target_date)
+
+        # Count pending requests for current cycle
+        result = await self.db.execute(
+            select(RegularizationRequest).where(
+                and_(
+                    RegularizationRequest.employee_id == employee_id,
+                    RegularizationRequest.payroll_cycle_year == cycle_year,
+                    RegularizationRequest.payroll_cycle_month == cycle_month,
+                    RegularizationRequest.status == RegularizationStatus.PENDING,
+                )
+            )
+        )
+
+        pending_requests = result.scalars().all()
+        return len(pending_requests)
+
     async def validate_regularization_request(
         self,
         employee_id: UUID,
@@ -482,9 +543,12 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 {"date": regularization_date.isoformat()},
             )
 
-        # 5. Check payroll cycle quota (exempt CLIENT_HOLIDAY from quota validation)
-        if reason_code != RegularizationReason.CLIENT_HOLIDAY:
-            print("🔍 VALIDATE_DEBUG: Checking quota...")
+        # 5. Check payroll cycle quota
+        # Exemptions: CLIENT_HOLIDAY (always) OR during grace period (until Sept 20, 2025)
+        is_grace_period = RegularizationService.is_grace_period_active(regularization_date)
+
+        if reason_code != RegularizationReason.CLIENT_HOLIDAY and not is_grace_period:
+            print("🔍 VALIDATE_DEBUG: Checking quota (grace period ended)...")
             quota = await self.get_or_create_quota(employee_id, regularization_date)
             print(
                 f"🔍 VALIDATE_DEBUG: Quota check completed: {quota.regularizations_used}/{quota.regularizations_limit}"
@@ -504,7 +568,10 @@ class RegularizationService(BaseService[RegularizationRequest]):
                     },
                 )
         else:
-            print("🔍 VALIDATE_DEBUG: Skipping quota check for CLIENT_HOLIDAY request")
+            if reason_code == RegularizationReason.CLIENT_HOLIDAY:
+                print("🔍 VALIDATE_DEBUG: Skipping quota check for CLIENT_HOLIDAY request")
+            else:
+                print("🔍 VALIDATE_DEBUG: Skipping quota check - Grace period active until Sept 20, 2025")
 
         # 6. Validate proposed times if provided
         print("🔍 VALIDATE_DEBUG: Validating proposed times...")
@@ -741,11 +808,20 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 approval_request.status = ApprovalStatus.APPROVED
                 approval_request.completed_at = datetime.utcnow()
 
-        # Increment quota usage (exempt CLIENT_HOLIDAY from quota consumption)
-        if request.reason_code != RegularizationReason.CLIENT_HOLIDAY:
+        # Increment quota usage
+        # Exemptions: CLIENT_HOLIDAY (always) OR during grace period (until Sept 20, 2025)
+        is_grace_period = RegularizationService.is_grace_period_active(request.regularization_date)
+
+        if request.reason_code != RegularizationReason.CLIENT_HOLIDAY and not is_grace_period:
             quota = await self.get_or_create_quota(request.employee_id, request.regularization_date)
             quota.regularizations_used += 1
             quota.updated_at = datetime.utcnow()
+            print(f"📊 QUOTA_INCREMENT: Quota incremented for non-grace period request")
+        else:
+            if request.reason_code == RegularizationReason.CLIENT_HOLIDAY:
+                print(f"📊 QUOTA_INCREMENT: Skipping quota increment for CLIENT_HOLIDAY")
+            else:
+                print(f"📊 QUOTA_INCREMENT: Skipping quota increment - Grace period active")
 
         # Send notifications before commit
         await self._send_approval_notifications(request)
