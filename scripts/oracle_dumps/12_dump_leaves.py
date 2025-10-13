@@ -112,6 +112,16 @@ class UltraOptimizedOracleAPIExtractor:
     def extract_leave_data_fast(self, item: Dict) -> LeaveRecord:
         """Ultra-fast data extraction using dataclass"""
         try:
+            # Check absenceStatusCd first - if withdrawn, override approvalStatusCd
+            absence_status = str(item.get("absenceStatusCd", "")).upper()
+            approval_status = str(item.get("approvalStatusCd", "AWAITING"))
+
+            # Priority: absenceStatusCd (ORA_WITHDRAWN) takes precedence over approvalStatusCd
+            if absence_status == "ORA_WITHDRAWN":
+                final_status = "WITHDRAWN"
+            else:
+                final_status = LEAVE_STATUS_MAPPING.get(approval_status, "PENDING")
+
             return LeaveRecord(
                 oracle_id=str(item.get("personAbsenceEntryId", "")),
                 person_number=str(item.get("personNumber", "")).strip(),
@@ -122,9 +132,7 @@ class UltraOptimizedOracleAPIExtractor:
                 end_date=(
                     str(item.get("endDate", "")).split("T")[0] if item.get("endDate") else None
                 ),
-                status=LEAVE_STATUS_MAPPING.get(
-                    str(item.get("approvalStatusCd", "AWAITING")), "PENDING"
-                ),
+                status=final_status,
                 reason=(
                     str(item.get("absenceReason", "")).strip()[:500]
                     if item.get("absenceReason")
