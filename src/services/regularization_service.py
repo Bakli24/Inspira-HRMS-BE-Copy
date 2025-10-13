@@ -118,8 +118,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
         self, employee_id: UUID, start_date: date, end_date: date
     ) -> list[date]:
         """
-        Get list of working days (excluding off-shifts) for an employee in a date range.
-        Working days are those that are not WO, Holiday, or CO shifts.
+        Get list of working days (excluding off-shifts and approved leaves) for an employee in a date range.
+        Working days are those that are not WO, Holiday, CO shifts, or days with approved leaves.
         Uses RosterEntry table for actual shift assignments.
         """
         # Validate inputs
@@ -143,10 +143,40 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
         roster_entries = result.scalars().all()
 
+        # Get approved leaves for the date range
+        from src.models.leave import LeaveApplication
+
+        leave_result = await self.db.execute(
+            select(LeaveApplication).where(
+                and_(
+                    LeaveApplication.employee_id == employee_id,
+                    LeaveApplication.status == "APPROVED",
+                    LeaveApplication.start_date <= end_date,
+                    LeaveApplication.end_date >= start_date,
+                )
+            )
+        )
+
+        approved_leaves = leave_result.scalars().all()
+
+        # Create a set of dates with approved leaves for efficient lookup
+        leave_dates = set()
+        for leave in approved_leaves:
+            # Add all dates in the leave range
+            current_date = leave.start_date
+            while current_date <= leave.end_date:
+                if start_date <= current_date <= end_date:
+                    leave_dates.add(current_date)
+                current_date += timedelta(days=1)
+
         working_days = []
 
         # Process each roster entry to determine working days
         for entry in roster_entries:
+            # Skip if this date has an approved leave
+            if entry.roster_date in leave_dates:
+                continue
+
             # Check if it's a working shift (exclude all non-working day codes)
             non_working_codes = ["WO", "PH", "GH", "Holiday", "CO", "Comp OFF"]
             if entry.shift_code and entry.shift_code not in non_working_codes:
