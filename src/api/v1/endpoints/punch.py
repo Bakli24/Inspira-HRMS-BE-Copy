@@ -381,8 +381,8 @@ def calculate_attendance_status(
         if roster_shift_code == "GH" and not has_complete_punch:
             return "GENERAL_HOLIDAY"
 
-        # WEEK_OFF: WO shift without any punch in
-        if roster_shift_code == "WO" and not punch_record.punch_in:
+        # WEEK_OFF: WO shift without complete punch cycle
+        if roster_shift_code == "WO" and not has_complete_punch:
             return "WEEK_OFF"
 
     # No punch in = ABSENT
