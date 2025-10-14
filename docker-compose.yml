@@ -54,7 +54,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: oneinspira-backend:v25.09.24
+    image: oneinspira-backend:v25.10.14
     container_name: oneinspira-backend-prod
     restart: unless-stopped
     ports:
@@ -85,8 +85,8 @@ services:
       - PYTHONPATH=/app
 
     volumes:
-      - /HRMS/Project/oneinspira/backend:/app/logs
-      - /HRMS/Project/media:/app/media
+      - /home/otlhrms/Project/logs/oneinspira/backend:/app/logs
+      - /home/otlhrms/Project/media:/app/media
     working_dir: /app
     entrypoint: ["/app/entrypoint.sh"]
     healthcheck:
