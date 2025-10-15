@@ -349,27 +349,21 @@ def calculate_attendance_status(
     """
     Calculate attendance status based on punch data, roster shift, and leave status.
 
-    Priority order:
-    1. LEAVE: User has approved leave (shows punch record if exists)
-    2. PUBLIC_HOLIDAY: Roster shift is PH without complete punch in/out
-    3. GENERAL_HOLIDAY: Roster shift is GH without complete punch in/out
-    4. WEEK_OFF: Roster shift is WO without any punch
-    5. PUNCHED_IN: Only punch in, no punch out
-    6. PRESENT: Complete punch in/out with >= 8 hours
-    7. HALF_DAY: Complete punch in/out with 5-7.99 hours
-    8. ABSENT: Complete punch in/out with < 5 hours OR no punch in
+    Priority order (UPDATED to handle leave on WO):
+    1. PUBLIC_HOLIDAY/GENERAL_HOLIDAY/WEEK_OFF: Special roster shifts take precedence over leave
+    2. LEAVE: User has approved leave (only on regular working days)
+    3. PUNCHED_IN: Only punch in, no punch out
+    4. PRESENT: Complete punch in/out with >= 7 hours
+    5. HALF_DAY: Complete punch in/out with 4-6.99 hours
+    6. ABSENT: Complete punch in/out with < 4 hours (on regular working days) OR no punch in
 
     Args:
         punch_record: PunchRecord object
         roster_shift_code: Shift code from roster (PH, GH, WO, etc.)
         has_approved_leave: Whether employee has approved leave for this date
     """
-    # Priority 1: LEAVE - User has approved leave
-    if has_approved_leave:
-        return "LEAVE"
-
-    # Priority 2-4: Special shift codes (PH, GH, WO)
-    # Only apply if no complete punch in/out
+    # Priority 1: Special shift codes (PH, GH, WO) - TAKE PRECEDENCE OVER LEAVE
+    # Rationale: Can't take leave on non-working days (WO/PH/GH)
     has_complete_punch = punch_record.punch_in and punch_record.punch_out
 
     if roster_shift_code:
@@ -381,9 +375,13 @@ def calculate_attendance_status(
         if roster_shift_code == "GH" and not has_complete_punch:
             return "GENERAL_HOLIDAY"
 
-        # WEEK_OFF: WO shift without complete punch cycle
+        # WEEK_OFF: WO shift without complete punch cycle (even if leave exists)
         if roster_shift_code == "WO" and not has_complete_punch:
             return "WEEK_OFF"
+
+    # Priority 2: LEAVE - User has approved leave (only applies to regular working days)
+    if has_approved_leave:
+        return "LEAVE"
 
     # No punch in = ABSENT
     if not punch_record.punch_in:
@@ -397,11 +395,19 @@ def calculate_attendance_status(
     if has_complete_punch and punch_record.total_hours is not None:
         total_hours = float(punch_record.total_hours)
 
-        if total_hours >= 8.0:
+        if total_hours >= 7.0:
             return "PRESENT"
-        elif 5.0 <= total_hours < 8.0:
+        elif 4.0 <= total_hours < 7.0:
             return "HALF_DAY"
-        else:  # < 5 hours
+        else:  # < 4 hours
+            # If working on WO/PH/GH with <4 hours, keep the day type status
+            if roster_shift_code in ["WO", "PH", "GH"]:
+                if roster_shift_code == "WO":
+                    return "WEEK_OFF"
+                elif roster_shift_code == "PH":
+                    return "PUBLIC_HOLIDAY"
+                elif roster_shift_code == "GH":
+                    return "GENERAL_HOLIDAY"
             return "ABSENT"
 
     # Fallback for edge cases (complete punch but no calculated hours)
@@ -1403,14 +1409,15 @@ async def get_attendance_history(
             )
         else:
             # No punch record - determine status from roster/leave only
-            if has_approved_leave:
-                attendance_status = "LEAVE"
-            elif roster_shift_code == "PH":
+            # Priority: WO/PH/GH takes precedence over leave (can't take leave on non-working days)
+            if roster_shift_code == "PH":
                 attendance_status = "PUBLIC_HOLIDAY"
             elif roster_shift_code == "GH":
                 attendance_status = "GENERAL_HOLIDAY"
             elif roster_shift_code == "WO":
                 attendance_status = "WEEK_OFF"
+            elif has_approved_leave:
+                attendance_status = "LEAVE"
             else:
                 attendance_status = "ABSENT"
 
@@ -2103,14 +2110,15 @@ async def get_employee_attendance_history(
             )
         else:
             # No punch record - determine status from roster/leave only
-            if has_approved_leave:
-                attendance_status = "LEAVE"
-            elif roster_shift_code == "PH":
+            # Priority: WO/PH/GH takes precedence over leave (can't take leave on non-working days)
+            if roster_shift_code == "PH":
                 attendance_status = "PUBLIC_HOLIDAY"
             elif roster_shift_code == "GH":
                 attendance_status = "GENERAL_HOLIDAY"
             elif roster_shift_code == "WO":
                 attendance_status = "WEEK_OFF"
+            elif has_approved_leave:
+                attendance_status = "LEAVE"
             else:
                 attendance_status = "ABSENT"
 

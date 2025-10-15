@@ -62,45 +62,29 @@ async def get_attendance_report(
     - Daily attendance breakdown
     """
 
-    try:
-        # Use async session with read replica support
-        service = AttendanceReportService(session, read_db=session)
+    # Create service (read_db defaults to db if not specified)
+    service = AttendanceReportService(session)
 
-        # Ensure attendance types are initialized
-        await service.initialize_attendance_types()
+    # Lazy initialization: Only initializes attendance types on first request (cached thereafter)
+    await service.initialize_attendance_types()
 
-        report_data = await service.get_attendance_report(
-            month=month,
-            year=year,
-            department=department,
-            employee_code=employee_code,
-            attendance_type=attendance_type,
-            search=search,
-            sort_by=sort_by,
-            sort_direction=sort_direction,
-            page=page,
-            limit=limit,
-            current_user=current_user,
-        )
+    report_data = await service.get_attendance_report(
+        month=month,
+        year=year,
+        department=department,
+        employee_code=employee_code,
+        attendance_type=attendance_type,
+        search=search,
+        sort_by=sort_by,
+        sort_direction=sort_direction,
+        page=page,
+        limit=limit,
+        current_user=current_user,
+    )
 
-        return APIResponse.success(
-            data=report_data, message="Attendance report retrieved successfully"
-        )
-
-    except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "VALIDATION_ERROR", "message": str(e)},
-        )
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={
-                "code": "INTERNAL_ERROR",
-                "message": "An error occurred while generating the report",
-                "details": str(e),
-            },
-        )
+    return APIResponse.success(
+        data=report_data, message="Attendance report retrieved successfully"
+    )
 
 
 @router.get("/types")

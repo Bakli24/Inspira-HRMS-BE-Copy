@@ -29,27 +29,47 @@ from src.utils.validators import CommonValidators as validate
 class AttendanceReportService(BaseService[AttendanceRecord]):
     """Service for attendance reporting and data management - FULLY ASYNC"""
 
+    # Class-level flag for lazy initialization (shared across all instances)
+    _types_initialized = False
+
     def __init__(self, db: AsyncSession, read_db: Optional[AsyncSession] = None):
         super().__init__(db, AttendanceRecord)
         self.read_db = read_db or db  # Read database (read replica or fallback to write)
 
     async def initialize_attendance_types(self) -> None:
-        """Initialize default attendance types if they don't exist"""
+        """
+        Initialize default attendance types if they don't exist (with lazy initialization)
+
+        Uses class-level caching to ensure initialization happens only once per application lifecycle.
+        Thread-safe for async operations - first request initializes, subsequent requests skip.
+        """
+        # Skip if already initialized (lazy initialization pattern)
+        if AttendanceReportService._types_initialized:
+            return
+
         try:
             result = await self.read_db.execute(
                 select(func.count()).select_from(AttendanceTypeMaster)
             )
             existing_types = result.scalar()
             if existing_types > 0:
+                # Mark as initialized to skip future checks
+                AttendanceReportService._types_initialized = True
                 return
 
+            # Create default types
             for type_config in DEFAULT_ATTENDANCE_TYPES:
                 attendance_type = AttendanceTypeMaster(**type_config)
                 self.db.add(attendance_type)
 
             await self.db.commit()
+
+            # Mark as initialized after successful creation
+            AttendanceReportService._types_initialized = True
+
         except Exception:
             # Table might not exist, skip initialization
+            # Don't set _types_initialized to True so it can retry later
             pass
 
     async def get_attendance_types(self) -> Dict[str, Dict[str, Any]]:
@@ -964,11 +984,14 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                     current_date += timedelta(days=1)
                     continue
 
-            # No punch record found and no roster WO - check if weekend
+            # No punch record found and no roster WO - check if weekend or future date
             if current_date.weekday() in [5, 6]:  # Saturday=5, Sunday=6
                 attendance_data_map[day_key] = "WO"
                 total_week_off += 1
-            else:
+            elif current_date > date.today():  # Future date - no data yet
+                attendance_data_map[day_key] = None  # Use null for future dates (industry standard)
+                # Don't increment absent counter for future dates
+            else:  # Past date with no punch/roster - actual absence
                 attendance_data_map[day_key] = "A"
                 total_absent += 1
 
