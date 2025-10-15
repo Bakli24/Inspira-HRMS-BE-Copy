@@ -351,13 +351,13 @@ def calculate_attendance_status(
 
     Priority order:
     1. LEAVE: User has approved leave (shows punch record if exists)
-    2. PUBLIC_HOLIDAY: Roster shift is PH without complete punch in/out
-    3. GENERAL_HOLIDAY: Roster shift is GH without complete punch in/out
-    4. WEEK_OFF: Roster shift is WO without any punch
+    2. PUBLIC_HOLIDAY: Roster shift is PH without complete punch in/out OR complete punch with < 4 hours
+    3. GENERAL_HOLIDAY: Roster shift is GH without complete punch in/out OR complete punch with < 4 hours
+    4. WEEK_OFF: Roster shift is WO without complete punch in/out OR complete punch with < 4 hours
     5. PUNCHED_IN: Only punch in, no punch out
-    6. PRESENT: Complete punch in/out with >= 8 hours
-    7. HALF_DAY: Complete punch in/out with 5-7.99 hours
-    8. ABSENT: Complete punch in/out with < 5 hours OR no punch in
+    6. PRESENT: Complete punch in/out with >= 7 hours
+    7. HALF_DAY: Complete punch in/out with 4-6.99 hours
+    8. ABSENT: Complete punch in/out with < 4 hours (on regular working days) OR no punch in
 
     Args:
         punch_record: PunchRecord object
@@ -397,11 +397,19 @@ def calculate_attendance_status(
     if has_complete_punch and punch_record.total_hours is not None:
         total_hours = float(punch_record.total_hours)
 
-        if total_hours >= 8.0:
+        if total_hours >= 7.0:
             return "PRESENT"
-        elif 5.0 <= total_hours < 8.0:
+        elif 4.0 <= total_hours < 7.0:
             return "HALF_DAY"
-        else:  # < 5 hours
+        else:  # < 4 hours
+            # If working on WO/PH/GH with <4 hours, keep the day type status
+            if roster_shift_code in ["WO", "PH", "GH"]:
+                if roster_shift_code == "WO":
+                    return "WEEK_OFF"
+                elif roster_shift_code == "PH":
+                    return "PUBLIC_HOLIDAY"
+                elif roster_shift_code == "GH":
+                    return "GENERAL_HOLIDAY"
             return "ABSENT"
 
     # Fallback for edge cases (complete punch but no calculated hours)
