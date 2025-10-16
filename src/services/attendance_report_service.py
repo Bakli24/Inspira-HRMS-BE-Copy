@@ -942,8 +942,62 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 current_date += timedelta(days=1)
                 continue
 
-            # PRIORITY FIX: Check punch records BEFORE checking for week off
-            # This ensures that if someone punches in on a WO day, it shows as Present
+            # NEW LOGIC: Check for special shifts (PH/GH/WO) and if worked
+            # Priority: Check roster first to see if it's a special day
+            # EXACT MATCH ONLY: shift_code must be exactly "WO", "GH", or "PH"
+            shift_type = None  # Track if it's PH, GH, or WO
+            if current_date in employee_rosters:
+                roster_entry = employee_rosters[current_date]
+                if roster_entry.shift_code:
+                    shift_upper = roster_entry.shift_code.upper()
+                    if shift_upper == "PH":
+                        shift_type = "PH"
+                    elif shift_upper == "GH":
+                        shift_type = "GH"
+                    elif shift_upper == "WO":
+                        shift_type = "WO"
+
+            # If it's a special shift, check if employee worked
+            if shift_type and current_date in employee_punches:
+                punch_record = employee_punches[current_date]
+                hours_worked = float(punch_record.total_hours or 0) if punch_record.punch_in and punch_record.punch_out else 0
+
+                if shift_type == "PH":
+                    # PH: >=8 hours = PW (Public Holiday Worked), <8 hours = PH
+                    if hours_worked >= 8.0:
+                        attendance_data_map[day_key] = "PW"
+                        total_present += 1  # PW counts as present
+                    else:
+                        attendance_data_map[day_key] = "PH"
+                        total_week_off += 1  # PH counts as payable (like week off)
+                elif shift_type == "GH":
+                    # GH: >=4 hours = GW (General Holiday Worked), <4 hours = GH
+                    if hours_worked >= 4.0:
+                        attendance_data_map[day_key] = "GW"
+                        total_present += 1  # GW counts as present
+                    else:
+                        attendance_data_map[day_key] = "GH"
+                        total_week_off += 1  # GH counts as payable (like week off)
+                elif shift_type == "WO":
+                    # WO: >=4 hours = WW (Week Off Worked), <4 hours = WO
+                    if hours_worked >= 4.0:
+                        attendance_data_map[day_key] = "WW"
+                        total_present += 1  # WW counts as present
+                    else:
+                        attendance_data_map[day_key] = "WO"
+                        total_week_off += 1
+                current_date += timedelta(days=1)
+                continue
+
+            # If it's a special shift without punch, mark as holiday/week off
+            if shift_type:
+                attendance_data_map[day_key] = shift_type
+                total_week_off += 1  # All special shifts count as payable
+                current_date += timedelta(days=1)
+                continue
+
+            # PRIORITY FIX: Check punch records for normal working days
+            # This handles regular attendance (P, 0.5P, A)
             if current_date in employee_punches:
                 punch_record = employee_punches[current_date]
                 attendance_code = self._get_attendance_code_from_punch(punch_record)
@@ -957,39 +1011,6 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                     total_absent += 1
                 current_date += timedelta(days=1)
                 continue
-
-            # NEW LOGIC: Check for public/gazetted holiday BEFORE week off
-            # If roster has PH/GH and no punch, mark as holiday (payable)
-            if current_date in employee_rosters:
-                roster_entry = employee_rosters[current_date]
-                if roster_entry.shift_code and roster_entry.shift_code.upper() in [
-                    "PH",
-                    "GH",
-                    "PUBLIC HOLIDAY",
-                    "GAZETTED HOLIDAY",
-                    "HOLIDAY",
-                ]:
-                    # Mark as PH or GH based on shift code
-                    if "GH" in roster_entry.shift_code.upper() or "GAZETTED" in roster_entry.shift_code.upper():
-                        attendance_data_map[day_key] = "GH"
-                    else:
-                        attendance_data_map[day_key] = "PH"
-                    total_week_off += 1  # Holidays count as payable days like week off
-                    current_date += timedelta(days=1)
-                    continue
-
-            # Check for week off (using pre-loaded roster data) - AFTER punch and holiday check
-            if current_date in employee_rosters:
-                roster_entry = employee_rosters[current_date]
-                if roster_entry.shift_code and roster_entry.shift_code.upper() in [
-                    "WO",
-                    "WEEK OFF",
-                    "WEEKOFF",
-                ]:
-                    attendance_data_map[day_key] = "WO"
-                    total_week_off += 1
-                    current_date += timedelta(days=1)
-                    continue
 
             # No punch record found and no roster WO - check if weekend or future date
             if current_date.weekday() in [5, 6]:  # Saturday=5, Sunday=6
