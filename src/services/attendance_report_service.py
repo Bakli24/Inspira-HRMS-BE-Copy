@@ -896,6 +896,13 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         while current_date <= end_date:
             day_key = f"{current_date.day:02d}"
 
+            # NEW LOGIC: Check if date is before employee's joining date
+            # If employee hasn't joined yet, mark as null (not applicable)
+            if emp.date_joined and current_date < emp.date_joined:
+                attendance_data_map[day_key] = None  # null for dates before joining
+                current_date += timedelta(days=1)
+                continue
+
             # PRIORITY CHANGE: Check for comp off usage BEFORE regular leave (comp-off has higher priority)
             is_comp_off = False
 
