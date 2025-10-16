@@ -647,6 +647,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
         proposed_punch_out: time | None = None,
         client_timezone: str = None,
     ) -> RegularizationRequest:
+        # Store client_timezone for use in notifications
+        self.client_timezone = client_timezone
         """
         Submit a new regularization request.
         Validates request, creates approval workflow, and sends notifications.
@@ -1045,8 +1047,10 @@ class RegularizationService(BaseService[RegularizationRequest]):
             email_service = WorkflowEmailService(self.db)
 
             print("📨 NOTIFY_DEBUG: Calling send_regularization_request_submitted...")
+            # Pass client_timezone to email service if available
+            client_tz = getattr(self, 'client_timezone', None)
             email_result = await email_service.send_regularization_request_submitted(
-                regularization_request=request, employee=employee, manager=manager
+                regularization_request=request, employee=employee, manager=manager, client_timezone=client_tz
             )
 
             print(f"📨 NOTIFY_DEBUG: Email service returned: {email_result}")
@@ -1082,7 +1086,14 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
         # Notification to manager (Action tab) - simplified to avoid property access issues
         print("📨 NOTIFY_DEBUG: Creating manager notification...")
-        reason_text = str(request.reason_code).replace("_", " ").title()
+        # Format reason code properly
+        reason_code = request.reason_code
+        if hasattr(reason_code, 'value'):
+            reason_text = reason_code.value.replace("_", " ").title()
+        elif hasattr(reason_code, 'name'):
+            reason_text = reason_code.name.replace("_", " ").title()
+        else:
+            reason_text = str(reason_code).split('.')[-1].replace("_", " ").title()
         print(f"📨 NOTIFY_DEBUG: Reason text: {reason_text}")
         await create_async_notification(
             session=self.db,
@@ -1144,14 +1155,19 @@ class RegularizationService(BaseService[RegularizationRequest]):
             email_service = WorkflowEmailService(self.db)
 
             # Prepare template data for approval email
+            # Format reason code properly
+            reason_code = request.reason_code
+            if hasattr(reason_code, 'value'):
+                reason_text = reason_code.value.replace("_", " ").title()
+            elif hasattr(reason_code, 'name'):
+                reason_text = reason_code.name.replace("_", " ").title()
+            else:
+                reason_text = str(reason_code).split('.')[-1].replace("_", " ").title()
+
             template_data = {
                 "employee_name": f"{employee.first_name} {employee.last_name}",
                 "date": request.regularization_date.strftime("%B %d, %Y"),
-                "reason": (
-                    str(request.reason_code).replace("_", " ").title()
-                    if request.reason_code
-                    else "Not specified"
-                ),
+                "reason": reason_text,
                 "location": "Office",  # Default location since location field doesn't exist
                 "manager_name": manager_name,
                 "approval_date": datetime.now().strftime("%B %d, %Y at %I:%M %p"),
@@ -1229,14 +1245,19 @@ class RegularizationService(BaseService[RegularizationRequest]):
             email_service = WorkflowEmailService(self.db)
 
             # Prepare template data for rejection email
+            # Format reason code properly
+            reason_code = request.reason_code
+            if hasattr(reason_code, 'value'):
+                reason_text = reason_code.value.replace("_", " ").title()
+            elif hasattr(reason_code, 'name'):
+                reason_text = reason_code.name.replace("_", " ").title()
+            else:
+                reason_text = str(reason_code).split('.')[-1].replace("_", " ").title()
+
             template_data = {
                 "employee_name": f"{employee.first_name} {employee.last_name}",
                 "date": request.regularization_date.strftime("%B %d, %Y"),
-                "reason": (
-                    str(request.reason_code).replace("_", " ").title()
-                    if request.reason_code
-                    else "Not specified"
-                ),
+                "reason": reason_text,
                 "location": "Office",  # Default location since location field doesn't exist
                 "manager_name": manager_name,
                 "rejection_date": datetime.now().strftime("%B %d, %Y at %I:%M %p"),

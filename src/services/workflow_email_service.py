@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import pytz
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 from uuid import UUID
@@ -28,6 +29,30 @@ class WorkflowEmailService:
         self.email_service = EmailService()
         self.settings = get_settings()
 
+    def _convert_utc_to_timezone(self, utc_datetime: datetime, timezone_str: str = None) -> str:
+        """Convert UTC datetime to specified timezone and format it"""
+        if timezone_str:
+            try:
+                target_tz = pytz.timezone(timezone_str)
+                # Ensure utc_datetime is timezone-aware
+                if utc_datetime.tzinfo is None:
+                    utc_datetime = pytz.UTC.localize(utc_datetime)
+                local_datetime = utc_datetime.astimezone(target_tz)
+                return local_datetime.strftime("%B %d, %Y at %I:%M %p")
+            except Exception as e:
+                logger.warning(f"Failed to convert timezone: {str(e)}")
+
+        # Fallback to default app timezone
+        try:
+            app_tz = pytz.timezone(self.settings.app_timezone)
+            if utc_datetime.tzinfo is None:
+                utc_datetime = pytz.UTC.localize(utc_datetime)
+            local_datetime = utc_datetime.astimezone(app_tz)
+            return local_datetime.strftime("%B %d, %Y at %I:%M %p")
+        except Exception:
+            # Final fallback - use UTC
+            return utc_datetime.strftime("%B %d, %Y at %I:%M %p")
+
     async def _get_employee_with_manager(
         self, employee_id: UUID
     ) -> tuple[Employee, Optional[Employee]]:
@@ -50,6 +75,7 @@ class WorkflowEmailService:
         regularization_request: RegularizationRequest,
         employee: Optional[Employee] = None,
         manager: Optional[Employee] = None,
+        client_timezone: str = None,
     ) -> bool:
         """Send email notification when regularization request is submitted"""
         print("🔔 WORKFLOW_EMAIL_DEBUG: ========== WORKFLOW EMAIL SERVICE START ==========")
@@ -83,19 +109,32 @@ class WorkflowEmailService:
 
             # Prepare template data for the enhanced template
             print("🔔 WORKFLOW_EMAIL_DEBUG: Preparing template data...")
+
+            # Format reason code properly (extract just the enum value without class prefix)
+            reason_code = regularization_request.reason_code
+            if hasattr(reason_code, 'value'):
+                # It's an enum, get the value
+                reason_text = reason_code.value.replace("_", " ").title()
+            elif hasattr(reason_code, 'name'):
+                # It's an enum, get the name
+                reason_text = reason_code.name.replace("_", " ").title()
+            else:
+                # It's a string, clean it up
+                reason_text = str(reason_code).split('.')[-1].replace("_", " ").title()
+
+            # Convert submission date to user's timezone
+            submission_date_formatted = self._convert_utc_to_timezone(
+                regularization_request.created_at,
+                client_timezone
+            )
+
             template_data = {
                 "employee_name": f"{employee.first_name} {employee.last_name}",
                 "manager_name": f"{manager.first_name} {manager.last_name}",
                 "date": regularization_request.regularization_date.strftime("%B %d, %Y"),
-                "reason": (
-                    str(regularization_request.reason_code).replace("_", " ").title()
-                    if regularization_request.reason_code
-                    else "Not specified"
-                ),
+                "reason": reason_text,
                 "location": "Office",  # Default location since location field doesn't exist
-                "submission_date": regularization_request.created_at.strftime(
-                    "%B %d, %Y at %I:%M %p"
-                ),
+                "submission_date": submission_date_formatted,
                 "employee_id": employee.employee_id or str(employee.id)[:8],
                 "employee_comment": regularization_request.employee_comment or "No additional comments provided",
                 "approval_link": (
@@ -413,14 +452,19 @@ class WorkflowEmailService:
 
             # Use provided template data or create default
             if not template_data:
+                # Format reason code properly
+                reason_code = regularization_request.reason_code
+                if hasattr(reason_code, 'value'):
+                    reason_text = reason_code.value.replace("_", " ").title()
+                elif hasattr(reason_code, 'name'):
+                    reason_text = reason_code.name.replace("_", " ").title()
+                else:
+                    reason_text = str(reason_code).split('.')[-1].replace("_", " ").title()
+
                 template_data = {
                     "employee_name": f"{employee.first_name} {employee.last_name}",
                     "date": regularization_request.regularization_date.strftime("%B %d, %Y"),
-                    "reason": (
-                        str(regularization_request.reason_code).replace("_", " ").title()
-                        if regularization_request.reason_code
-                        else "Not specified"
-                    ),
+                    "reason": reason_text,
                     "location": "Office",  # Default location since location field doesn't exist
                     "manager_name": f"{manager.first_name} {manager.last_name}" if manager else "Your Manager",
                     "approval_date": datetime.now().strftime("%B %d, %Y at %I:%M %p"),
@@ -485,14 +529,19 @@ class WorkflowEmailService:
 
             # Use provided template data or create default
             if not template_data:
+                # Format reason code properly
+                reason_code = regularization_request.reason_code
+                if hasattr(reason_code, 'value'):
+                    reason_text = reason_code.value.replace("_", " ").title()
+                elif hasattr(reason_code, 'name'):
+                    reason_text = reason_code.name.replace("_", " ").title()
+                else:
+                    reason_text = str(reason_code).split('.')[-1].replace("_", " ").title()
+
                 template_data = {
                     "employee_name": f"{employee.first_name} {employee.last_name}",
                     "date": regularization_request.regularization_date.strftime("%B %d, %Y"),
-                    "reason": (
-                        str(regularization_request.reason_code).replace("_", " ").title()
-                        if regularization_request.reason_code
-                        else "Not specified"
-                    ),
+                    "reason": reason_text,
                     "location": "Office",  # Default location since location field doesn't exist
                     "manager_name": f"{manager.first_name} {manager.last_name}" if manager else "Your Manager",
                     "rejection_date": datetime.now().strftime("%B %d, %Y at %I:%M %p"),
