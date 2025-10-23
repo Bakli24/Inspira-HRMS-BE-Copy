@@ -232,3 +232,52 @@ class ManagerPendingApprovalsResponse(BaseModel):
     pending_requests: List[PendingRegularizationForManager]
     total_pending: int
     employee_count: int  # Number of unique employees with pending requests
+
+
+# For HR Admin endpoints
+class HRRegularizationFilters(BaseModel):
+    """Filters for HR admin regularization requests listing"""
+
+    from_date: Optional[date] = Field(None, description="Filter from this date (inclusive)")
+    to_date: Optional[date] = Field(None, description="Filter to this date (inclusive)")
+    status: Optional[RegularizationStatusEnum] = Field(None, description="Filter by status")
+    employee_email: Optional[str] = Field(None, description="Filter by employee email")
+    employee_id: Optional[str] = Field(None, description="Filter by employee ID")
+    approver_name: Optional[str] = Field(
+        None, description="Filter by approver name (first or last name)"
+    )
+
+
+class HRRegularizationResponse(BaseModel):
+    """Regularization request response for HR admin with additional details"""
+
+    id: UUID
+    employee_id: UUID
+    employee_info: EmployeeInfo
+    approver_id: UUID
+    approver_info: Optional[EmployeeInfo]
+    regularization_date: date
+    reason_code: RegularizationReasonEnum
+    employee_comment: Optional[str]
+    proposed_punch_in: Optional[time]
+    proposed_punch_out: Optional[time]
+    status: RegularizationStatusEnum
+    decision_reason: Optional[str]
+    approved_punch_in: Optional[time]
+    approved_punch_out: Optional[time]
+    payroll_cycle_year: int
+    payroll_cycle_month: int
+    created_at: datetime
+    submitted_at: datetime
+    processed_at: Optional[datetime]
+
+
+class HRAllRegularizationsResponse(BaseModel):
+    """Response for HR admin all regularizations endpoint"""
+
+    requests: List[HRRegularizationResponse]
+    total_count: int
+    page: int
+    page_size: int
+    has_next: bool
+    filters_applied: Dict[str, Any]

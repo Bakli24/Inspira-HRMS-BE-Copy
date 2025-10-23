@@ -245,7 +245,9 @@ class RegularizationService(BaseService[RegularizationRequest]):
             # During grace period: Show all dates up to Oct 20, 2025
             # Start from current payroll cycle start or a reasonable lookback
             lookback_start = current_date - timedelta(days=30)  # Look back 30 days for extended coverage
-            start_date = max(lookback_start, cycle_start)
+            # COMMENTED OUT: Payroll cycle restriction - Allow full 30-day lookback
+            # start_date = max(lookback_start, cycle_start)
+            start_date = lookback_start
             end_date = min(current_date - timedelta(days=1), GRACE_PERIOD_END)  # Don't go beyond grace period end
             print(f"📋 ELIGIBILITY_DEBUG: Grace period ACTIVE - Extended eligibility till {GRACE_PERIOD_END}")
         else:
@@ -254,7 +256,9 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 days=30
             )  # Look back 30 days to ensure we get 15 working days
             end_date = current_date - timedelta(days=1)  # Exclude today
-            start_date = max(lookback_start, cycle_start)
+            # COMMENTED OUT: Payroll cycle restriction - Allow full 30-day lookback for 15 working days
+            # start_date = max(lookback_start, cycle_start)
+            start_date = lookback_start
             print(f"📋 ELIGIBILITY_DEBUG: Grace period ENDED - Normal 15-day rule applies")
 
         print(f"📋 ELIGIBILITY_DEBUG: Current date: {current_date}")
@@ -1325,6 +1329,587 @@ class RegularizationService(BaseService[RegularizationRequest]):
         )
 
         return result.scalars().all()
+
+    async def get_all_regularization_requests_for_hr(
+        self,
+        from_date: date | None = None,
+        to_date: date | None = None,
+        status: RegularizationStatus | None = None,
+        employee_email: str | None = None,
+        employee_id: str | None = None,
+        approver_name: str | None = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[RegularizationRequest], int]:
+        """
+        Get all regularization requests with filtering and pagination for HR admin.
+        Returns tuple of (requests, total_count).
+        """
+        from sqlalchemy import func, or_
+
+        # Build base query with joins
+        query = (
+            select(RegularizationRequest)
+            .options(
+                selectinload(RegularizationRequest.employee),
+                selectinload(RegularizationRequest.approver),
+            )
+        )
+
+        # Build filter conditions
+        conditions = []
+
+        # Date filters
+        if from_date:
+            conditions.append(RegularizationRequest.regularization_date >= from_date)
+        if to_date:
+            conditions.append(RegularizationRequest.regularization_date <= to_date)
+
+        # Status filter
+        if status:
+            conditions.append(RegularizationRequest.status == status)
+
+        # Employee email filter
+        if employee_email:
+            # Join with Employee table for email filtering
+            query = query.join(
+                Employee, RegularizationRequest.employee_id == Employee.id
+            )
+            conditions.append(Employee.email.ilike(f"%{employee_email}%"))
+
+        # Employee ID filter
+        if employee_id:
+            # If not already joined, join with Employee table
+            if not employee_email:
+                query = query.join(
+                    Employee, RegularizationRequest.employee_id == Employee.id
+                )
+            conditions.append(Employee.employee_id.ilike(f"%{employee_id}%"))
+
+        # Approver name filter (searches both first name and last name)
+        if approver_name:
+            # Need to join the approver (which is also an Employee)
+            from sqlalchemy.orm import aliased
+            Approver = aliased(Employee)
+            query = query.join(
+                Approver, RegularizationRequest.approver_id == Approver.id
+            )
+            conditions.append(
+                or_(
+                    Approver.first_name.ilike(f"%{approver_name}%"),
+                    Approver.last_name.ilike(f"%{approver_name}%"),
+                )
+            )
+
+        # Apply all conditions
+        if conditions:
+            query = query.where(and_(*conditions))
+
+        # Get total count before pagination
+        count_query = select(func.count()).select_from(RegularizationRequest)
+        if conditions:
+            # Need to rebuild count query with same joins and filters
+            count_query = select(func.count(RegularizationRequest.id))
+
+            if employee_email or employee_id:
+                count_query = count_query.select_from(RegularizationRequest).join(
+                    Employee, RegularizationRequest.employee_id == Employee.id
+                )
+            else:
+                count_query = count_query.select_from(RegularizationRequest)
+
+            if approver_name:
+                from sqlalchemy.orm import aliased
+                Approver = aliased(Employee)
+                count_query = count_query.join(
+                    Approver, RegularizationRequest.approver_id == Approver.id
+                )
+
+            count_query = count_query.where(and_(*conditions))
+
+        count_result = await self.db.execute(count_query)
+        total_count = count_result.scalar()
+
+        # Apply sorting and pagination
+        query = query.order_by(desc(RegularizationRequest.created_at))
+        query = query.limit(limit).offset(offset)
+
+        # Execute query
+        result = await self.db.execute(query)
+        requests = result.scalars().all()
+
+        return requests, total_count
+
+    async def get_all_hr_managers(self) -> list[Employee]:
+        """Get all employees who have both HR and Manager roles"""
+        from sqlalchemy import select
+
+        result = await self.db.execute(
+            select(Employee).where(
+                and_(
+                    Employee.is_hr == True,
+                    Employee.is_manager == True,
+                    Employee.is_active == True,
+                )
+            )
+        )
+        return result.scalars().all()
+
+    async def hr_approve_regularization_request(
+        self,
+        request_id: UUID,
+        hr_user_id: UUID,
+        decision_reason: str,
+        approved_punch_in: time | None = None,
+        approved_punch_out: time | None = None,
+        client_timezone: str = "Asia/Kolkata",
+    ) -> RegularizationRequest:
+        """
+        HR-specific approval for regularization request.
+        Allows HR managers to approve ANY request, bypassing the approver check.
+        Sends notifications to employee and ALL HR managers.
+        """
+        # Store client_timezone for use in notifications
+        self.client_timezone = client_timezone
+
+        # Validate inputs
+        request_id = validate.validate_uuid(request_id, "Request ID")
+        hr_user_id = validate.validate_uuid(hr_user_id, "HR User ID")
+        validate.validate_required_field(decision_reason, "Decision Reason")
+
+        # Get the request
+        result = await self.db.execute(
+            select(RegularizationRequest)
+            .options(selectinload(RegularizationRequest.employee))
+            .where(RegularizationRequest.id == request_id)
+        )
+
+        request = result.scalar_one_or_none()
+        if not request:
+            raise RegularizationError(
+                "ERR_REQUEST_NOT_FOUND", f"Regularization request {request_id} not found"
+            )
+
+        if request.status != RegularizationStatus.PENDING:
+            raise RegularizationError(
+                "ERR_REQUEST_ALREADY_PROCESSED",
+                f"Request {request_id} is already {request.status.value if hasattr(request.status, 'value') else str(request.status)}",
+            )
+
+        # Use approved times or fallback to proposed times
+        final_punch_in = approved_punch_in or request.proposed_punch_in
+        final_punch_out = approved_punch_out or request.proposed_punch_out
+
+        # Create or update punch record with timezone context
+        punch_record = await self._create_or_update_punch_record(
+            request.employee_id, request.regularization_date, final_punch_in, final_punch_out,
+            client_timezone=client_timezone
+        )
+
+        # Update regularization request
+        request.status = RegularizationStatus.APPROVED
+        request.decision_reason = decision_reason
+        request.approved_punch_in = final_punch_in
+        request.approved_punch_out = final_punch_out
+        request.processed_at = datetime.utcnow()
+        request.punch_record_id = punch_record.punch_id
+        # Note: approver_id stays as original manager, but processed by HR
+
+        # Update approval request
+        if request.approval_request_id:
+            approval_result = await self.db.execute(
+                select(ApprovalRequest).where(ApprovalRequest.id == request.approval_request_id)
+            )
+            approval_request = approval_result.scalar_one_or_none()
+            if approval_request:
+                approval_request.status = ApprovalStatus.APPROVED
+                approval_request.completed_at = datetime.utcnow()
+
+        # Increment quota usage
+        is_grace_period = RegularizationService.is_grace_period_active(request.regularization_date)
+
+        if request.reason_code != RegularizationReason.CLIENT_HOLIDAY and not is_grace_period:
+            quota = await self.get_or_create_quota(request.employee_id, request.regularization_date)
+            quota.regularizations_used += 1
+            quota.updated_at = datetime.utcnow()
+            print(f"📊 QUOTA_INCREMENT: Quota incremented for non-grace period request")
+        else:
+            if request.reason_code == RegularizationReason.CLIENT_HOLIDAY:
+                print(f"📊 QUOTA_INCREMENT: Skipping quota increment for CLIENT_HOLIDAY")
+            else:
+                print(f"📊 QUOTA_INCREMENT: Skipping quota increment - Grace period active")
+
+        # Send HR-specific notifications (to employee and all HR managers)
+        await self._send_hr_approval_notifications(request, hr_user_id)
+
+        await self.db.commit()
+        await self.db.refresh(request)
+
+        return request
+
+    async def hr_reject_regularization_request(
+        self,
+        request_id: UUID,
+        hr_user_id: UUID,
+        decision_reason: str,
+        client_timezone: str = "Asia/Kolkata",
+    ) -> RegularizationRequest:
+        """
+        HR-specific rejection for regularization request.
+        Allows HR managers to reject ANY request, bypassing the approver check.
+        Sends notifications to employee and ALL HR managers.
+        """
+        # Store client_timezone for use in notifications
+        self.client_timezone = client_timezone
+
+        # Validate inputs
+        request_id = validate.validate_uuid(request_id, "Request ID")
+        hr_user_id = validate.validate_uuid(hr_user_id, "HR User ID")
+        validate.validate_required_field(decision_reason, "Decision Reason")
+
+        # Get the request
+        result = await self.db.execute(
+            select(RegularizationRequest)
+            .options(selectinload(RegularizationRequest.employee))
+            .where(RegularizationRequest.id == request_id)
+        )
+
+        request = result.scalar_one_or_none()
+        if not request:
+            raise RegularizationError(
+                "ERR_REQUEST_NOT_FOUND", f"Regularization request {request_id} not found"
+            )
+
+        if request.status != RegularizationStatus.PENDING:
+            raise RegularizationError(
+                "ERR_REQUEST_ALREADY_PROCESSED",
+                f"Request {request_id} is already {request.status.value if hasattr(request.status, 'value') else str(request.status)}",
+            )
+
+        # Update regularization request
+        request.status = RegularizationStatus.REJECTED
+        request.decision_reason = decision_reason
+        request.processed_at = datetime.utcnow()
+
+        # Update approval request
+        if request.approval_request_id:
+            approval_result = await self.db.execute(
+                select(ApprovalRequest).where(ApprovalRequest.id == request.approval_request_id)
+            )
+            approval_request = approval_result.scalar_one_or_none()
+            if approval_request:
+                approval_request.status = ApprovalStatus.REJECTED
+                approval_request.completed_at = datetime.utcnow()
+
+        # Send HR-specific notifications (to employee and all HR managers)
+        await self._send_hr_rejection_notifications(request, hr_user_id)
+
+        await self.db.commit()
+        await self.db.refresh(request)
+
+        return request
+
+    async def _send_hr_approval_notifications(self, request: RegularizationRequest, hr_user_id: UUID):
+        """Send notifications when regularization is approved by HR"""
+        print("🎉 HR_APPROVAL_DEBUG: ==================== HR APPROVAL NOTIFICATION START ====================")
+        print(f"🎉 HR_APPROVAL_DEBUG: Sending HR approval notifications for request {request.id}")
+
+        # Get employee, HR user, original approver, and all HR managers
+        employee_result = await self.db.execute(
+            select(Employee).where(Employee.id == request.employee_id)
+        )
+        employee = employee_result.scalar_one()
+
+        hr_user_result = await self.db.execute(
+            select(Employee).where(Employee.id == hr_user_id)
+        )
+        hr_user = hr_user_result.scalar_one()
+        hr_user_name = f"{hr_user.first_name} {hr_user.last_name}"
+
+        # Get original approver/manager
+        original_approver = None
+        if request.approver_id:
+            approver_result = await self.db.execute(
+                select(Employee).where(Employee.id == request.approver_id)
+            )
+            original_approver = approver_result.scalar_one_or_none()
+
+        print(f"🎉 HR_APPROVAL_DEBUG: Employee: {employee.first_name} {employee.last_name} ({employee.email})")
+        print(f"🎉 HR_APPROVAL_DEBUG: HR User: {hr_user_name} ({hr_user.email})")
+        print(f"🎉 HR_APPROVAL_DEBUG: Original Approver: {original_approver.first_name if original_approver else 'None'}")
+
+        # Get all HR managers for email notification
+        hr_managers = await self.get_all_hr_managers()
+        print(f"🎉 HR_APPROVAL_DEBUG: Found {len(hr_managers)} HR managers to notify")
+
+        # In-app notification to employee
+        await create_async_notification(
+            session=self.db,
+            recipient_id=request.employee_id,
+            title="Regularization Request Approved by HR",
+            message=f"Your regularization for {request.regularization_date.strftime('%Y-%m-%d')} was approved by HR ({hr_user_name}). Note: {request.decision_reason}",
+            notification_type="READ",
+            category="ATTENDANCE_REGULARIZATION",
+            reference_type="regularization_request",
+            reference_id=request.id,
+        )
+
+        # Send email notification to employee
+        print("🎉 HR_APPROVAL_DEBUG: Sending email notification to employee...")
+        try:
+            from src.services.workflow_email_service import WorkflowEmailService
+            from src.core.config import get_settings
+
+            settings = get_settings()
+            email_service = WorkflowEmailService(self.db)
+
+            # Get client timezone from stored attribute or use default
+            client_tz = getattr(self, 'client_timezone', None) or 'Asia/Kolkata'
+
+            # Convert approval date to client timezone
+            approval_date_formatted = email_service._convert_utc_to_timezone(
+                datetime.utcnow(),
+                client_tz
+            )
+
+            # Format reason code properly
+            reason_code = request.reason_code
+            if hasattr(reason_code, 'value'):
+                reason_text = reason_code.value.replace("_", " ").title()
+            elif hasattr(reason_code, 'name'):
+                reason_text = reason_code.name.replace("_", " ").title()
+            else:
+                reason_text = str(reason_code).split('.')[-1].replace("_", " ").title()
+
+            template_data = {
+                "employee_name": f"{employee.first_name} {employee.last_name}",
+                "date": request.regularization_date.strftime("%B %d, %Y"),
+                "reason": reason_text,
+                "location": "Office",
+                "manager_name": f"HR Team",  # Changed from manager to HR Team
+                "approved_by": f"{hr_user_name} (HR)",  # New field to show who approved
+                "approval_date": approval_date_formatted,  # Now using client timezone
+                "decision_reason": request.decision_reason,  # Removed [HR Approved] prefix
+                "employee_comment": request.employee_comment or "No additional comments provided",
+                "portal_link": (
+                    f"{settings.frontend_url}/attendance/regularization"
+                    if hasattr(settings, "frontend_url") and settings.frontend_url
+                    else "/attendance/regularization"
+                ),
+                "is_hr_action": True,  # Flag to indicate this is HR action
+            }
+
+            # Build CC list: HR user + original approver
+            cc_employees = []
+            if hr_user and hr_user.email:
+                cc_employees.append(hr_user)
+            if original_approver and original_approver.email and original_approver.id != hr_user_id:
+                cc_employees.append(original_approver)
+
+            print(f"🎉 HR_APPROVAL_DEBUG: CC list: {[e.email for e in cc_employees]}")
+
+            # Send approval email to employee with CC to HR and original approver
+            email_success = await email_service.email_service.send_workflow_email(
+                template_name="regularization_approved",
+                to_employee=employee,
+                template_data=template_data,
+                cc_employees=cc_employees,
+                manager=hr_user,
+            )
+            print(f"🎉 HR_APPROVAL_DEBUG: Employee email sent: {email_success}")
+
+            # Send notification emails to all HR managers
+            print(f"🎉 HR_APPROVAL_DEBUG: Sending notification emails to {len(hr_managers)} HR managers...")
+            for hr_manager in hr_managers:
+                if not hr_manager.email:
+                    continue
+
+                hr_template_data = {
+                    "hr_manager_name": f"{hr_manager.first_name} {hr_manager.last_name}",
+                    "employee_name": f"{employee.first_name} {employee.last_name}",
+                    "employee_id": employee.employee_id,
+                    "date": request.regularization_date.strftime("%B %d, %Y"),
+                    "reason": reason_text,
+                    "approved_by_hr": hr_user_name,
+                    "approval_date": datetime.now().strftime("%B %d, %Y at %I:%M %p"),
+                    "decision_reason": request.decision_reason,
+                    "employee_comment": request.employee_comment or "No additional comments provided",
+                    "portal_link": (
+                        f"{settings.frontend_url}/regularization/hr-admin/all-requests"
+                        if hasattr(settings, "frontend_url") and settings.frontend_url
+                        else "/regularization/hr-admin/all-requests"
+                    ),
+                }
+
+                # Send FYI email to HR managers
+                try:
+                    await email_service.send_email(
+                        to_email=hr_manager.email,
+                        subject=f"Regularization Approved by HR - {employee.first_name} {employee.last_name}",
+                        template_name="hr_regularization_approved_notification.html",
+                        template_data=hr_template_data
+                    )
+                    print(f"🎉 HR_APPROVAL_DEBUG: Notification email sent to HR manager: {hr_manager.email}")
+                except Exception as e:
+                    print(f"🎉 HR_APPROVAL_DEBUG: Failed to send email to HR manager {hr_manager.email}: {str(e)}")
+
+        except Exception as e:
+            print(f"🎉 HR_APPROVAL_DEBUG: ❌ Failed to send approval emails: {str(e)}")
+            import traceback
+            print(f"🎉 HR_APPROVAL_DEBUG: Full traceback: {traceback.format_exc()}")
+
+        print("🎉 HR_APPROVAL_DEBUG: ==================== HR APPROVAL NOTIFICATION END ====================")
+
+    async def _send_hr_rejection_notifications(self, request: RegularizationRequest, hr_user_id: UUID):
+        """Send notifications when regularization is rejected by HR"""
+        print("❌ HR_REJECTION_DEBUG: ==================== HR REJECTION NOTIFICATION START ====================")
+        print(f"❌ HR_REJECTION_DEBUG: Sending HR rejection notifications for request {request.id}")
+
+        # Get employee, HR user, original approver, and all HR managers
+        employee_result = await self.db.execute(
+            select(Employee).where(Employee.id == request.employee_id)
+        )
+        employee = employee_result.scalar_one()
+
+        hr_user_result = await self.db.execute(
+            select(Employee).where(Employee.id == hr_user_id)
+        )
+        hr_user = hr_user_result.scalar_one()
+        hr_user_name = f"{hr_user.first_name} {hr_user.last_name}"
+
+        # Get original approver/manager
+        original_approver = None
+        if request.approver_id:
+            approver_result = await self.db.execute(
+                select(Employee).where(Employee.id == request.approver_id)
+            )
+            original_approver = approver_result.scalar_one_or_none()
+
+        print(f"❌ HR_REJECTION_DEBUG: Employee: {employee.first_name} {employee.last_name} ({employee.email})")
+        print(f"❌ HR_REJECTION_DEBUG: HR User: {hr_user_name} ({hr_user.email})")
+        print(f"❌ HR_REJECTION_DEBUG: Original Approver: {original_approver.first_name if original_approver else 'None'}")
+
+        # Get all HR managers for email notification
+        hr_managers = await self.get_all_hr_managers()
+        print(f"❌ HR_REJECTION_DEBUG: Found {len(hr_managers)} HR managers to notify")
+
+        # In-app notification to employee
+        await create_async_notification(
+            session=self.db,
+            recipient_id=request.employee_id,
+            title="Regularization Request Rejected by HR",
+            message=f"Your regularization for {request.regularization_date.strftime('%Y-%m-%d')} was rejected by HR ({hr_user_name}). Reason: {request.decision_reason}",
+            notification_type="READ",
+            category="ATTENDANCE_REGULARIZATION",
+            reference_type="regularization_request",
+            reference_id=request.id,
+        )
+
+        # Send email notification to employee
+        print("❌ HR_REJECTION_DEBUG: Sending email notification to employee...")
+        try:
+            from src.services.workflow_email_service import WorkflowEmailService
+            from src.core.config import get_settings
+
+            settings = get_settings()
+            email_service = WorkflowEmailService(self.db)
+
+            # Get client timezone from stored attribute or use default
+            client_tz = getattr(self, 'client_timezone', None) or 'Asia/Kolkata'
+
+            # Convert rejection date to client timezone
+            rejection_date_formatted = email_service._convert_utc_to_timezone(
+                datetime.utcnow(),
+                client_tz
+            )
+
+            # Format reason code properly
+            reason_code = request.reason_code
+            if hasattr(reason_code, 'value'):
+                reason_text = reason_code.value.replace("_", " ").title()
+            elif hasattr(reason_code, 'name'):
+                reason_text = reason_code.name.replace("_", " ").title()
+            else:
+                reason_text = str(reason_code).split('.')[-1].replace("_", " ").title()
+
+            template_data = {
+                "employee_name": f"{employee.first_name} {employee.last_name}",
+                "date": request.regularization_date.strftime("%B %d, %Y"),
+                "reason": reason_text,
+                "location": "Office",
+                "manager_name": f"HR Team",  # Changed from manager to HR Team
+                "rejected_by": f"{hr_user_name} (HR)",  # New field to show who rejected
+                "rejection_date": rejection_date_formatted,  # Now using client timezone
+                "decision_reason": request.decision_reason,  # Removed [HR Rejected] prefix
+                "employee_comment": request.employee_comment or "No additional comments provided",
+                "portal_link": (
+                    f"{settings.frontend_url}/attendance/regularization"
+                    if hasattr(settings, "frontend_url") and settings.frontend_url
+                    else "/attendance/regularization"
+                ),
+                "is_hr_action": True,  # Flag to indicate this is HR action
+            }
+
+            # Build CC list: HR user + original approver
+            cc_employees = []
+            if hr_user and hr_user.email:
+                cc_employees.append(hr_user)
+            if original_approver and original_approver.email and original_approver.id != hr_user_id:
+                cc_employees.append(original_approver)
+
+            print(f"❌ HR_REJECTION_DEBUG: CC list: {[e.email for e in cc_employees]}")
+
+            # Send rejection email to employee with CC to HR and original approver
+            email_success = await email_service.email_service.send_workflow_email(
+                template_name="regularization_rejected",
+                to_employee=employee,
+                template_data=template_data,
+                cc_employees=cc_employees,
+                manager=hr_user,
+            )
+            print(f"❌ HR_REJECTION_DEBUG: Employee email sent: {email_success}")
+
+            # Send notification emails to all HR managers
+            print(f"❌ HR_REJECTION_DEBUG: Sending notification emails to {len(hr_managers)} HR managers...")
+            for hr_manager in hr_managers:
+                if not hr_manager.email:
+                    continue
+
+                hr_template_data = {
+                    "hr_manager_name": f"{hr_manager.first_name} {hr_manager.last_name}",
+                    "employee_name": f"{employee.first_name} {employee.last_name}",
+                    "employee_id": employee.employee_id,
+                    "date": request.regularization_date.strftime("%B %d, %Y"),
+                    "reason": reason_text,
+                    "rejected_by_hr": hr_user_name,
+                    "rejection_date": datetime.now().strftime("%B %d, %Y at %I:%M %p"),
+                    "decision_reason": request.decision_reason,
+                    "employee_comment": request.employee_comment or "No additional comments provided",
+                    "portal_link": (
+                        f"{settings.frontend_url}/regularization/hr-admin/all-requests"
+                        if hasattr(settings, "frontend_url") and settings.frontend_url
+                        else "/regularization/hr-admin/all-requests"
+                    ),
+                }
+
+                # Send FYI email to HR managers
+                try:
+                    await email_service.send_email(
+                        to_email=hr_manager.email,
+                        subject=f"Regularization Rejected by HR - {employee.first_name} {employee.last_name}",
+                        template_name="hr_regularization_rejected_notification.html",
+                        template_data=hr_template_data
+                    )
+                    print(f"❌ HR_REJECTION_DEBUG: Notification email sent to HR manager: {hr_manager.email}")
+                except Exception as e:
+                    print(f"❌ HR_REJECTION_DEBUG: Failed to send email to HR manager {hr_manager.email}: {str(e)}")
+
+        except Exception as e:
+            print(f"❌ HR_REJECTION_DEBUG: ❌ Failed to send rejection emails: {str(e)}")
+            import traceback
+            print(f"❌ HR_REJECTION_DEBUG: Full traceback: {traceback.format_exc()}")
+
+        print("❌ HR_REJECTION_DEBUG: ==================== HR REJECTION NOTIFICATION END ====================")
 
 
 # Compatibility function for approval router integration
