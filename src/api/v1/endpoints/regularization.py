@@ -14,13 +14,15 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.v1.dependencies.auth import get_current_user
+from src.api.v1.dependencies.auth import get_current_hr_manager_user, get_current_user
 from src.db.database import get_async_session
 from src.models.employee import Employee
-from src.models.regularization import RegularizationReason, RegularizationRequest
+from src.models.regularization import RegularizationReason, RegularizationRequest, RegularizationStatus
 from src.schemas.regularization_schemas import (
     EligibleDateInfo,
     EmployeeInfo,
+    HRAllRegularizationsResponse,
+    HRRegularizationResponse,
     ManagerPendingApprovalsResponse,
     PendingRegularizationForManager,
     RegularizationApprovalResponse,
@@ -33,6 +35,7 @@ from src.schemas.regularization_schemas import (
     RegularizationRequestSubmissionResponse,
     RegularizationRequestUpdate,
     RegularizationStatsResponse,
+    RegularizationStatusEnum,
     ShiftInfo,
 )
 from src.services.regularization_service import (
@@ -629,3 +632,233 @@ async def _convert_to_response_format(
     )
     print("📄 CONVERT_DEBUG: Response conversion completed successfully!")
     return response
+
+
+# HR Admin endpoints
+@router.get("/hr-admin/all-requests", response_model=HRAllRegularizationsResponse)
+async def get_all_regularization_requests_for_hr(
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(20, ge=1, le=100, description="Items per page"),
+    from_date: date | None = Query(None, description="Filter from this date (inclusive)"),
+    to_date: date | None = Query(None, description="Filter to this date (inclusive)"),
+    status: RegularizationStatusEnum | None = Query(None, description="Filter by status"),
+    employee_email: str | None = Query(None, description="Filter by employee email (partial match)"),
+    employee_id: str | None = Query(None, description="Filter by employee ID (partial match)"),
+    approver_name: str | None = Query(
+        None, description="Filter by approver name - first or last name (partial match)"
+    ),
+    timezone: str | None = Query(None, description="Client timezone (e.g., Asia/Kolkata)"),
+    session: AsyncSession = Depends(get_async_session),
+    current_user: Employee = Depends(get_current_hr_manager_user),
+):
+    """
+    Get all regularization requests with filtering and pagination.
+    Only accessible by HR Managers (users with both HR and Manager roles).
+
+    Features:
+    - Pagination support
+    - Date range filtering (from_date, to_date)
+    - Status filtering (PENDING, APPROVED, REJECTED, CANCELLED)
+    - Employee email filtering (partial match)
+    - Employee ID filtering (partial match)
+    - Approver name filtering (searches first and last name, partial match)
+    - Timezone-aware datetime conversion for date/time fields
+    - Default sorting: latest to oldest (by created_at)
+    """
+    try:
+        # Create service instance
+        service = RegularizationService(session)
+
+        # Calculate offset for pagination
+        offset = (page - 1) * page_size
+
+        # Convert status enum to model enum if provided
+        status_filter = None
+        if status:
+            status_filter = RegularizationStatus[status.value]
+
+        # Call service method with filters
+        requests, total_count = await service.get_all_regularization_requests_for_hr(
+            from_date=from_date,
+            to_date=to_date,
+            status=status_filter,
+            employee_email=employee_email,
+            employee_id=employee_id,
+            approver_name=approver_name,
+            limit=page_size,
+            offset=offset,
+        )
+
+        # Convert timezone for datetime fields if timezone is provided
+        import pytz
+
+        client_tz = None
+        if timezone:
+            try:
+                client_tz = pytz.timezone(timezone)
+            except Exception:
+                # Invalid timezone, use UTC
+                client_tz = pytz.UTC
+
+        # Convert to response format
+        response_requests = []
+        for req in requests:
+            # Get employee info
+            employee_info = EmployeeInfo(
+                id=req.employee.id,
+                employee_id=req.employee.employee_id,
+                first_name=req.employee.first_name,
+                last_name=req.employee.last_name,
+                email=req.employee.email,
+            )
+
+            # Get approver info
+            approver_info = None
+            if req.approver:
+                approver_info = EmployeeInfo(
+                    id=req.approver.id,
+                    employee_id=req.approver.employee_id,
+                    first_name=req.approver.first_name,
+                    last_name=req.approver.last_name,
+                    email=req.approver.email,
+                )
+
+            # Convert datetime fields to client timezone if provided
+            created_at = req.created_at
+            submitted_at = req.submitted_at
+            processed_at = req.processed_at
+
+            if client_tz and client_tz != pytz.UTC:
+                if created_at and created_at.tzinfo is None:
+                    created_at = pytz.UTC.localize(created_at).astimezone(client_tz)
+                elif created_at:
+                    created_at = created_at.astimezone(client_tz)
+
+                if submitted_at and submitted_at.tzinfo is None:
+                    submitted_at = pytz.UTC.localize(submitted_at).astimezone(client_tz)
+                elif submitted_at:
+                    submitted_at = submitted_at.astimezone(client_tz)
+
+                if processed_at:
+                    if processed_at.tzinfo is None:
+                        processed_at = pytz.UTC.localize(processed_at).astimezone(client_tz)
+                    else:
+                        processed_at = processed_at.astimezone(client_tz)
+
+            response_req = HRRegularizationResponse(
+                id=req.id,
+                employee_id=req.employee_id,
+                employee_info=employee_info,
+                approver_id=req.approver_id,
+                approver_info=approver_info,
+                regularization_date=req.regularization_date,
+                reason_code=req.reason_code.value if hasattr(req.reason_code, "value") else str(req.reason_code),
+                employee_comment=req.employee_comment,
+                proposed_punch_in=req.proposed_punch_in,
+                proposed_punch_out=req.proposed_punch_out,
+                status=req.status.value if hasattr(req.status, "value") else str(req.status),
+                decision_reason=req.decision_reason,
+                approved_punch_in=req.approved_punch_in,
+                approved_punch_out=req.approved_punch_out,
+                payroll_cycle_year=req.payroll_cycle_year,
+                payroll_cycle_month=req.payroll_cycle_month,
+                created_at=created_at,
+                submitted_at=submitted_at,
+                processed_at=processed_at,
+            )
+            response_requests.append(response_req)
+
+        # Calculate has_next
+        has_next = (offset + page_size) < total_count
+
+        # Build filters applied dictionary
+        filters_applied = {
+            "from_date": from_date.isoformat() if from_date else None,
+            "to_date": to_date.isoformat() if to_date else None,
+            "status": status.value if status else None,
+            "employee_email": employee_email,
+            "employee_id": employee_id,
+            "approver_name": approver_name,
+            "timezone": timezone,
+        }
+
+        return HRAllRegularizationsResponse(
+            requests=response_requests,
+            total_count=total_count,
+            page=page,
+            page_size=page_size,
+            has_next=has_next,
+            filters_applied=filters_applied,
+        )
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to get regularization requests: {str(e)}"
+        ) from e
+
+
+@router.post("/hr-admin/{request_id}/action", response_model=RegularizationApprovalResponse)
+async def hr_process_regularization_action(
+    request_id: UUID,
+    action_data: RegularizationRequestUpdate,
+    timezone: str | None = Query(None, description="Client timezone (e.g., Asia/Kolkata)"),
+    session: AsyncSession = Depends(get_async_session),
+    current_user: Employee = Depends(get_current_hr_manager_user),
+):
+    """
+    HR Admin action on regularization request (approve/reject).
+    Only accessible by HR Managers (users with both HR and Manager roles).
+
+    Features:
+    - HR can approve/reject ANY regularization request (bypasses approver check)
+    - Sends in-app notification to employee
+    - Sends email to employee with HR approval/rejection details
+    - Sends notification emails to ALL HR managers
+    - Follows existing approval workflow (updates punch records, quota, approval status)
+    - HR user and decision reason are tracked in the notification
+
+    Requirements:
+    - Mandatory decision reason from HR user
+    - Optional approved punch times (if not provided, uses proposed times)
+    """
+    try:
+        # Create service instance
+        service = RegularizationService(session)
+
+        if action_data.action == "APPROVE":
+            request = await service.hr_approve_regularization_request(
+                request_id=request_id,
+                hr_user_id=current_user.id,
+                decision_reason=action_data.decision_reason,
+                approved_punch_in=action_data.approved_punch_in,
+                approved_punch_out=action_data.approved_punch_out,
+                client_timezone=timezone or "Asia/Kolkata",
+            )
+            message = f"Regularization request approved successfully by HR ({current_user.first_name} {current_user.last_name})"
+
+        elif action_data.action == "REJECT":
+            request = await service.hr_reject_regularization_request(
+                request_id=request_id,
+                hr_user_id=current_user.id,
+                decision_reason=action_data.decision_reason,
+                client_timezone=timezone or "Asia/Kolkata",
+            )
+            message = f"Regularization request rejected by HR ({current_user.first_name} {current_user.last_name})"
+
+        else:
+            raise HTTPException(status_code=400, detail="Invalid action. Must be APPROVE or REJECT")
+
+        # Convert to response format
+        response_request = await _convert_to_response_format(session, request)
+
+        return RegularizationApprovalResponse(
+            request=response_request, message=message, action_taken=action_data.action
+        )
+
+    except RegularizationError as e:
+        error_response = RegularizationErrorResponse(
+            error_code=e.code, message=e.message, details=e.details
+        )
+        raise HTTPException(status_code=400, detail=error_response.model_dump(mode="json")) from e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to process HR action: {str(e)}") from e
