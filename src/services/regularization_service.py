@@ -118,8 +118,10 @@ class RegularizationService(BaseService[RegularizationRequest]):
         self, employee_id: UUID, start_date: date, end_date: date
     ) -> list[date]:
         """
-        Get list of working days (excluding off-shifts and approved leaves) for an employee in a date range.
-        Working days are those that are not WO, Holiday, CO shifts, or days with approved leaves.
+        Get list of eligible days for regularization (ALL shifts EXCEPT PH and approved leaves) for an employee in a date range.
+        ALL shifts are eligible for regularization EXCEPT:
+        - PH (Public Holiday) shifts
+        - Days with approved leaves
         Uses RosterEntry table for actual shift assignments.
         """
         # Validate inputs
@@ -169,22 +171,31 @@ class RegularizationService(BaseService[RegularizationRequest]):
                     leave_dates.add(current_date)
                 current_date += timedelta(days=1)
 
-        working_days = []
+        eligible_days = []
 
-        # Process each roster entry to determine working days
+        # Process each roster entry to determine eligible days for regularization
+        # ALL shifts are eligible EXCEPT PH (Public Holiday) and approved leaves
         for entry in roster_entries:
             # Skip if this date has an approved leave
             if entry.roster_date in leave_dates:
                 continue
 
-            # Check if it's a working shift (exclude all non-working day codes)
-            non_working_codes = ["WO", "PH", "GH", "Holiday", "CO", "Comp OFF"]
-            if entry.shift_code and entry.shift_code not in non_working_codes:
-                working_days.append(entry.roster_date)
-            elif entry.shift and entry.shift.shift_type not in ["OFF", "WO", "Holiday", "CO"]:
-                working_days.append(entry.roster_date)
+            # CHANGED: Exclude ONLY PH (Public Holiday) shifts
+            # All other shifts (WO, GH, regular working shifts, etc.) are eligible for regularization
+            excluded_shift_codes = ["PH", "Public Holiday"]
 
-        return working_days
+            # Check if shift is excluded (PH only)
+            is_excluded = False
+            if entry.shift_code and entry.shift_code in excluded_shift_codes:
+                is_excluded = True
+            elif entry.shift and entry.shift.shift_type in ["PH", "Public Holiday"]:
+                is_excluded = True
+
+            # Add to eligible days if not excluded
+            if not is_excluded:
+                eligible_days.append(entry.roster_date)
+
+        return eligible_days
 
     async def get_incomplete_punches(
         self, employee_id: UUID, target_date: date
@@ -266,16 +277,16 @@ class RegularizationService(BaseService[RegularizationRequest]):
         print(f"📋 ELIGIBILITY_DEBUG: Lookback range: {lookback_start} to {end_date}")
         print(f"📋 ELIGIBILITY_DEBUG: Constrained range: {start_date} to {end_date}")
 
-        # Get working days in the constrained range (within current payroll cycle)
-        working_days = await self.get_working_days_in_range(employee_id, start_date, end_date)
+        # Get eligible days (ALL shifts EXCEPT PH and approved leaves) in the constrained range
+        eligible_days = await self.get_working_days_in_range(employee_id, start_date, end_date)
 
-        # During grace period: Show ALL working days. After: Limit to 15 working days
+        # During grace period: Show ALL eligible days. After: Limit to 15 eligible days
         if grace_period_active:
-            eligible_working_days = working_days  # No limit during grace period
-            print(f"📋 ELIGIBILITY_DEBUG: Grace period - Showing all {len(working_days)} working days")
+            eligible_working_days = eligible_days  # No limit during grace period
+            print(f"📋 ELIGIBILITY_DEBUG: Grace period - Showing all {len(eligible_days)} eligible days (all shifts except PH)")
         else:
-            eligible_working_days = working_days[-15:] if len(working_days) >= 15 else working_days
-            print(f"📋 ELIGIBILITY_DEBUG: Normal period - Limited to last 15 working days ({len(eligible_working_days)} days)")
+            eligible_working_days = eligible_days[-15:] if len(eligible_days) >= 15 else eligible_days
+            print(f"📋 ELIGIBILITY_DEBUG: Normal period - Limited to last 15 eligible days (all shifts except PH) ({len(eligible_working_days)} days)")
 
         eligible_dates = []
 
@@ -534,7 +545,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         if regularization_date not in eligible_date_list:
             raise RegularizationError(
                 "ERR_NOT_ELIGIBLE_DATE",
-                f"Date {regularization_date} is not eligible for regularization. Only the last 15 working days can be regularized.",
+                f"Date {regularization_date} is not eligible for regularization. All shifts from the last 15 eligible days can be regularized except PH (Public Holiday) shifts and days with approved leaves.",
                 {
                     "date": regularization_date.isoformat(),
                     "eligible_dates": [d.isoformat() for d in eligible_date_list],
@@ -553,7 +564,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         if not target_date_info or (not target_date_info["missing_fields"] and not target_date_info.get("is_low_hours", False)):
             raise RegularizationError(
                 "ERR_NO_INCOMPLETE_PUNCH",
-                f"No incomplete punch or insufficient working hours found for {regularization_date}. Regularization is only allowed for incomplete punch records or days with less than 8 working hours.",
+                f"No incomplete punch or insufficient working hours found for {regularization_date}. Regularization is only allowed for eligible shifts (excluding PH) with incomplete punch records or days with less than 8 working hours.",
                 {"date": regularization_date.isoformat()},
             )
 

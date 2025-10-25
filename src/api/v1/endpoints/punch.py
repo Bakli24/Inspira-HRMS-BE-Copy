@@ -1112,11 +1112,11 @@ async def punch_out(
                 get_work_type,
             )
 
-            # Check if this qualifies for comp-off (ONLY WO shifts from roster)
+            # Check if this qualifies for comp-off (WO and GH shifts from roster, NOT PH)
             is_wo_shift = False
-            # is_ph_shift = False  # COMMENTED: PH shift CO generation disabled for now
+            is_gh_shift = False  # GH (Gazetted Holiday) eligible for comp-off
 
-            # # print("🚫 COMP_OFF_DEBUG: Checking roster entry for WO shift...")
+            # # print("🚫 COMP_OFF_DEBUG: Checking roster entry for WO/GH shift...")
             roster_result = await session.execute(
                 select(RosterEntry)
                 .where(
@@ -1133,30 +1133,28 @@ async def punch_out(
             if roster_entry:
                 # Check for WO shift code in roster
                 is_wo_shift = roster_entry.shift_code == "WO"
-                # COMMENTED: PH shift CO generation disabled for now - can be enabled in future if needed
-                # is_ph_shift = roster_entry.shift_code in ["PH", "Public Holiday", "Holiday"]
+                # CHANGED: Only GH (Gazetted Holiday) eligible for comp-off, NOT PH (Public Holiday)
+                is_gh_shift = roster_entry.shift_code in ["GH", "Gazetted Holiday"]
                 # # print(
-                # #     f"🚫 COMP_OFF_DEBUG: Roster found - shift_code: '{roster_entry.shift_code}', is_wo_shift: {is_wo_shift}"
+                # #     f"🚫 COMP_OFF_DEBUG: Roster found - shift_code: '{roster_entry.shift_code}', is_wo_shift: {is_wo_shift}, is_gh_shift: {is_gh_shift}"
                 # # )
             # else:
-                # COMMENTED: PH shift check disabled
-                # is_ph_shift = False
                 # # print(
                 # #     f"🚫 COMP_OFF_DEBUG: ❌ No roster entry found for employee {current_user.employee_id} on {shift_date}"
                 # # )
 
             # Determine work type and create comp-off approval request if eligible
             # print("🚫 COMP_OFF_DEBUG: Final eligibility check:")
-            # print(f"  🚫 is_wo_shift: {is_wo_shift}")
+            # print(f"  🚫 is_wo_shift: {is_wo_shift}, is_gh_shift: {is_gh_shift}")
 
-            # REQUIREMENT: Comp-off ONLY for WO shifts mapped in roster
+            # REQUIREMENT: Comp-off ONLY for WO and GH shifts mapped in roster (NOT PH)
             if is_wo_shift:
                 work_type = "WO_SHIFT"
                 should_create_compoff = True
-            # COMMENTED: PH shift CO generation disabled for now - can be enabled in future if needed
-            # elif is_ph_shift:
-            #     work_type = "HOLIDAY"  # PH shift is treated as holiday work type
-            #     should_create_compoff = True
+            # CHANGED: Only GH (Gazetted Holiday) eligible for comp-off, NOT PH
+            elif is_gh_shift:
+                work_type = "HOLIDAY"  # GH shift is treated as holiday work type
+                should_create_compoff = True
             else:
                 work_type = "REGULAR"
                 should_create_compoff = False
@@ -1196,9 +1194,9 @@ async def punch_out(
                     # Add to audit log with specific work type
                     if work_type == "WO_SHIFT":
                         comp_off_type = "WO shift"
-                    # COMMENTED: PH shift CO generation disabled for now
-                    # elif work_type == "HOLIDAY":  # This means PH shift was mapped
-                    #     comp_off_type = "PH shift"
+                    # CHANGED: Only GH eligible for comp-off, not PH
+                    elif work_type == "HOLIDAY":  # This means GH shift was mapped
+                        comp_off_type = "GH shift"
                     else:
                         comp_off_type = work_type.lower().replace("_", " ")
 
@@ -1213,9 +1211,9 @@ async def punch_out(
                 else:
                     if work_type == "WO_SHIFT":
                         comp_off_type = "WO shift"
-                    # COMMENTED: PH shift CO generation disabled for now
-                    # elif work_type == "HOLIDAY":  # This means PH shift was mapped
-                    #     comp_off_type = "PH shift"
+                    # CHANGED: Only GH eligible for comp-off, not PH
+                    elif work_type == "HOLIDAY":  # This means GH shift was mapped
+                        comp_off_type = "GH shift"
                     else:
                         comp_off_type = work_type.lower().replace("_", " ")
 
