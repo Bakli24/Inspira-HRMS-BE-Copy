@@ -15,7 +15,7 @@ from decimal import Decimal
 from uuid import UUID
 
 import pytz
-from sqlalchemy import and_, desc, select
+from sqlalchemy import and_, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -232,7 +232,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         """
         Get list of eligible dates for regularization.
 
-        GRACE PERIOD: Until Oct 20, 2025 - All dates up to Oct 20, 2025 are eligible (30-day lookback)
+        GRACE PERIOD: Until Oct 20, 2025 - All dates up to Oct 20, 2025 are eligible (60-day lookback)
         AFTER Oct 20: All dates within last 60 days with mapped shifts are eligible
 
         Returns list of dictionaries with date, missing fields, and reason.
@@ -254,8 +254,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
         if grace_period_active:
             # During grace period: Show all dates up to Oct 20, 2025
             # Start from current payroll cycle start or a reasonable lookback
-            lookback_start = current_date - timedelta(days=30)  # Look back 30 days for extended coverage
-            # COMMENTED OUT: Payroll cycle restriction - Allow full 30-day lookback
+            lookback_start = current_date - timedelta(days=60)  # Look back 60 days for extended coverage
+            # COMMENTED OUT: Payroll cycle restriction - Allow full 60-day lookback
             # start_date = max(lookback_start, cycle_start)
             start_date = lookback_start
             end_date = min(current_date - timedelta(days=1), GRACE_PERIOD_END)  # Don't go beyond grace period end
@@ -337,6 +337,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
             if missing_fields or is_low_hours:
                 # Get shift information for this date (order by latest created to get most recent entry)
+                # Use same filters as shift-details endpoint to ensure consistency
                 shift_info = await self.db.execute(
                     select(RosterEntry)
                     .options(selectinload(RosterEntry.shift))
@@ -344,10 +345,18 @@ class RegularizationService(BaseService[RegularizationRequest]):
                         and_(
                             RosterEntry.employee_id == employee_id,
                             RosterEntry.roster_date == work_date,
-                            RosterEntry.is_processed,
+                            RosterEntry.effective_from <= work_date,
+                            or_(
+                                RosterEntry.effective_to.is_(None),
+                                RosterEntry.effective_to >= work_date,
+                            ),
+                            RosterEntry.is_processed == True,
                         )
                     )
-                    .order_by(desc(RosterEntry.created_at))
+                    .order_by(
+                        RosterEntry.is_manual_override.desc(),
+                        RosterEntry.created_at.desc()
+                    )
                 )
 
                 roster_entry = shift_info.scalars().first()
@@ -383,17 +392,20 @@ class RegularizationService(BaseService[RegularizationRequest]):
                         "is_end_next_day": is_end_next_day,
                     }
 
-                eligible_dates.append(
-                    {
-                        "date": work_date,
-                        "missing_fields": missing_fields,
-                        "existing_punch_in": punch_record.punch_in.time() if punch_record and punch_record.punch_in else None,
-                        "existing_punch_out": punch_record.punch_out.time() if punch_record and punch_record.punch_out else None,
-                        "total_working_hours": total_working_hours if punch_record and punch_record.punch_in and punch_record.punch_out else None,
-                        "is_low_hours": is_low_hours,
-                        "shift_info": shift_details,
-                    }
-                )
+                # Only add to eligible dates if shift information is available
+                # This ensures consistency with shift-details endpoint
+                if shift_details:
+                    eligible_dates.append(
+                        {
+                            "date": work_date,
+                            "missing_fields": missing_fields,
+                            "existing_punch_in": punch_record.punch_in.time() if punch_record and punch_record.punch_in else None,
+                            "existing_punch_out": punch_record.punch_out.time() if punch_record and punch_record.punch_out else None,
+                            "total_working_hours": total_working_hours if punch_record and punch_record.punch_in and punch_record.punch_out else None,
+                            "is_low_hours": is_low_hours,
+                            "shift_info": shift_details,
+                        }
+                    )
 
         return eligible_dates
 
