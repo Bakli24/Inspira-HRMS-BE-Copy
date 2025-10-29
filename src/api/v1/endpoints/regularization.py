@@ -184,6 +184,9 @@ async def get_shift_details_for_date(
             "suggested_punch_out": shift_end_time,
         }
 
+    except HTTPException:
+        # Let HTTPExceptions propagate unchanged (e.g., 404 errors)
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to get shift details: {str(e)}") from e
 
