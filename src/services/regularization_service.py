@@ -2,7 +2,7 @@
 Regularization service implementing comprehensive attendance regularization workflow.
 
 This service handles:
-- Eligibility validation (15-day window, working days only)
+- Eligibility validation (60-day lookback window for all eligible working days)
 - Quota management (7 regularizations per payroll cycle, after grace period)
 - Grace period: Until Oct 20, 2025 - No quota enforcement, extended eligibility
 - Approval workflow integration
@@ -230,11 +230,10 @@ class RegularizationService(BaseService[RegularizationRequest]):
         self, employee_id: UUID, current_date: date = None, client_timezone: str = None
     ) -> list[dict]:
         """
-        Get list of eligible dates for regularization within the last 15 working days
-        AND within the current payroll cycle.
+        Get list of eligible dates for regularization.
 
-        GRACE PERIOD: Until Oct 20, 2025 - All dates up to Oct 20, 2025 are eligible
-        AFTER Oct 20: Normal 15-day working day rule applies
+        GRACE PERIOD: Until Oct 20, 2025 - All dates up to Oct 20, 2025 are eligible (30-day lookback)
+        AFTER Oct 20: All dates within last 60 days with mapped shifts are eligible
 
         Returns list of dictionaries with date, missing fields, and reason.
         """
@@ -262,15 +261,15 @@ class RegularizationService(BaseService[RegularizationRequest]):
             end_date = min(current_date - timedelta(days=1), GRACE_PERIOD_END)  # Don't go beyond grace period end
             print(f"📋 ELIGIBILITY_DEBUG: Grace period ACTIVE - Extended eligibility till {GRACE_PERIOD_END}")
         else:
-            # After grace period: Normal 15-day working day rule
+            # After grace period: 60-day lookback window
             lookback_start = current_date - timedelta(
-                days=30
-            )  # Look back 30 days to ensure we get 15 working days
+                days=60
+            )  # Look back 60 days to get all eligible working days
             end_date = current_date - timedelta(days=1)  # Exclude today
-            # COMMENTED OUT: Payroll cycle restriction - Allow full 30-day lookback for 15 working days
+            # COMMENTED OUT: Payroll cycle restriction - Allow full 60-day lookback
             # start_date = max(lookback_start, cycle_start)
             start_date = lookback_start
-            print(f"📋 ELIGIBILITY_DEBUG: Grace period ENDED - Normal 15-day rule applies")
+            print(f"📋 ELIGIBILITY_DEBUG: Grace period ENDED - 60-day lookback window applies")
 
         print(f"📋 ELIGIBILITY_DEBUG: Current date: {current_date}")
         print(f"📋 ELIGIBILITY_DEBUG: Payroll cycle: {cycle_year}-{cycle_month} ({cycle_start} to {cycle_end})")
@@ -280,13 +279,13 @@ class RegularizationService(BaseService[RegularizationRequest]):
         # Get eligible days (ALL shifts EXCEPT PH and approved leaves) in the constrained range
         eligible_days = await self.get_working_days_in_range(employee_id, start_date, end_date)
 
-        # During grace period: Show ALL eligible days. After: Limit to 15 eligible days
+        # Show ALL eligible days from the lookback period (no 15-day limit)
         if grace_period_active:
             eligible_working_days = eligible_days  # No limit during grace period
             print(f"📋 ELIGIBILITY_DEBUG: Grace period - Showing all {len(eligible_days)} eligible days (all shifts except PH)")
         else:
-            eligible_working_days = eligible_days[-15:] if len(eligible_days) >= 15 else eligible_days
-            print(f"📋 ELIGIBILITY_DEBUG: Normal period - Limited to last 15 eligible days (all shifts except PH) ({len(eligible_working_days)} days)")
+            eligible_working_days = eligible_days  # Show all days within 60-day lookback
+            print(f"📋 ELIGIBILITY_DEBUG: Normal period - Showing all {len(eligible_working_days)} eligible days from 60-day lookback (all shifts except PH)")
 
         eligible_dates = []
 
@@ -534,7 +533,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 {"date": regularization_date.isoformat()},
             )
 
-        # 2. Check if date is within the last 15 working days
+        # 2. Check if date is within the last 60 days with mapped shifts
         print("🔍 VALIDATE_DEBUG: Fetching eligible dates...")
         eligible_dates = await self.get_eligible_dates_for_regularization(
             employee_id, current_date, client_timezone
@@ -545,7 +544,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         if regularization_date not in eligible_date_list:
             raise RegularizationError(
                 "ERR_NOT_ELIGIBLE_DATE",
-                f"Date {regularization_date} is not eligible for regularization. All shifts from the last 15 eligible days can be regularized except PH (Public Holiday) shifts and days with approved leaves.",
+                f"Date {regularization_date} is not eligible for regularization. All shifts from the last 60 days can be regularized except PH (Public Holiday) shifts and days with approved leaves.",
                 {
                     "date": regularization_date.isoformat(),
                     "eligible_dates": [d.isoformat() for d in eligible_date_list],
@@ -564,7 +563,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         if not target_date_info or (not target_date_info["missing_fields"] and not target_date_info.get("is_low_hours", False)):
             raise RegularizationError(
                 "ERR_NO_INCOMPLETE_PUNCH",
-                f"No incomplete punch or insufficient working hours found for {regularization_date}. Regularization is only allowed for eligible shifts (excluding PH) with incomplete punch records or days with less than 8 working hours.",
+                f"No incomplete punch or insufficient working hours found for {regularization_date}. Regularization is only allowed for dates within the last 60 days with mapped shifts (excluding PH) that have incomplete punch records or less than 8 working hours.",
                 {"date": regularization_date.isoformat()},
             )
 
