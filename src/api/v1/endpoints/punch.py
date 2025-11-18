@@ -9,6 +9,7 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from src.api.v1.dependencies.auth import get_current_user, get_current_hr_manager_user
 from src.core.config import get_settings
@@ -349,19 +350,30 @@ def calculate_attendance_status(
     """
     Calculate attendance status based on punch data, roster shift, and leave status.
 
-    Priority order (UPDATED to handle leave on WO):
-    1. PUBLIC_HOLIDAY/GENERAL_HOLIDAY/WEEK_OFF: Special roster shifts take precedence over leave
-    2. LEAVE: User has approved leave (only on regular working days)
-    3. PUNCHED_IN: Only punch in, no punch out
-    4. PRESENT: Complete punch in/out with >= 7 hours
-    5. HALF_DAY: Complete punch in/out with 4-6.99 hours
-    6. ABSENT: Complete punch in/out with < 4 hours (on regular working days) OR no punch in
+    Priority order (UPDATED to handle leave on WO and CLIENT_HOLIDAY):
+    1. CLIENT_HOLIDAY: Regularized as client holiday (always PRESENT, even with 0 hours)
+    2. PUBLIC_HOLIDAY/GENERAL_HOLIDAY/WEEK_OFF: Special roster shifts take precedence over leave
+    3. LEAVE: User has approved leave (only on regular working days)
+    4. PUNCHED_IN: Only punch in, no punch out
+    5. PRESENT: Complete punch in/out with >= 7 hours
+    6. HALF_DAY: Complete punch in/out with 4-6.99 hours
+    7. ABSENT: Complete punch in/out with < 4 hours (on regular working days) OR no punch in
 
     Args:
         punch_record: PunchRecord object
         roster_shift_code: Shift code from roster (PH, GH, WO, etc.)
         has_approved_leave: Whether employee has approved leave for this date
     """
+    # Priority 0: CLIENT_HOLIDAY regularization - Always PRESENT regardless of hours
+    # Check if this punch is linked to a CLIENT_HOLIDAY regularization
+    if hasattr(punch_record, 'regularization_request') and punch_record.regularization_request:
+        from src.models.regularization import RegularizationReason, RegularizationStatus
+        reg_request = punch_record.regularization_request
+        # Check if it's an approved CLIENT_HOLIDAY regularization
+        if (reg_request.reason_code == RegularizationReason.CLIENT_HOLIDAY and
+            reg_request.status == RegularizationStatus.APPROVED):
+            return "PRESENT"
+
     # Priority 1: Special shift codes (PH, GH, WO) - TAKE PRECEDENCE OVER LEAVE
     # Rationale: Can't take leave on non-working days (WO/PH/GH)
     has_complete_punch = punch_record.punch_in and punch_record.punch_out
@@ -1316,7 +1328,10 @@ async def get_attendance_history(
     start_date = query.start_date or date(end_date.year, end_date.month, 1)
 
     # Fetch punch records for the date range (convert to dict for quick lookup)
-    punch_query = select(PunchRecord).where(
+    # Load regularization_request relationship to check for CLIENT_HOLIDAY
+    punch_query = select(PunchRecord).options(
+        selectinload(PunchRecord.regularization_request)
+    ).where(
         and_(
             PunchRecord.employee_id == current_user.id,
             PunchRecord.date >= start_date,
@@ -2018,7 +2033,10 @@ async def get_employee_attendance_history(
     paginated_query = base_query.offset(offset).limit(page_size)
 
     # Fetch punch records for the date range (convert to dict for quick lookup)
-    punch_query_all = select(PunchRecord).where(
+    # Load regularization_request relationship to check for CLIENT_HOLIDAY
+    punch_query_all = select(PunchRecord).options(
+        selectinload(PunchRecord.regularization_request)
+    ).where(
         and_(
             PunchRecord.employee_id == employee.id,
             PunchRecord.date >= start_date_final,
