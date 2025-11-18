@@ -647,21 +647,33 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
             total_hours = (punch_out_datetime - punch_in_datetime).total_seconds() / 3600
 
-            # Business rule: maximum 16 hours shift
-            if total_hours > 16:
-                raise RegularizationError(
-                    "ERR_INVALID_SHIFT_DURATION",
-                    f"Shift duration cannot exceed 16 hours. Proposed duration: {total_hours:.2f} hours",
-                    {"proposed_hours": total_hours, "max_hours": 16},
-                )
+            # CLIENT_HOLIDAY exemption: Allow 0 hours (00:00-00:00) for holidays
+            if reason_code == RegularizationReason.CLIENT_HOLIDAY:
+                print("🔍 VALIDATE_DEBUG: CLIENT_HOLIDAY detected - Allowing 0 hours duration")
+                # For CLIENT_HOLIDAY, we allow 0 hours (00:00-00:00) since it's a non-working holiday
+                # Still validate maximum hours for safety (though unlikely for holiday)
+                if total_hours > 24:
+                    raise RegularizationError(
+                        "ERR_INVALID_SHIFT_DURATION",
+                        f"Shift duration cannot exceed 24 hours. Proposed duration: {total_hours:.2f} hours",
+                        {"proposed_hours": total_hours, "max_hours": 24},
+                    )
+            else:
+                # Business rule for regular working days: maximum 16 hours shift
+                if total_hours > 16:
+                    raise RegularizationError(
+                        "ERR_INVALID_SHIFT_DURATION",
+                        f"Shift duration cannot exceed 16 hours. Proposed duration: {total_hours:.2f} hours",
+                        {"proposed_hours": total_hours, "max_hours": 16},
+                    )
 
-            # Business rule: minimum 8 hours shift
-            if total_hours < 8:
-                raise RegularizationError(
-                    "ERR_INVALID_SHIFT_DURATION",
-                    f"Shift duration cannot be less than 8 hours. Proposed duration: {total_hours:.2f} hours",
-                    {"proposed_hours": total_hours, "min_hours": 8},
-                )
+                # Business rule for regular working days: minimum 8 hours shift
+                if total_hours < 8:
+                    raise RegularizationError(
+                        "ERR_INVALID_SHIFT_DURATION",
+                        f"Shift duration cannot be less than 8 hours. Proposed duration: {total_hours:.2f} hours",
+                        {"proposed_hours": total_hours, "min_hours": 8},
+                    )
 
     async def submit_regularization_request(
         self,
