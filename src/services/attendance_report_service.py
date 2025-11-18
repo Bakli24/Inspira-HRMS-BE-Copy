@@ -145,11 +145,21 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         """
         Convert punch record to attendance code based on business logic
         - PRESENT (P): Complete punch in-out for >= 8 hours (standardized with punch history)
+        - PRESENT (P): CLIENT_HOLIDAY approved regularization (regardless of hours, even 0)
         - 0.5PRESENT (0.5P): Punch in-out for 5-7.99 hours (half day)
         - ABSENT (A): No punch, incomplete punch, or < 5 hours
         """
         if not punch_record:
             return "A"  # Absent if no punch record
+
+        # Priority check: CLIENT_HOLIDAY regularization - Always PRESENT regardless of hours
+        if hasattr(punch_record, 'regularization_request') and punch_record.regularization_request:
+            from src.models.regularization import RegularizationReason, RegularizationStatus
+            reg_request = punch_record.regularization_request
+            # Check if it's an approved CLIENT_HOLIDAY regularization
+            if (reg_request.reason_code == RegularizationReason.CLIENT_HOLIDAY and
+                reg_request.status == RegularizationStatus.APPROVED):
+                return "P"  # Present for approved CLIENT_HOLIDAY (even with 0 hours)
 
         # Check if both punch in and out exist
         if not punch_record.punch_in or not punch_record.punch_out:
@@ -782,7 +792,12 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         rosters = roster_result.scalars().all()
 
         # Bulk load all punch records for the period
-        punch_query = select(PunchRecord).where(
+        # Load regularization_request relationship to check for CLIENT_HOLIDAY
+        from sqlalchemy.orm import selectinload
+
+        punch_query = select(PunchRecord).options(
+            selectinload(PunchRecord.regularization_request)
+        ).where(
             and_(
                 PunchRecord.employee_id.in_(employee_ids),
                 PunchRecord.date >= start_date,
