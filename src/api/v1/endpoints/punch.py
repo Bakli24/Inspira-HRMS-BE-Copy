@@ -258,6 +258,7 @@ async def get_punch_record_for_shift_date(
 
     query = (
         select(PunchRecord)
+        .options(selectinload(PunchRecord.regularization_request))
         .where(and_(PunchRecord.employee_id == employee_id, PunchRecord.date == shift_date))
         .order_by(desc(PunchRecord.created_at))
     )
@@ -273,6 +274,7 @@ async def get_punch_record_for_calendar_date(
 
     query = (
         select(PunchRecord)
+        .options(selectinload(PunchRecord.regularization_request))
         .where(and_(PunchRecord.employee_id == employee_id, PunchRecord.date == calendar_date))
         .order_by(desc(PunchRecord.created_at))
     )
@@ -298,6 +300,7 @@ async def get_most_recent_incomplete_punch(
 
     query = (
         select(PunchRecord)
+        .options(selectinload(PunchRecord.regularization_request))
         .where(and_(*conditions))
         .order_by(desc(PunchRecord.punch_in))
         .limit(1)
