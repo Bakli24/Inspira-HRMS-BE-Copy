@@ -776,44 +776,46 @@ async def punch_in(
     # Get work location for geo-validation
     work_location = await get_employee_work_location(current_user.id, session)
 
-    # Validate shift timing using enhanced validation service
-    location_warning = None
-    settings = get_settings()
+    # Handle any incomplete punch from previous shift — do NOT block new punch-in
+    now = punch_time
+    open_punch = await get_most_recent_incomplete_punch(current_user.id, session, None)
 
-    if shift:
-        # Use the new validation service with shift-aware date
-        validation_result, message, allowed_start, allowed_end = (
-            ShiftValidationService.validate_punch_in(shift, punch_time, shift_date)
-        )
+    if open_punch:
+        expected_end = None
+        try:
+            if open_punch.shift_mapping_id:
+                esm = await session.get(EmployeeShiftMapping, open_punch.shift_mapping_id)
+                if esm and esm.shift_id:
+                    linked_shift = await session.get(Shift, esm.shift_id)
+                    if linked_shift and linked_shift.duration_hours:
+                        expected_end = open_punch.punch_in + timedelta(hours=float(linked_shift.duration_hours))
+        except Exception:
+            expected_end = None
 
-        # Handle validation results based on enforcement flag
-        if settings.enforce_shift_timing:
-            # Strict enforcement - block invalid punches
-            if validation_result == ShiftValidationResult.TOO_EARLY:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=message)
-            elif validation_result == ShiftValidationResult.TOO_LATE:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=message)
+        # Fallback: assume 9 hr shift
+        if not expected_end:
+            expected_end = open_punch.punch_in + timedelta(hours=9)
+
+        # Buffer hours from settings (or default 4)
+        buffer_hours = getattr(get_settings(), "punch_buffer_hours", None)
+        if buffer_hours is None:
+            buffer_hours = getattr(get_settings(), "shift_buffer_hours", None) or 4.0
+
+        buffer_deadline = expected_end + timedelta(hours=float(buffer_hours))
+
+        # Inside buffer → keep incomplete but allow new punch-in
+        if now <= buffer_deadline:
+            open_punch.validation_notes = (open_punch.validation_notes or "") + " | INCOMPLETE_NEEDS_REGULARIZATION"
+            await session.commit()
         else:
-            # Lenient mode - allow with warnings
-            if validation_result == ShiftValidationResult.TOO_EARLY:
-                location_warning = (
-                    f"⚠️ TIMING WARNING: {message}. Punch allowed for new system setup."
-                )
-                # # print(f"⚠️ PUNCH TIMING WARNING - {message}")
-            elif validation_result == ShiftValidationResult.TOO_LATE:
-                location_warning = (
-                    f"⚠️ TIMING WARNING: {message}. Punch allowed for new system setup."
-                )
-                # # print(f"⚠️ PUNCH TIMING WARNING - {message}")
-
-        if validation_result == ShiftValidationResult.NON_WORKING_DAY_ALLOWED:
-            # Add warning for non-working day punch
-            additional_warning = f"Non-working day punch: {message}"
-            location_warning = (
-                f"{location_warning}. {additional_warning}"
-                if location_warning
-                else additional_warning
-            )
+            # After buffer time → auto-close previous punch as incomplete
+            open_punch.punch_out = expected_end
+            try:
+                open_punch.calculate_total_hours()
+            except:
+                pass
+            open_punch.validation_notes = (open_punch.validation_notes or "") + " | AUTO_CLOSED_INCOMPLETE"
+            await session.commit()
 
     # Get client IP
     client_ip = request.client.host if request.client else None
@@ -1059,7 +1061,46 @@ async def punch_out(
                 )
                 # # print(f"⚠️ PUNCH OUT TIMING WARNING - Late: {message}")
 
-    # Update punch out details
+    expected_end = None
+    try:
+        # 1) prefer explicit shift mapping on the original punch record
+        if punch_record.shift_mapping_id:
+            esm = await session.get(EmployeeShiftMapping, punch_record.shift_mapping_id)
+            if esm and esm.shift_id:
+                linked_shift = await session.get(Shift, esm.shift_id)
+                if linked_shift and getattr(linked_shift, "duration_hours", None):
+                    expected_end = punch_record.punch_in + timedelta(hours=float(linked_shift.duration_hours))
+    except Exception:
+        expected_end = None
+
+    # 2) fallback to shift object computed by ShiftDateService (if present)
+    if not expected_end and shift and getattr(shift, "duration_hours", None):
+        expected_end = punch_record.punch_in + timedelta(hours=float(shift.duration_hours))
+
+    # 3) final fallback: configurable default shift hours (PUNCH_DEFAULT_SHIFT_HOURS) or 9 hours
+    if not expected_end:
+        default_shift_hours = getattr(get_settings(), "punch_default_shift_hours", None) or 9
+        expected_end = punch_record.punch_in + timedelta(hours=float(default_shift_hours))
+
+    # Buffer hours: prefer PUNCH_BUFFER_HOURS, fallback to SHIFT_BUFFER_HOURS or default 4
+    buffer_hours = getattr(get_settings(), "punch_buffer_hours", None)
+    if buffer_hours is None:
+        buffer_hours = getattr(get_settings(), "shift_buffer_hours", None) or 4.0
+
+    buffer_deadline = expected_end + timedelta(hours=float(buffer_hours))
+
+    # If current punch_time is at or after the buffer deadline, block punch_out and require HR
+    # (we use >= so equality is also blocked per your last instruction)
+    if punch_time >= buffer_deadline:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "PUNCH_OUT_WINDOW_EXPIRED",
+                "message": "Punch out window expired. Please contact HR to regularize attendance."
+            },
+        )
+
+    # Allowed: record the punch_out and break_time
     punch_record.punch_out = punch_time
     punch_record.break_time_taken = (
         Decimal(str(punch_request.break_time_taken)) if punch_request.break_time_taken else None
