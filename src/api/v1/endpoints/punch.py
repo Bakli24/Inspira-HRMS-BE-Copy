@@ -926,8 +926,6 @@ async def punch_out(
     # This handles overnight shifts correctly and filters by shift date
     punch_record = await get_most_recent_incomplete_punch(current_user.id, session, shift_date)
     # For punch-out, first try to find the most recent incomplete punch for this shift date
-    punch_record = await get_most_recent_incomplete_punch(current_user.id, session, shift_date)
-
     # Fallback for overnight shifts: if not found, look for any recent incomplete punch (no shift_date filter)
     if not punch_record:
         recent_open = await get_most_recent_incomplete_punch(current_user.id, session, None)
