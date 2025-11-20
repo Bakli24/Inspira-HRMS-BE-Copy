@@ -307,7 +307,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 )
             )
 
-            existing_req = existing_request.scalar_one_or_none()
+            # Use first() to handle potential legacy duplicates gracefully
+            existing_req = existing_request.scalars().first()
             if existing_req:
                 # Skip if there's already a pending or approved request
                 # Approved CLIENT_HOLIDAY should not appear in eligible dates
@@ -443,7 +444,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
             )
         )
 
-        quota = result.scalar_one_or_none()
+        # Use first() to handle potential legacy duplicates gracefully
+        quota = result.scalars().first()
         print(f"📋 QUOTA_DEBUG: Existing quota found: {quota is not None}")
 
         if quota is None:
@@ -593,17 +595,20 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 and_(
                     RegularizationRequest.employee_id == employee_id,
                     RegularizationRequest.regularization_date == regularization_date,
-                    RegularizationRequest.status.in_([RegularizationStatus.PENDING]),
+                    RegularizationRequest.status.in_([RegularizationStatus.PENDING, RegularizationStatus.APPROVED]),
                 )
             )
         )
         print("🔍 VALIDATE_DEBUG: Duplicate request check completed")
 
-        if existing_request.scalar_one_or_none():
+        # Use first() to handle legacy duplicates gracefully - if duplicates exist, we just need to know one exists
+        existing = existing_request.scalars().first()
+        if existing:
+            status_msg = "pending" if existing.status == RegularizationStatus.PENDING else "approved"
             raise RegularizationError(
                 "ERR_DUPLICATE_REQUEST",
-                f"A pending regularization request already exists for {regularization_date}",
-                {"date": regularization_date.isoformat()},
+                f"A {status_msg} regularization request already exists for {regularization_date}. You cannot submit another request for the same date.",
+                {"date": regularization_date.isoformat(), "existing_status": existing.status.value},
             )
 
         # 5. Check payroll cycle quota
