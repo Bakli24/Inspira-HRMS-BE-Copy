@@ -925,6 +925,35 @@ async def punch_out(
     # For punch-out, find the most recent punch-in record without punch-out for the current shift date
     # This handles overnight shifts correctly and filters by shift date
     punch_record = await get_most_recent_incomplete_punch(current_user.id, session, shift_date)
+    # For punch-out, first try to find the most recent incomplete punch for this shift date
+    punch_record = await get_most_recent_incomplete_punch(current_user.id, session, shift_date)
+
+    # Fallback for overnight shifts: if not found, look for any recent incomplete punch (no shift_date filter)
+    if not punch_record:
+        recent_open = await get_most_recent_incomplete_punch(current_user.id, session, None)
+        if recent_open:
+            # Accept fallback if:
+            #  - punch_in is before current punch_time AND within a reasonable window (e.g. 14h), OR
+            #  - the linked shift is marked as overnight
+            delta = punch_time - recent_open.punch_in
+            is_within_window = delta.total_seconds() > 0 and delta <= timedelta(hours=14)
+
+            is_overnight_shift = False
+            try:
+                if recent_open.shift_mapping_id:
+                    esm = await session.get(EmployeeShiftMapping, recent_open.shift_mapping_id)
+                    if esm and esm.shift_id:
+                        linked_shift = await session.get(Shift, esm.shift_id)
+                        # prefer explicit overnight flag when available
+                        if linked_shift and getattr(linked_shift, "is_overnight", False):
+                            is_overnight_shift = True
+            except Exception:
+                # ignore lookup errors — treat as non-overnight
+                is_overnight_shift = False
+
+            if is_within_window or is_overnight_shift:
+                # use this open punch as the record to close
+                punch_record = recent_open
 
     if not punch_record or not punch_record.punch_in:
         raise HTTPException(
