@@ -759,68 +759,24 @@ async def punch_in(
     # print(f"🐛 Shift info: {shift.name if shift else 'No shift'}")
     # print(f"🐛 Debug: {debug_info}")
 
-    # Check if already punched in for this calendar date
     existing_punch = await get_punch_record_for_calendar_date(current_user.id, calendar_date, session)
-    if existing_punch:
-        if existing_punch.punch_in and not existing_punch.punch_out:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Already punched in for date {calendar_date}. Please punch out first.",
-            )
-        elif existing_punch.punch_in and existing_punch.punch_out:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"You have already completed your punch in/out for date {calendar_date}. Only one punch cycle allowed per calendar date.",
-            )
 
+    # If an incomplete punch exists on this calendar date → DO NOT block.
+    if existing_punch and existing_punch.punch_in and not existing_punch.punch_out:
+
+        # Mark older punch as requiring HR regularization (only once)
+        note = "INCOMPLETE_NEEDS_REGULARIZATION"
+        existing_notes = existing_punch.validation_notes or ""
+        if note not in existing_notes:
+            sep = " | " if existing_notes else ""
+            existing_punch.validation_notes = existing_notes + sep + note
+            await session.commit()
     # Get work location for geo-validation
     work_location = await get_employee_work_location(current_user.id, session)
-
-    # Handle any incomplete punch from previous shift — do NOT block new punch-in
-    now = punch_time
-    open_punch = await get_most_recent_incomplete_punch(current_user.id, session, None)
-
-    if open_punch:
-        expected_end = None
-        try:
-            if open_punch.shift_mapping_id:
-                esm = await session.get(EmployeeShiftMapping, open_punch.shift_mapping_id)
-                if esm and esm.shift_id:
-                    linked_shift = await session.get(Shift, esm.shift_id)
-                    if linked_shift and linked_shift.duration_hours:
-                        expected_end = open_punch.punch_in + timedelta(hours=float(linked_shift.duration_hours))
-        except Exception:
-            expected_end = None
-
-        # Fallback: assume 9 hr shift
-        if not expected_end:
-            expected_end = open_punch.punch_in + timedelta(hours=9)
-
-        # Buffer hours from settings (or default 4)
-        buffer_hours = getattr(get_settings(), "punch_buffer_hours", None)
-        if buffer_hours is None:
-            buffer_hours = getattr(get_settings(), "shift_buffer_hours", None) or 4.0
-
-        buffer_deadline = expected_end + timedelta(hours=float(buffer_hours))
-
-        # Inside buffer → keep incomplete but allow new punch-in
-        if now <= buffer_deadline:
-            open_punch.validation_notes = (open_punch.validation_notes or "") + " | INCOMPLETE_NEEDS_REGULARIZATION"
-            await session.commit()
-        else:
-            # After buffer time → auto-close previous punch as incomplete
-            open_punch.punch_out = expected_end
-            try:
-                open_punch.calculate_total_hours()
-            except:
-                pass
-            open_punch.validation_notes = (open_punch.validation_notes or "") + " | AUTO_CLOSED_INCOMPLETE"
-            await session.commit()
-
     # Get client IP
     client_ip = request.client.host if request.client else None
 
-    # Create new punch record with actual calendar date (not shift date)
+    # --- CREATE PUNCH RECORD (must exist before any validation/use) ---
     punch_record = PunchRecord(
         employee_id=current_user.id,
         date=calendar_date,  # Use actual calendar date of punch
@@ -832,16 +788,13 @@ async def punch_in(
         remote_ip=client_ip,
         created_by_id=current_user.id,
     )
+    # --- END CREATE PUNCH RECORD ---
 
-    # Set shift mapping ID (fix for null shift_mapping_id issue)
+    # Set shift mapping ID (if available)
     if shift_mapping_id:
         punch_record.shift_mapping_id = shift_mapping_id
-        # # print(f"🐛 Set shift_mapping_id: {shift_mapping_id}")
-    else:
-        pass
-        # # print("🐛 No shift mapping ID found - shift from roster or no shift")
 
-    # Set expected location and validate
+    # Set expected location and validate (now safe because punch_record exists)
     if work_location and work_location.latitude and work_location.longitude:
         punch_record.expected_lat = work_location.latitude
         punch_record.expected_long = work_location.longitude
@@ -860,6 +813,7 @@ async def punch_in(
         location_warning = (
             "Work location not configured. Please contact HR to set up your work location."
         )
+
 
     # Add audit log entry with location warning if applicable
     audit_details = {
