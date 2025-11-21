@@ -324,6 +324,11 @@ class UltraOptimizedDatabaseLoader:
                 end_date = start_date
                 total_days = 1
 
+            # Determine if half-day based on duration
+            is_half_day = False
+            if leave.duration is not None and leave.duration == 0.5:
+                is_half_day = True
+
             # Prepare reason field
             reason = leave.reason or leave.comments
             if reason:
@@ -341,11 +346,12 @@ class UltraOptimizedDatabaseLoader:
                 leave.status,  # status
                 reason,  # reason
                 current_time.date(),  # applied_on
-                False,  # is_half_day
+                is_half_day,  # is_half_day (set based on duration)
                 True,  # is_active
                 current_time,  # created_at
                 current_time,  # updated_at
                 leave.oracle_id,  # oracle_person_absence_entry_id
+                leave.duration,  # duration
             )
 
             inserts.append(row_data)
@@ -380,8 +386,8 @@ class UltraOptimizedDatabaseLoader:
                             INSERT INTO leave_applications (
                                 id, employee_id, leave_type_id, start_date, end_date,
                                 total_days, working_days, status, reason, applied_on,
-                                is_half_day, is_active, created_at, updated_at, oracle_person_absence_entry_id
-                            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+                                is_half_day, is_active, created_at, updated_at, oracle_person_absence_entry_id, duration
+                            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
                             ON CONFLICT (oracle_person_absence_entry_id)
                             DO UPDATE SET
                                 employee_id = EXCLUDED.employee_id,
@@ -395,7 +401,8 @@ class UltraOptimizedDatabaseLoader:
                                 applied_on = EXCLUDED.applied_on,
                                 is_half_day = EXCLUDED.is_half_day,
                                 is_active = EXCLUDED.is_active,
-                                updated_at = EXCLUDED.updated_at
+                                updated_at = EXCLUDED.updated_at,
+                                duration = EXCLUDED.duration
                             WHERE
                                 leave_applications.oracle_person_absence_entry_id IS NOT NULL
                         """
@@ -438,8 +445,8 @@ class UltraOptimizedDatabaseLoader:
             INSERT INTO leave_applications (
                 id, employee_id, leave_type_id, start_date, end_date,
                 total_days, working_days, status, reason, applied_on,
-                is_half_day, is_active, created_at, updated_at, oracle_person_absence_entry_id
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+                is_half_day, is_active, created_at, updated_at, oracle_person_absence_entry_id, duration
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
             ON CONFLICT (oracle_person_absence_entry_id)
             DO UPDATE SET
                 employee_id = EXCLUDED.employee_id,
@@ -453,7 +460,8 @@ class UltraOptimizedDatabaseLoader:
                 applied_on = EXCLUDED.applied_on,
                 is_half_day = EXCLUDED.is_half_day,
                 is_active = EXCLUDED.is_active,
-                updated_at = EXCLUDED.updated_at
+                updated_at = EXCLUDED.updated_at,
+                duration = EXCLUDED.duration
             WHERE
                 leave_applications.oracle_person_absence_entry_id IS NOT NULL
         """

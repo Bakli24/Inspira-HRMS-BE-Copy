@@ -249,6 +249,7 @@ class LeaveApplication(Base):
         nullable=False
     )  # Total leave days (including weekends/holidays if applicable)
     working_days: Mapped[float] = mapped_column(nullable=False)  # Actual working days affected
+    duration: Mapped[float | None] = mapped_column(nullable=True)  # Oracle duration field (0.5 for half-day, 1.0 for full-day)
 
     # Application details
     reason: Mapped[str | None] = mapped_column(Text)
