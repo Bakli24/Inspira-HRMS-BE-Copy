@@ -80,7 +80,7 @@ ENVIRONMENT=production
 IMAGE_TAG=${IMAGE_TAG}
 
 # Database (will be overridden by Vault if configured)
-POSTGRES_DB=InspiraHRDB-UAT
+POSTGRES_DB=InspiraHRDB-PROD
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=change_me_via_vault
 
