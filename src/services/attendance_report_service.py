@@ -115,15 +115,29 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                     "label": "Leave",
                     "is_payable": True,
                     "affects_present_count": False,
-                    "fraction": 0.0,
+                    "fraction": 1.0,
                     "color_code": "#3B82F6",
                 },
-                "0.5P": {
-                    "label": "Half Day",
+                "0.5P/0.5A": {
+                    "label": "Half Day Present / Half Day Absent",
                     "is_payable": True,
                     "affects_present_count": True,
                     "fraction": 0.5,
                     "color_code": "#F59E0B",
+                },
+                "0.5P/0.5L": {
+                    "label": "Half Day Present / Half Day Leave",
+                    "is_payable": True,
+                    "affects_present_count": True,
+                    "fraction": 1.0,
+                    "color_code": "#10B981",
+                },
+                "0.5L": {
+                    "label": "Half Day Leave",
+                    "is_payable": True,
+                    "affects_present_count": False,
+                    "fraction": 0.5,
+                    "color_code": "#60A5FA",
                 },
                 "WO": {
                     "label": "Week Off",
@@ -141,12 +155,16 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 },
             }
 
-    def _get_attendance_code_from_punch(self, punch_record: Optional[PunchRecord]) -> str:
+    def _get_attendance_code_from_punch(self, punch_record: Optional[PunchRecord], has_half_day_leave: bool = False) -> str:
         """
-        Convert punch record to attendance code based on business logic
-        - PRESENT (P): Complete punch in-out for >= 8 hours (standardized with punch history)
-        - 0.5PRESENT (0.5P): Punch in-out for 5-7.99 hours (half day)
-        - ABSENT (A): No punch, incomplete punch, or < 5 hours
+        Convert punch record to attendance code based on business logic (aligned with punch history)
+        - PRESENT (P): Complete punch in-out for >= 7 hours
+        - HALF_DAY (0.5P/0.5L or 0.5P/0.5A): Punch in-out for 4-6.99 hours
+        - ABSENT (A): No punch, incomplete punch, or < 4 hours
+
+        Args:
+            punch_record: The punch record to evaluate
+            has_half_day_leave: Whether employee has approved half-day leave for this date
         """
         if not punch_record:
             return "A"  # Absent if no punch record
@@ -158,12 +176,18 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         # Calculate total hours
         hours = float(punch_record.total_hours or 0)
 
-        if hours >= 8.0:
-            return "P"  # Present - full day (8+ hours)
-        elif hours >= 5.0:
-            return "0.5P"  # Half day (5-7.99 hours)
+        if hours >= 7.0:
+            # Business Rule: If employee works 7+ hours, mark as full Present (P)
+            # This overrides any half-day leave - working full day cancels the half-day leave
+            return "P"  # Present - full day (>= 7 hours, aligned with punch history)
+        elif hours >= 4.0:
+            # Half day (4-6.99 hours) - determine based on leave status
+            if has_half_day_leave:
+                return "0.5P/0.5L"  # Half day worked + half day leave
+            else:
+                return "0.5P/0.5A"  # Half day worked + half day absent
         else:
-            return "A"  # Absent - insufficient hours (< 5 hours)
+            return "A"  # Absent - insufficient hours (< 4 hours)
 
     async def get_departments_list(self) -> List[str]:
         """Get list of all active departments"""
@@ -879,7 +903,8 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
 
         # Counters
         total_present = 0
-        total_half_present = 0
+        total_half_present_with_leave = 0  # 0.5P/0.5L - counts as 1.0 payable
+        total_half_present_absent = 0      # 0.5P/0.5A - counts as 0.5 payable
         total_absent = 0
         total_leave = 0
         total_comp_off = 0
@@ -929,13 +954,21 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 continue
 
             # Check for approved leave (using pre-loaded data) - AFTER comp-off check
+            # Separate handling for full-day vs half-day leaves
             is_on_leave = False
+            has_half_day_leave = False
             for leave_data in employee_leaves:
                 leave = leave_data["record"]
                 if leave_data["start_date"] <= current_date <= leave_data["end_date"]:
-                    attendance_data_map[day_key] = "L"
-                    total_leave += 1
-                    is_on_leave = True
+                    # Check if it's a half-day leave
+                    if hasattr(leave, 'is_half_day') and leave.is_half_day:
+                        has_half_day_leave = True
+                        # Don't mark as leave yet - will be combined with punch status
+                    else:
+                        # Full-day leave
+                        attendance_data_map[day_key] = "L"
+                        total_leave += 1
+                        is_on_leave = True
                     break
 
             if is_on_leave:
@@ -997,18 +1030,27 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 continue
 
             # PRIORITY FIX: Check punch records for normal working days
-            # This handles regular attendance (P, 0.5P, A)
+            # This handles regular attendance (P, 0.5P/0.5A, 0.5P/0.5L, A)
             if current_date in employee_punches:
                 punch_record = employee_punches[current_date]
-                attendance_code = self._get_attendance_code_from_punch(punch_record)
+                attendance_code = self._get_attendance_code_from_punch(punch_record, has_half_day_leave)
                 attendance_data_map[day_key] = attendance_code
 
                 if attendance_code == "P":
                     total_present += 1
-                elif attendance_code == "0.5P":
-                    total_half_present += 1
+                elif attendance_code == "0.5P/0.5L":
+                    total_half_present_with_leave += 1  # Half work + half leave = 1.0 payable
+                elif attendance_code == "0.5P/0.5A":
+                    total_half_present_absent += 1  # Half work + half absent = 0.5 payable
                 else:
                     total_absent += 1
+                current_date += timedelta(days=1)
+                continue
+
+            # If employee has half-day leave but NO punch record, mark as half-day leave
+            if has_half_day_leave:
+                attendance_data_map[day_key] = "0.5L"
+                total_leave += 0.5  # Count as 0.5 day of leave
                 current_date += timedelta(days=1)
                 continue
 
@@ -1025,10 +1067,17 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
 
             current_date += timedelta(days=1)
 
-        # Calculate payable days (half-day counts as 0.5 for present days)
-        total_present_days = total_present + (total_half_present * 0.5)
+        # Calculate payable days correctly
+        # 0.5P/0.5L: 0.5 present + 0.5 leave = 1.0 payable
+        # 0.5P/0.5A: 0.5 present + 0.0 absent = 0.5 payable
+        total_present_days = total_present + (total_half_present_with_leave * 0.5) + (total_half_present_absent * 0.5)
         total_payable_days = (
-            total_present + total_half_present + total_leave + total_comp_off + total_week_off
+            total_present +                           # Full days worked (1.0 each)
+            total_half_present_with_leave +           # Half work + half leave (1.0 each)
+            (total_half_present_absent * 0.5) +       # Half work + half absent (0.5 each)
+            total_leave +                              # Full leave days (1.0 each)
+            total_comp_off +                           # Comp off days (1.0 each)
+            total_week_off                             # Week offs (1.0 each)
         )
 
         # Get employee remarks from bulk-loaded data (no more N+1 query!)
