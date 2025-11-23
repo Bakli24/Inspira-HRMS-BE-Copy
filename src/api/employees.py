@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -11,6 +11,7 @@ from src.api.v1.dependencies.auth import (
     check_employee_access,
     get_current_active_user,
     get_current_hr_user,
+    require_roles,
 )
 from src.core.enums import EmployeeStatusEnum
 from src.db.database import get_async_read_session, get_async_session
@@ -611,4 +612,254 @@ async def get_employee_stats(
         "active_count": status_counts.get("ACTIVE", 0),
         "on_leave_count": status_counts.get("ON_LEAVE", 0),
         "probation_count": status_counts.get("PROBATION", 0),
+    }
+
+
+@router.post("/{employee_id}/reassign-pending-transactions")
+async def reassign_pending_transactions(
+    employee_id: UUID,
+    current_user: Employee = Depends(require_roles(["HR_MANAGER", "ADMIN"])),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """
+    Manually trigger reassignment of pending transactions from old manager to new manager.
+
+    This endpoint is useful when:
+    - An employee's manager changes and you want to immediately reassign pending approvals
+    - Fixing historical data where manager changes weren't synced properly
+    - Testing the reassignment functionality
+
+    Requires HR_MANAGER or ADMIN role.
+    """
+    from src.services.manager_reassignment_service import ManagerReassignmentService
+
+    # Fetch the employee with their current and previous manager info
+    result = await session.execute(
+        select(Employee).where(Employee.id == employee_id)
+    )
+    employee = result.scalar_one_or_none()
+
+    if not employee:
+        raise HTTPException(status_code=404, detail="Employee not found")
+
+    # Get pending transaction counts before reassignment (for auditing)
+    old_manager_id = employee.manager_l1_id
+    new_manager_id = employee.manager_l1_id  # Current manager is the "new" manager
+
+    if not new_manager_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Employee has no manager assigned. Cannot reassign transactions."
+        )
+
+    # For manual reassignment, we need to know what the old manager was
+    # We'll search for pending transactions and reassign them to the current manager
+    # This is useful when transactions are stuck with an exited manager
+
+    # Get all pending transactions regardless of current approver
+    # and reassign them to the current manager
+    counts = {
+        "regularization": 0,
+        "compoff_credit": 0,
+        "compoff_avail": 0,
+        "leave": 0,
+        "notifications": 0,
+        "approvals": 0,
+    }
+
+    # Import models
+    from src.models.regularization import RegularizationRequest, RegularizationStatus
+    from src.models.compoff import CompoffCreditRequest, CompoffAvailRequest
+    from src.models.leave import LeaveApplication, LeaveStatus
+    from src.models.notification import Notification, NotificationType
+    from src.models.approval import ApprovalRequest, ApprovalStatus
+    from datetime import datetime
+
+    # Reassign regularization requests
+    reg_stmt = (
+        update(RegularizationRequest)
+        .where(
+            and_(
+                RegularizationRequest.employee_id == employee_id,
+                RegularizationRequest.status == RegularizationStatus.PENDING,
+            )
+        )
+        .values(
+            approver_id=new_manager_id,
+            updated_at=datetime.utcnow(),
+        )
+    )
+    reg_result = await session.execute(reg_stmt)
+    counts["regularization"] = reg_result.rowcount
+
+    # Reassign comp-off credit requests
+    credit_stmt = (
+        update(CompoffCreditRequest)
+        .where(
+            and_(
+                CompoffCreditRequest.employee_id == employee_id,
+                CompoffCreditRequest.status == "PENDING",
+            )
+        )
+        .values(
+            approver_id=new_manager_id,
+            updated_at=datetime.utcnow(),
+        )
+    )
+    credit_result = await session.execute(credit_stmt)
+    counts["compoff_credit"] = credit_result.rowcount
+
+    # Reassign comp-off avail requests
+    avail_stmt = (
+        update(CompoffAvailRequest)
+        .where(
+            and_(
+                CompoffAvailRequest.employee_id == employee_id,
+                CompoffAvailRequest.status == "PENDING",
+            )
+        )
+        .values(
+            approver_id=new_manager_id,
+            updated_at=datetime.utcnow(),
+        )
+    )
+    avail_result = await session.execute(avail_stmt)
+    counts["compoff_avail"] = avail_result.rowcount
+
+    # For leaves, just update timestamp (they use employee.manager_l1_id dynamically)
+    leave_stmt = (
+        update(LeaveApplication)
+        .where(
+            and_(
+                LeaveApplication.employee_id == employee_id,
+                LeaveApplication.status == LeaveStatus.PENDING,
+                LeaveApplication.reviewed_by_id.is_(None),
+            )
+        )
+        .values(updated_at=datetime.utcnow())
+    )
+    leave_result = await session.execute(leave_stmt)
+    counts["leave"] = leave_result.rowcount
+
+    await session.commit()
+
+    total_reassigned = sum(counts.values())
+
+    return {
+        "success": True,
+        "employee_id": str(employee_id),
+        "new_manager_id": str(new_manager_id),
+        "total_reassigned": total_reassigned,
+        "details": counts,
+        "message": f"Successfully reassigned {total_reassigned} pending transactions to current manager"
+    }
+
+
+@router.get("/{employee_id}/pending-transactions-summary")
+async def get_pending_transactions_summary(
+    employee_id: UUID,
+    current_user: Employee = Depends(get_current_active_user),
+    session: AsyncSession = Depends(get_async_read_session),
+):
+    """
+    Get summary of pending transactions for an employee.
+
+    Useful for:
+    - Checking if an employee has pending approvals before manager change
+    - Auditing stuck transactions
+    - Dashboard display
+
+    Managers can see their direct reports, HR can see all, employees can see their own.
+    """
+    from src.models.regularization import RegularizationRequest, RegularizationStatus
+    from src.models.compoff import CompoffCreditRequest, CompoffAvailRequest
+    from src.models.leave import LeaveApplication, LeaveStatus
+
+    # Permission check
+    if not (current_user.is_admin or current_user.is_hr):
+        # Check if it's the employee themselves or their manager
+        if current_user.id != employee_id:
+            # Check if current user is the manager
+            emp_result = await session.execute(
+                select(Employee.manager_l1_id).where(Employee.id == employee_id)
+            )
+            emp_data = emp_result.scalar_one_or_none()
+            if emp_data != current_user.id:
+                raise HTTPException(
+                    status_code=403,
+                    detail="You don't have permission to view this employee's pending transactions"
+                )
+
+    # Fetch employee details
+    emp_result = await session.execute(
+        select(Employee)
+        .options(selectinload(Employee.manager_l1))
+        .where(Employee.id == employee_id)
+    )
+    employee = emp_result.scalar_one_or_none()
+
+    if not employee:
+        raise HTTPException(status_code=404, detail="Employee not found")
+
+    # Count pending transactions
+    counts = {}
+
+    # Regularization requests
+    reg_count = await session.scalar(
+        select(func.count(RegularizationRequest.id))
+        .where(
+            and_(
+                RegularizationRequest.employee_id == employee_id,
+                RegularizationRequest.status == RegularizationStatus.PENDING,
+            )
+        )
+    )
+    counts["regularization"] = reg_count or 0
+
+    # CompOff credit requests
+    credit_count = await session.scalar(
+        select(func.count(CompoffCreditRequest.id))
+        .where(
+            and_(
+                CompoffCreditRequest.employee_id == employee_id,
+                CompoffCreditRequest.status == "PENDING",
+            )
+        )
+    )
+    counts["compoff_credit"] = credit_count or 0
+
+    # CompOff avail requests
+    avail_count = await session.scalar(
+        select(func.count(CompoffAvailRequest.id))
+        .where(
+            and_(
+                CompoffAvailRequest.employee_id == employee_id,
+                CompoffAvailRequest.status == "PENDING",
+            )
+        )
+    )
+    counts["compoff_avail"] = avail_count or 0
+
+    # Leave applications
+    leave_count = await session.scalar(
+        select(func.count(LeaveApplication.id))
+        .where(
+            and_(
+                LeaveApplication.employee_id == employee_id,
+                LeaveApplication.status == LeaveStatus.PENDING,
+                LeaveApplication.reviewed_by_id.is_(None),
+            )
+        )
+    )
+    counts["leave"] = leave_count or 0
+
+    total_pending = sum(counts.values())
+
+    return {
+        "employee_id": str(employee_id),
+        "employee_name": employee.full_name,
+        "current_manager_id": str(employee.manager_l1_id) if employee.manager_l1_id else None,
+        "current_manager_name": employee.manager_l1.full_name if employee.manager_l1 else None,
+        "total_pending": total_pending,
+        "breakdown": counts,
     }
