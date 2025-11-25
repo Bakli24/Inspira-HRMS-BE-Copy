@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     punch_timing_grace_period_minutes: int = Field(
         default=60, alias="PUNCH_TIMING_GRACE_PERIOD_MINUTES"
     )
+    punch_default_shift_hours: int = Field(default=9, alias="PUNCH_DEFAULT_SHIFT_HOURS")
+
+    # Buffer after expected shift end during which punch_out is allowed
+    punch_buffer_hours: float = Field(default=4.0, alias="PUNCH_BUFFER_HOURS")
 
     # File Storage Configuration
     media_root: str = Field(default="./media", alias="MEDIA_ROOT")
