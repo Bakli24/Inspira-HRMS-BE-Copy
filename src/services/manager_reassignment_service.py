@@ -35,6 +35,9 @@ class ManagerReassignmentService:
         """
         Reassign all pending transactions from old manager to new manager.
 
+        If new_manager_id is None (manager exited without replacement),
+        automatically escalates to manager_l2_id as fallback.
+
         Args:
             session: Database session
             employee_id: Employee whose manager changed
@@ -53,6 +56,7 @@ class ManagerReassignmentService:
                 "leave": 0,
                 "notifications": 0,
                 "approvals": 0,
+                "fallback_used": False,
             }
 
         counts = {
@@ -62,9 +66,23 @@ class ManagerReassignmentService:
             "leave": 0,
             "notifications": 0,
             "approvals": 0,
+            "fallback_used": False,
         }
 
-        # Only proceed if there's a new manager to assign to
+        # L2 Manager Fallback: If L1 manager is null (exited), try L2 manager
+        if not new_manager_id:
+            # Fetch employee's L2 manager
+            result = await session.execute(
+                select(Employee.manager_l2_id).where(Employee.id == employee_id)
+            )
+            manager_l2_data = result.scalar_one_or_none()
+
+            if manager_l2_data:
+                new_manager_id = manager_l2_data
+                counts["fallback_used"] = True
+                # Note: This will be logged by the caller
+
+        # Only proceed if there's a manager to assign to (L1 or L2)
         if new_manager_id:
             # 1. Reassign regularization requests
             counts["regularization"] = await ManagerReassignmentService._reassign_regularization_requests(

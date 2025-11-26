@@ -442,10 +442,13 @@ async def update_employee_managers_data(df: pd.DataFrame):
 
                     total_reassignments = 0
                     for employee_id, counts in reassignment_results.items():
-                        total_for_employee = sum(counts.values())
+                        # Exclude 'fallback_used' from total count
+                        total_for_employee = sum(v for k, v in counts.items() if k != 'fallback_used')
                         total_reassignments += total_for_employee
+
+                        fallback_msg = " [L2 FALLBACK USED]" if counts.get('fallback_used', False) else ""
                         logger.info(
-                            f"Employee {employee_id}: Reassigned {total_for_employee} pending transactions "
+                            f"Employee {employee_id}: Reassigned {total_for_employee} pending transactions{fallback_msg} "
                             f"(Regularization: {counts['regularization']}, CompOff Credit: {counts['compoff_credit']}, "
                             f"CompOff Avail: {counts['compoff_avail']}, Leave: {counts['leave']}, "
                             f"Notifications: {counts['notifications']}, Approvals: {counts['approvals']})"

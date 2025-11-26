@@ -645,12 +645,18 @@ async def reassign_pending_transactions(
     # Get pending transaction counts before reassignment (for auditing)
     old_manager_id = employee.manager_l1_id
     new_manager_id = employee.manager_l1_id  # Current manager is the "new" manager
+    fallback_used = False
 
+    # L2 Manager Fallback: If L1 manager is null (exited), try L2 manager
     if not new_manager_id:
-        raise HTTPException(
-            status_code=400,
-            detail="Employee has no manager assigned. Cannot reassign transactions."
-        )
+        if employee.manager_l2_id:
+            new_manager_id = employee.manager_l2_id
+            fallback_used = True
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail="Employee has no L1 or L2 manager assigned. Cannot reassign transactions."
+            )
 
     # For manual reassignment, we need to know what the old manager was
     # We'll search for pending transactions and reassign them to the current manager
@@ -745,13 +751,20 @@ async def reassign_pending_transactions(
 
     total_reassigned = sum(counts.values())
 
+    message = f"Successfully reassigned {total_reassigned} pending transactions to "
+    if fallback_used:
+        message += "L2 manager (L1 manager not available)"
+    else:
+        message += "current manager"
+
     return {
         "success": True,
         "employee_id": str(employee_id),
         "new_manager_id": str(new_manager_id),
         "total_reassigned": total_reassigned,
+        "fallback_to_l2": fallback_used,
         "details": counts,
-        "message": f"Successfully reassigned {total_reassigned} pending transactions to current manager"
+        "message": message
     }
 
 

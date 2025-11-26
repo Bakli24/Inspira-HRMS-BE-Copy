@@ -10,7 +10,7 @@ When an employee's reporting manager changes (e.g., manager exits the company, o
 
 ## Solution
 
-The system now automatically detects manager changes during Oracle sync and reassigns all pending transactions to the new manager.
+The system now automatically detects manager changes during Oracle sync and reassigns all pending transactions to the new manager. **If the L1 manager exits without a replacement, the system automatically escalates to the L2 manager (skip-level manager) as a fallback.**
 
 ---
 
@@ -45,16 +45,19 @@ Modified to automatically trigger reassignment when manager changes are detected
 3. Detect if `manager_l1_id` changed
 4. Track all manager changes in a list
 5. After commit, call `ManagerReassignmentService.handle_bulk_manager_changes()`
-6. Log reassignment results
+6. **L2 Fallback:** If `new_manager_id` is null, automatically use `manager_l2_id`
+7. Log reassignment results (with fallback indicator if used)
 
 **Example Output:**
 ```
 Successfully updated 150 employee manager records in the database.
 Processing pending transaction reassignments for 12 employees with manager changes...
 Employee abc-123-def: Reassigned 5 pending transactions (Regularization: 2, CompOff Credit: 1, Leave: 2)
-Employee xyz-456-ghi: Reassigned 3 pending transactions (Regularization: 1, CompOff Avail: 2)
+Employee xyz-456-ghi: Reassigned 3 pending transactions [L2 FALLBACK USED] (Regularization: 1, CompOff Avail: 2)
 Successfully reassigned 23 total pending transactions across all employees.
 ```
+
+**Note:** The `[L2 FALLBACK USED]` indicator appears when an employee's L1 manager is null and transactions are escalated to their L2 manager.
 
 ### 3. API Endpoints
 **File:** `src/api/employees.py`
@@ -77,13 +80,14 @@ POST /api/v1/employees/abc-123-def-456/reassign-pending-transactions
 Authorization: Bearer <token>
 ```
 
-**Example Response:**
+**Example Response (Normal):**
 ```json
 {
   "success": true,
   "employee_id": "abc-123-def-456",
   "new_manager_id": "xyz-789-ghi-012",
   "total_reassigned": 5,
+  "fallback_to_l2": false,
   "details": {
     "regularization": 2,
     "compoff_credit": 1,
@@ -93,6 +97,26 @@ Authorization: Bearer <token>
     "approvals": 0
   },
   "message": "Successfully reassigned 5 pending transactions to current manager"
+}
+```
+
+**Example Response (L2 Fallback Used):**
+```json
+{
+  "success": true,
+  "employee_id": "abc-123-def-456",
+  "new_manager_id": "lmn-456-opq-789",
+  "total_reassigned": 5,
+  "fallback_to_l2": true,
+  "details": {
+    "regularization": 2,
+    "compoff_credit": 1,
+    "compoff_avail": 0,
+    "leave": 2,
+    "notifications": 0,
+    "approvals": 0
+  },
+  "message": "Successfully reassigned 5 pending transactions to L2 manager (L1 manager not available)"
 }
 ```
 
@@ -161,18 +185,63 @@ Get a summary of pending transactions for an employee.
            ▼                  ▼
     ┌──────────────┐   ┌─────────────────────┐
     │  Skip        │   │  Reassign Service   │
-    │  Reassignment│   │  - Regularization   │
-    └──────────────┘   │  - CompOff          │
-                       │  - Leave            │
-                       │  - Notifications    │
-                       └─────────┬───────────┘
-                                 │
-                                 ▼
+    │  Reassignment│   │  + L2 Fallback      │
+    └──────────────┘   └──────────┬──────────┘
+                                  │
+                                  ▼
+                         ┌────────────────┐
+                         │ new_manager_id │───Yes───┐
+                         │ is null?       │         │
+                         └────────┬───────┘         │
+                                  │                 ▼
+                                  No     ┌──────────────────┐
+                                  │      │ Use manager_l2_id│
+                                  │      │ as Fallback      │
+                                  │      └─────────┬────────┘
+                                  │                │
+                                  ▼                ▼
+                       ┌──────────────────────────────┐
+                       │  Reassign Transactions:      │
+                       │  - Regularization            │
+                       │  - CompOff Credit/Avail      │
+                       │  - Leave                     │
+                       │  - Notifications             │
+                       │  - Approvals                 │
+                       └──────────┬───────────────────┘
+                                  │
+                                  ▼
                        ┌─────────────────────┐
                        │  Log Results        │
+                       │  [L2 FALLBACK USED] │
                        │  Commit Changes     │
                        └─────────────────────┘
 ```
+
+### L2 Manager Fallback Logic
+
+When an employee's L1 manager exits without a replacement (`manager_l1_id` becomes `null`), the system automatically escalates to the L2 manager (skip-level manager):
+
+```
+IF new_manager_id is NULL:
+    ↓
+    Fetch employee.manager_l2_id
+    ↓
+    IF manager_l2_id exists:
+        ↓
+        new_manager_id = manager_l2_id
+        fallback_used = TRUE
+        ↓
+        Proceed with reassignment to L2
+    ELSE:
+        ↓
+        Skip reassignment (no manager available)
+```
+
+**Benefits:**
+- ✅ Prevents transactions from being stuck when L1 manager exits
+- ✅ Automatic escalation to skip-level manager
+- ✅ No manual HR intervention needed
+- ✅ Clear logging shows when L2 fallback was used
 
 ### Manual Reassignment (API Endpoint)
 
