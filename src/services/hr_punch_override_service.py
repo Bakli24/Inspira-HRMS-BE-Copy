@@ -1,0 +1,661 @@
+"""
+HR Punch Override Service
+
+Handles HR-initiated punch time override requests that require manager approval.
+Stores override data in approval_request.request_data as JSON (no new tables).
+"""
+
+import json
+from datetime import date, datetime, time
+from typing import Optional
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from src.models.approval import ApprovalRequest, ApprovalStatus
+from src.models.employee import Employee
+from src.models.punch import PunchRecord
+from src.services.audit_service import AuditService
+from src.services.compoff_service import create_async_notification
+from src.services.workflow_email_service import WorkflowEmailService
+from src.utils.validators import CommonValidators as validate
+
+
+class HrOverrideError(Exception):
+    """Custom exception for HR override errors"""
+
+    def __init__(self, code: str, message: str):
+        self.code = code
+        self.message = message
+        super().__init__(message)
+
+
+class HrPunchOverrideService:
+    """Service for handling HR punch override requests with manager approval"""
+
+    def __init__(self, db: AsyncSession):
+        self.db = db
+        self.client_timezone = "Asia/Kolkata"
+
+    async def submit_override_request(
+        self,
+        employee_id: UUID,
+        hr_user_id: UUID,
+        target_date: date,
+        proposed_punch_in: Optional[time],
+        proposed_punch_out: Optional[time],
+        override_reason: str,
+        client_timezone: str = "Asia/Kolkata",
+    ) -> dict:
+        """
+        Submit HR punch override request for manager approval.
+
+        Args:
+            employee_id: Target employee UUID
+            hr_user_id: HR user who is submitting the override
+            target_date: Date for which punch times should be overridden
+            proposed_punch_in: Proposed punch in time
+            proposed_punch_out: Proposed punch out time
+            override_reason: Reason for the override
+            client_timezone: Client timezone
+
+        Returns:
+            dict containing approval_request and metadata
+
+        Raises:
+            HrOverrideError: If validation fails
+        """
+        self.client_timezone = client_timezone
+
+        # Validate inputs
+        employee_id = validate.validate_uuid(employee_id, "Employee ID")
+        hr_user_id = validate.validate_uuid(hr_user_id, "HR User ID")
+        validate.validate_required_field(override_reason, "Override Reason")
+        validate.validate_string_length(override_reason, max_length=500, field_name="Override Reason")
+
+        print(f"🔍 HR_OVERRIDE: Starting override request for employee {employee_id}")
+        print(f"🔍 HR_OVERRIDE: Date: {target_date}, HR User: {hr_user_id}")
+
+        # Get employee with manager info
+        employee_result = await self.db.execute(
+            select(Employee)
+            .options(selectinload(Employee.manager_l1))
+            .where(Employee.id == employee_id)
+        )
+        employee = employee_result.scalar_one_or_none()
+
+        if not employee:
+            raise HrOverrideError("ERR_EMPLOYEE_NOT_FOUND", f"Employee {employee_id} not found")
+
+        # Get HR user details
+        hr_user_result = await self.db.execute(
+            select(Employee).where(Employee.id == hr_user_id)
+        )
+        hr_user = hr_user_result.scalar_one_or_none()
+
+        if not hr_user:
+            raise HrOverrideError("ERR_HR_USER_NOT_FOUND", f"HR user {hr_user_id} not found")
+
+        # Validate HR user has HR role
+        if not hr_user.is_hr:
+            raise HrOverrideError("ERR_UNAUTHORIZED", "Only HR users can submit override requests")
+
+        # Check if employee has a manager
+        if not employee.manager_l1_id:
+            raise HrOverrideError(
+                "ERR_NO_MANAGER",
+                f"No manager found for employee {employee.employee_id}. Cannot route approval request.",
+            )
+
+        print(f"🔍 HR_OVERRIDE: Manager found: {employee.manager_l1_id}")
+
+        # Prepare request data as JSON
+        request_data = {
+            "type": "hr_override",
+            "employee_id": str(employee_id),
+            "hr_user_id": str(hr_user_id),
+            "target_date": target_date.isoformat(),
+            "proposed_punch_in": proposed_punch_in.isoformat() if proposed_punch_in else None,
+            "proposed_punch_out": proposed_punch_out.isoformat() if proposed_punch_out else None,
+            "override_reason": override_reason,
+            "employee_code": employee.employee_id,
+            "employee_name": f"{employee.first_name} {employee.last_name}",
+            "hr_user_name": f"{hr_user.first_name} {hr_user.last_name}",
+        }
+
+        # Create approval request
+        print("🔍 HR_OVERRIDE: Creating approval request...")
+        approval_request = ApprovalRequest(
+            workflow_id=1,  # Reusing existing workflow ID
+            requester_id=hr_user_id,
+            entity_type="hr_override",
+            entity_id=abs(hash(str(employee_id) + str(target_date))) % 2147483647,
+            status=ApprovalStatus.PENDING,
+            request_data=json.dumps(request_data),
+        )
+        self.db.add(approval_request)
+        await self.db.flush()
+        print(f"🔍 HR_OVERRIDE: Approval request created, ID: {approval_request.id}")
+
+        # Send notifications
+        print("🔍 HR_OVERRIDE: Sending notifications...")
+        await self._send_submission_notifications(
+            approval_request=approval_request,
+            employee=employee,
+            hr_user=hr_user,
+            manager=employee.manager_l1,
+            request_data=request_data,
+        )
+
+        await self.db.flush()
+        print("🔍 HR_OVERRIDE: Override request submitted successfully!")
+
+        return {
+            "approval_request_id": approval_request.id,
+            "status": approval_request.status.value,
+            "employee_code": employee.employee_id,
+            "employee_name": f"{employee.first_name} {employee.last_name}",
+            "approver_id": employee.manager_l1_id,
+            "approver_name": f"{employee.manager_l1.first_name} {employee.manager_l1.last_name}" if employee.manager_l1 else None,
+            "target_date": target_date.isoformat(),
+        }
+
+    async def approve_override_request(
+        self,
+        approval_request_id: int,
+        approver_id: UUID,
+        decision_reason: str,
+        client_timezone: str = "Asia/Kolkata",
+    ) -> dict:
+        """
+        Manager approves the HR override request.
+        Updates punch records with the proposed times.
+
+        Args:
+            approval_request_id: ApprovalRequest ID
+            approver_id: Manager UUID
+            decision_reason: Manager's approval reason
+            client_timezone: Client timezone
+
+        Returns:
+            dict containing approval details
+
+        Raises:
+            HrOverrideError: If validation or approval fails
+        """
+        self.client_timezone = client_timezone
+
+        # Validate inputs
+        approver_id = validate.validate_uuid(approver_id, "Approver ID")
+        validate.validate_required_field(decision_reason, "Decision Reason")
+
+        print(f"🔍 HR_OVERRIDE_APPROVE: Approving request {approval_request_id}")
+
+        # Get approval request
+        result = await self.db.execute(
+            select(ApprovalRequest).where(ApprovalRequest.id == approval_request_id)
+        )
+        approval_request = result.scalar_one_or_none()
+
+        if not approval_request:
+            raise HrOverrideError(
+                "ERR_REQUEST_NOT_FOUND",
+                f"Approval request {approval_request_id} not found"
+            )
+
+        if approval_request.status != ApprovalStatus.PENDING:
+            raise HrOverrideError(
+                "ERR_REQUEST_ALREADY_PROCESSED",
+                f"Request {approval_request_id} is already {approval_request.status.value}",
+            )
+
+        # Parse request data
+        request_data = json.loads(approval_request.request_data)
+        employee_id = UUID(request_data["employee_id"])
+        hr_user_id = UUID(request_data["hr_user_id"])
+        target_date_str = request_data["target_date"]
+        target_date = datetime.fromisoformat(target_date_str).date()
+        proposed_punch_in_str = request_data.get("proposed_punch_in")
+        proposed_punch_out_str = request_data.get("proposed_punch_out")
+        override_reason = request_data["override_reason"]
+
+        # Convert time strings back to time objects
+        proposed_punch_in = datetime.fromisoformat(proposed_punch_in_str).time() if proposed_punch_in_str else None
+        proposed_punch_out = datetime.fromisoformat(proposed_punch_out_str).time() if proposed_punch_out_str else None
+
+        # Get employee with manager
+        employee_result = await self.db.execute(
+            select(Employee)
+            .options(selectinload(Employee.manager_l1))
+            .where(Employee.id == employee_id)
+        )
+        employee = employee_result.scalar_one_or_none()
+
+        if not employee:
+            raise HrOverrideError("ERR_EMPLOYEE_NOT_FOUND", f"Employee {employee_id} not found")
+
+        # Verify approver is the employee's manager
+        if employee.manager_l1_id != approver_id:
+            raise HrOverrideError(
+                "ERR_UNAUTHORIZED_APPROVER",
+                f"User {approver_id} is not authorized to approve this request",
+            )
+
+        # Get HR user
+        hr_user_result = await self.db.execute(
+            select(Employee).where(Employee.id == hr_user_id)
+        )
+        hr_user = hr_user_result.scalar_one_or_none()
+
+        # Get approver (manager)
+        manager = employee.manager_l1
+
+        print(f"🔍 HR_OVERRIDE_APPROVE: Creating/updating punch record for {target_date}")
+
+        # Create or update punch record
+        punch_record = await self._create_or_update_punch_record(
+            employee_id=employee_id,
+            target_date=target_date,
+            punch_in=proposed_punch_in,
+            punch_out=proposed_punch_out,
+            override_reason=override_reason,
+            hr_user_name=f"{hr_user.first_name} {hr_user.last_name}" if hr_user else "HR",
+            manager_name=f"{manager.first_name} {manager.last_name}",
+            client_timezone=client_timezone,
+        )
+
+        # Update approval request
+        approval_request.status = ApprovalStatus.APPROVED
+        approval_request.completed_at = datetime.utcnow()
+
+        # Add to request_data for history
+        request_data["decision_reason"] = decision_reason
+        request_data["approved_at"] = datetime.utcnow().isoformat()
+        request_data["approver_id"] = str(approver_id)
+        request_data["approver_name"] = f"{manager.first_name} {manager.last_name}"
+        request_data["punch_record_id"] = str(punch_record.punch_id)
+        approval_request.request_data = json.dumps(request_data)
+
+        # Send notifications
+        print("🔍 HR_OVERRIDE_APPROVE: Sending approval notifications...")
+        await self._send_approval_notifications(
+            employee=employee,
+            hr_user=hr_user,
+            manager=manager,
+            request_data=request_data,
+            decision_reason=decision_reason,
+        )
+
+        await self.db.commit()
+        print("🔍 HR_OVERRIDE_APPROVE: Override request approved successfully!")
+
+        return {
+            "approval_request_id": approval_request.id,
+            "status": "APPROVED",
+            "employee_code": employee.employee_id,
+            "target_date": target_date.isoformat(),
+            "punch_record_id": str(punch_record.punch_id),
+            "decision_reason": decision_reason,
+        }
+
+    async def reject_override_request(
+        self,
+        approval_request_id: int,
+        approver_id: UUID,
+        decision_reason: str,
+    ) -> dict:
+        """
+        Manager rejects the HR override request.
+
+        Args:
+            approval_request_id: ApprovalRequest ID
+            approver_id: Manager UUID
+            decision_reason: Manager's rejection reason
+
+        Returns:
+            dict containing rejection details
+
+        Raises:
+            HrOverrideError: If validation or rejection fails
+        """
+        # Validate inputs
+        approver_id = validate.validate_uuid(approver_id, "Approver ID")
+        validate.validate_required_field(decision_reason, "Decision Reason")
+
+        print(f"🔍 HR_OVERRIDE_REJECT: Rejecting request {approval_request_id}")
+
+        # Get approval request
+        result = await self.db.execute(
+            select(ApprovalRequest).where(ApprovalRequest.id == approval_request_id)
+        )
+        approval_request = result.scalar_one_or_none()
+
+        if not approval_request:
+            raise HrOverrideError(
+                "ERR_REQUEST_NOT_FOUND",
+                f"Approval request {approval_request_id} not found"
+            )
+
+        if approval_request.status != ApprovalStatus.PENDING:
+            raise HrOverrideError(
+                "ERR_REQUEST_ALREADY_PROCESSED",
+                f"Request {approval_request_id} is already {approval_request.status.value}",
+            )
+
+        # Parse request data
+        request_data = json.loads(approval_request.request_data)
+        employee_id = UUID(request_data["employee_id"])
+        hr_user_id = UUID(request_data["hr_user_id"])
+
+        # Get employee with manager
+        employee_result = await self.db.execute(
+            select(Employee)
+            .options(selectinload(Employee.manager_l1))
+            .where(Employee.id == employee_id)
+        )
+        employee = employee_result.scalar_one_or_none()
+
+        if not employee:
+            raise HrOverrideError("ERR_EMPLOYEE_NOT_FOUND", f"Employee {employee_id} not found")
+
+        # Verify approver is the employee's manager
+        if employee.manager_l1_id != approver_id:
+            raise HrOverrideError(
+                "ERR_UNAUTHORIZED_APPROVER",
+                f"User {approver_id} is not authorized to reject this request",
+            )
+
+        # Get HR user
+        hr_user_result = await self.db.execute(
+            select(Employee).where(Employee.id == hr_user_id)
+        )
+        hr_user = hr_user_result.scalar_one_or_none()
+
+        # Get manager
+        manager = employee.manager_l1
+
+        # Update approval request
+        approval_request.status = ApprovalStatus.REJECTED
+        approval_request.completed_at = datetime.utcnow()
+
+        # Add to request_data for history
+        request_data["decision_reason"] = decision_reason
+        request_data["rejected_at"] = datetime.utcnow().isoformat()
+        request_data["approver_id"] = str(approver_id)
+        request_data["approver_name"] = f"{manager.first_name} {manager.last_name}"
+        approval_request.request_data = json.dumps(request_data)
+
+        # Send notifications
+        print("🔍 HR_OVERRIDE_REJECT: Sending rejection notifications...")
+        await self._send_rejection_notifications(
+            employee=employee,
+            hr_user=hr_user,
+            manager=manager,
+            request_data=request_data,
+            decision_reason=decision_reason,
+        )
+
+        await self.db.commit()
+        print("🔍 HR_OVERRIDE_REJECT: Override request rejected!")
+
+        return {
+            "approval_request_id": approval_request.id,
+            "status": "REJECTED",
+            "employee_code": employee.employee_id,
+            "decision_reason": decision_reason,
+        }
+
+    async def handle_approval_status_change(
+        self,
+        approval_request_id: int,
+        new_status: ApprovalStatus,
+        approver_id: UUID,
+        decision_reason: str = None,
+    ):
+        """
+        Handle approval status change (called by approval_router).
+        Routes to approve or reject based on new_status.
+
+        Args:
+            approval_request_id: ApprovalRequest ID
+            new_status: New approval status
+            approver_id: Manager UUID
+            decision_reason: Decision reason (mandatory)
+        """
+        if not decision_reason:
+            raise HrOverrideError("ERR_MISSING_REASON", "Decision reason is required")
+
+        if new_status == ApprovalStatus.APPROVED:
+            return await self.approve_override_request(
+                approval_request_id=approval_request_id,
+                approver_id=approver_id,
+                decision_reason=decision_reason,
+            )
+        elif new_status == ApprovalStatus.REJECTED:
+            return await self.reject_override_request(
+                approval_request_id=approval_request_id,
+                approver_id=approver_id,
+                decision_reason=decision_reason,
+            )
+        else:
+            raise HrOverrideError("ERR_INVALID_STATUS", f"Invalid status: {new_status}")
+
+    # Private helper methods
+
+    async def _create_or_update_punch_record(
+        self,
+        employee_id: UUID,
+        target_date: date,
+        punch_in: Optional[time],
+        punch_out: Optional[time],
+        override_reason: str,
+        hr_user_name: str,
+        manager_name: str,
+        client_timezone: str = "Asia/Kolkata",
+    ) -> PunchRecord:
+        """Create or update punch record with override times"""
+        from src.services.punch_service import PunchService
+
+        punch_service = PunchService(self.db)
+
+        # Get or create punch record
+        punch_record = await punch_service.get_punch_record(employee_id, target_date)
+
+        if not punch_record:
+            # Create new punch record
+            punch_record = await punch_service.create_punch_record(
+                employee_id=employee_id,
+                punch_date=target_date,
+                punch_in_time=punch_in,
+                punch_out_time=punch_out,
+                timezone=client_timezone,
+            )
+            print(f"🔍 HR_OVERRIDE: Created new punch record {punch_record.punch_id}")
+        else:
+            # Update existing punch record
+            await punch_service.update_punch_times(
+                punch_record=punch_record,
+                punch_in_time=punch_in,
+                punch_out_time=punch_out,
+                timezone=client_timezone,
+            )
+            print(f"🔍 HR_OVERRIDE: Updated existing punch record {punch_record.punch_id}")
+
+        # Add validation note with override details
+        override_note = (
+            f"HR Override (Approved by Manager {manager_name}): {override_reason}. "
+            f"Submitted by {hr_user_name}."
+        )
+
+        if punch_record.validation_notes:
+            punch_record.validation_notes += f" | {override_note}"
+        else:
+            punch_record.validation_notes = override_note
+
+        # Create audit trail
+        audit_service = AuditService(self.db)
+        await audit_service.log_punch_override(
+            employee_id=employee_id,
+            punch_id=punch_record.punch_id,
+            old_punch_in=None,
+            old_punch_out=None,
+            new_punch_in=punch_in,
+            new_punch_out=punch_out,
+            override_reason=override_reason,
+            performed_by=hr_user_name,
+            approved_by=manager_name,
+        )
+
+        await self.db.flush()
+        return punch_record
+
+    async def _send_submission_notifications(
+        self,
+        approval_request: ApprovalRequest,
+        employee: Employee,
+        hr_user: Employee,
+        manager: Employee,
+        request_data: dict,
+    ):
+        """Send notifications when override request is submitted"""
+        target_date = request_data["target_date"]
+        override_reason = request_data["override_reason"]
+
+        # Notification to Manager (ACTION required)
+        await create_async_notification(
+            session=self.db,
+            recipient_id=manager.id,
+            notification_type="ACTION",
+            category="ATTENDANCE_REGULARIZATION",
+            title="HR Punch Override Requires Approval",
+            message=f"HR has requested to override punch times for {employee.first_name} {employee.last_name} on {target_date}",
+            action_text="Review Request",
+            action_url=f"/approvals/inbox/{approval_request.id}",
+            approval_request_id=approval_request.id,
+            reference_type="hr_override",
+        )
+
+        # Notification to Employee (INFO)
+        await create_async_notification(
+            session=self.db,
+            recipient_id=employee.id,
+            notification_type="READ",
+            category="ATTENDANCE_REGULARIZATION",
+            title="Punch Time Override Request",
+            message=f"HR has submitted a punch time override request for {target_date}. Awaiting manager approval.",
+            reference_type="hr_override",
+        )
+
+        # Notification to HR User (INFO)
+        await create_async_notification(
+            session=self.db,
+            recipient_id=hr_user.id,
+            notification_type="READ",
+            category="ATTENDANCE_REGULARIZATION",
+            title="Override Request Submitted",
+            message=f"Your override request for {employee.first_name} {employee.last_name} on {target_date} has been submitted for manager approval.",
+            reference_type="hr_override",
+        )
+
+        # Send email to manager
+        email_service = WorkflowEmailService(self.db)
+        await email_service.send_hr_override_request_submitted(
+            approval_request_id=approval_request.id,
+            employee=employee,
+            hr_user=hr_user,
+            manager=manager,
+            request_data=request_data,
+            client_timezone=self.client_timezone,
+        )
+
+    async def _send_approval_notifications(
+        self,
+        employee: Employee,
+        hr_user: Optional[Employee],
+        manager: Employee,
+        request_data: dict,
+        decision_reason: str,
+    ):
+        """Send notifications when override request is approved"""
+        target_date = request_data["target_date"]
+
+        # Notification to Employee (INFO)
+        await create_async_notification(
+            session=self.db,
+            recipient_id=employee.id,
+            notification_type="READ",
+            category="ATTENDANCE_REGULARIZATION",
+            title="Punch Time Override Approved",
+            message=f"Your manager approved the punch time override for {target_date}",
+            reference_type="hr_override",
+        )
+
+        # Notification to HR User (INFO)
+        if hr_user:
+            await create_async_notification(
+                session=self.db,
+                recipient_id=hr_user.id,
+                notification_type="READ",
+                category="ATTENDANCE_REGULARIZATION",
+                title="Override Request Approved",
+                message=f"Manager approved your override request for {employee.first_name} {employee.last_name} on {target_date}",
+                reference_type="hr_override",
+            )
+
+        # Send email to employee and HR
+        email_service = WorkflowEmailService(self.db)
+        await email_service.send_hr_override_approved(
+            employee=employee,
+            hr_user=hr_user,
+            manager=manager,
+            request_data=request_data,
+            decision_reason=decision_reason,
+            client_timezone=self.client_timezone,
+        )
+
+    async def _send_rejection_notifications(
+        self,
+        employee: Employee,
+        hr_user: Optional[Employee],
+        manager: Employee,
+        request_data: dict,
+        decision_reason: str,
+    ):
+        """Send notifications when override request is rejected"""
+        target_date = request_data["target_date"]
+
+        # Notification to Employee (INFO)
+        await create_async_notification(
+            session=self.db,
+            recipient_id=employee.id,
+            notification_type="READ",
+            category="ATTENDANCE_REGULARIZATION",
+            title="Punch Time Override Rejected",
+            message=f"Your manager rejected the punch time override request for {target_date}",
+            reference_type="hr_override",
+        )
+
+        # Notification to HR User (INFO)
+        if hr_user:
+            await create_async_notification(
+                session=self.db,
+                recipient_id=hr_user.id,
+                notification_type="READ",
+                category="ATTENDANCE_REGULARIZATION",
+                title="Override Request Rejected",
+                message=f"Manager rejected your override request for {employee.first_name} {employee.last_name} on {target_date}. Reason: {decision_reason}",
+                reference_type="hr_override",
+            )
+
+        # Send email to HR user
+        email_service = WorkflowEmailService(self.db)
+        await email_service.send_hr_override_rejected(
+            employee=employee,
+            hr_user=hr_user,
+            manager=manager,
+            request_data=request_data,
+            decision_reason=decision_reason,
+            client_timezone=self.client_timezone,
+        )
