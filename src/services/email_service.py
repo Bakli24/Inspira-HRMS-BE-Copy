@@ -1225,4 +1225,321 @@ def register_notification_templates():
         },
     )
 
+    # HR Punch Override Templates
+    EmailTemplateService.register_template(
+        "hr_override_request_submitted",
+        {
+            "subject": "Action Required: Punch Override Request for {employee_name}",
+            "html_body": """
+        <html>
+        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+            <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+                <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
+                    <h1 style="margin: 0; font-size: 28px;">⏰ Punch Override Request</h1>
+                    <p style="margin: 10px 0 0 0; font-size: 16px; opacity: 0.9;">Action Required</p>
+                </div>
+
+                <div style="background-color: #f8f9fa; padding: 25px; border-radius: 0 0 10px 10px;">
+                    <p style="font-size: 16px; margin-top: 0;">Hi <strong>{manager_name}</strong>,</p>
+
+                    <p style="font-size: 15px;">HR has submitted a punch time override request for your approval.</p>
+
+                    <div style="background-color: white; padding: 20px; border-radius: 8px; margin: 20px 0; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <h3 style="margin-top: 0; color: #667eea; border-bottom: 2px solid #667eea; padding-bottom: 10px;">Request Details</h3>
+                        <table style="width: 100%; border-collapse: collapse;">
+                            <tr style="border-bottom: 1px solid #e9ecef;">
+                                <td style="padding: 12px 0; font-weight: bold; width: 40%;">Employee:</td>
+                                <td style="padding: 12px 0;">{employee_name} ({employee_code})</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid #e9ecef;">
+                                <td style="padding: 12px 0; font-weight: bold;">Date:</td>
+                                <td style="padding: 12px 0;">{date}</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid #e9ecef;">
+                                <td style="padding: 12px 0; font-weight: bold;">Proposed Punch In:</td>
+                                <td style="padding: 12px 0; color: #28a745; font-weight: bold;">{proposed_punch_in}</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid #e9ecef;">
+                                <td style="padding: 12px 0; font-weight: bold;">Proposed Punch Out:</td>
+                                <td style="padding: 12px 0; color: #dc3545; font-weight: bold;">{proposed_punch_out}</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid #e9ecef;">
+                                <td style="padding: 12px 0; font-weight: bold;">Submitted By:</td>
+                                <td style="padding: 12px 0;">{hr_user_name} (HR)</td>
+                            </tr>
+                            <tr>
+                                <td style="padding: 12px 0; font-weight: bold; vertical-align: top;">Reason:</td>
+                                <td style="padding: 12px 0; font-style: italic;">{override_reason}</td>
+                            </tr>
+                        </table>
+                    </div>
+
+                    <div style="text-align: center; margin: 30px 0;">
+                        <a href="https://oneinspira.inspiraenterprise.com{portal_link}" style="background: linear-gradient(135deg, #667eea, #764ba2); color: white; padding: 15px 40px; text-decoration: none; border-radius: 8px; display: inline-block; font-weight: bold; font-size: 16px; box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4); transition: all 0.3s ease;">
+                            Review & Approve Request
+                        </a>
+                    </div>
+
+                    <div style="background-color: #fff3cd; padding: 15px; border-left: 4px solid #ffc107; margin: 20px 0; border-radius: 5px;">
+                        <p style="margin: 0; font-size: 14px; color: #856404;">
+                            <strong>⚠️ Action Required:</strong> Please review and approve or reject this request at your earliest convenience.
+                        </p>
+                    </div>
+
+                    <hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">
+
+                    <p style="color: #666; font-size: 14px;">
+                        Best regards,<br>
+                        <strong>oneInspira HRMS Team</strong><br>
+                        <em>This is an automated notification. Please do not reply to this email.</em>
+                    </p>
+                </div>
+            </div>
+        </body>
+        </html>
+            """,
+            "text_body": """
+Hi {manager_name},
+
+HR has submitted a punch time override request for your approval.
+
+Request Details:
+- Employee: {employee_name} ({employee_code})
+- Date: {date}
+- Proposed Punch In: {proposed_punch_in}
+- Proposed Punch Out: {proposed_punch_out}
+- Submitted By: {hr_user_name} (HR)
+- Reason: {override_reason}
+
+Please review and approve or reject this request at your earliest convenience.
+
+Review Request: https://oneinspira.inspiraenterprise.com{portal_link}
+
+Best regards,
+oneInspira HRMS Team
+            """,
+        },
+    )
+
+    EmailTemplateService.register_template(
+        "hr_override_approved",
+        {
+            "subject": "[No Reply] Punch Override Approved for {date}",
+            "html_body": """
+        <html>
+        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+            <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+                <div style="background: linear-gradient(135deg, #28a745 0%, #20c997 100%); color: white; padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
+                    <h1 style="margin: 0; font-size: 28px;">✅ Override Approved</h1>
+                    <p style="margin: 10px 0 0 0; font-size: 16px; opacity: 0.9;">Your punch times have been updated</p>
+                </div>
+
+                <div style="background-color: #f8f9fa; padding: 25px; border-radius: 0 0 10px 10px;">
+                    <p style="font-size: 16px; margin-top: 0;">Hi <strong>{employee_name}</strong>,</p>
+
+                    <p style="font-size: 15px;">Good news! Your manager has approved the punch time override request submitted by HR.</p>
+
+                    <div style="background-color: white; padding: 20px; border-radius: 8px; margin: 20px 0; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <h3 style="margin-top: 0; color: #28a745; border-bottom: 2px solid #28a745; padding-bottom: 10px;">Approved Times</h3>
+                        <table style="width: 100%; border-collapse: collapse;">
+                            <tr style="border-bottom: 1px solid #e9ecef;">
+                                <td style="padding: 12px 0; font-weight: bold; width: 40%;">Date:</td>
+                                <td style="padding: 12px 0;">{date}</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid #e9ecef;">
+                                <td style="padding: 12px 0; font-weight: bold;">Punch In:</td>
+                                <td style="padding: 12px 0; color: #28a745; font-weight: bold;">{approved_punch_in}</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid #e9ecef;">
+                                <td style="padding: 12px 0; font-weight: bold;">Punch Out:</td>
+                                <td style="padding: 12px 0; color: #28a745; font-weight: bold;">{approved_punch_out}</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid #e9ecef;">
+                                <td style="padding: 12px 0; font-weight: bold;">Approved By:</td>
+                                <td style="padding: 12px 0;">{manager_name}</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid #e9ecef;">
+                                <td style="padding: 12px 0; font-weight: bold;">Approved On:</td>
+                                <td style="padding: 12px 0;">{approved_date}</td>
+                            </tr>
+                            <tr>
+                                <td style="padding: 12px 0; font-weight: bold; vertical-align: top;">Manager's Note:</td>
+                                <td style="padding: 12px 0; font-style: italic;">{decision_reason}</td>
+                            </tr>
+                        </table>
+                    </div>
+
+                    <div style="text-align: center; margin: 30px 0;">
+                        <a href="https://oneinspira.inspiraenterprise.com{portal_link}" style="background: linear-gradient(135deg, #28a745, #20c997); color: white; padding: 15px 30px; text-decoration: none; border-radius: 8px; display: inline-block; font-weight: bold; font-size: 16px; box-shadow: 0 4px 15px rgba(40, 167, 69, 0.3);">
+                            View Attendance Record
+                        </a>
+                    </div>
+
+                    <hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">
+
+                    <p style="color: #666; font-size: 14px;">
+                        Best regards,<br>
+                        <strong>oneInspira HRMS Team</strong><br>
+                        <em>This is an automated notification. Please do not reply to this email.</em>
+                    </p>
+                </div>
+            </div>
+        </body>
+        </html>
+            """,
+            "text_body": """
+Hi {employee_name},
+
+Good news! Your manager has approved the punch time override request submitted by HR.
+
+Approved Times:
+- Date: {date}
+- Punch In: {approved_punch_in}
+- Punch Out: {approved_punch_out}
+- Approved By: {manager_name}
+- Approved On: {approved_date}
+- Manager's Note: {decision_reason}
+
+View Attendance Record: https://oneinspira.inspiraenterprise.com{portal_link}
+
+Best regards,
+oneInspira HRMS Team
+            """,
+        },
+    )
+
+    EmailTemplateService.register_template(
+        "hr_override_approved_hr",
+        {
+            "subject": "[No Reply] Override Request Approved - {employee_name}",
+            "html_body": """
+        <html>
+        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+            <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+                <p>Hi <strong>{hr_user_name}</strong>,</p>
+                <p>The manager has approved your punch time override request for <strong>{employee_name} ({employee_code})</strong> on {date}.</p>
+                <p><strong>Approved Times:</strong><br>
+                Punch In: {approved_punch_in}<br>
+                Punch Out: {approved_punch_out}</p>
+                <p><strong>Manager's Note:</strong> {decision_reason}</p>
+                <p style="color: #666; font-size: 14px;">Best regards,<br>oneInspira HRMS Team</p>
+            </div>
+        </body>
+        </html>
+            """,
+            "text_body": """
+Hi {hr_user_name},
+
+The manager has approved your punch time override request for {employee_name} ({employee_code}) on {date}.
+
+Approved Times:
+- Punch In: {approved_punch_in}
+- Punch Out: {approved_punch_out}
+
+Manager's Note: {decision_reason}
+
+Best regards,
+oneInspira HRMS Team
+            """,
+        },
+    )
+
+    EmailTemplateService.register_template(
+        "hr_override_rejected",
+        {
+            "subject": "❌ Override Request Rejected - {employee_name}",
+            "html_body": """
+        <html>
+        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+            <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+                <div style="background: linear-gradient(135deg, #dc3545 0%, #c82333 100%); color: white; padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
+                    <h1 style="margin: 0; font-size: 28px;">❌ Override Request Rejected</h1>
+                </div>
+
+                <div style="background-color: #f8f9fa; padding: 25px; border-radius: 0 0 10px 10px;">
+                    <p style="font-size: 16px; margin-top: 0;">Hi <strong>{hr_user_name}</strong>,</p>
+
+                    <p style="font-size: 15px;">The manager has rejected your punch time override request for <strong>{employee_name} ({employee_code})</strong>.</p>
+
+                    <div style="background-color: white; padding: 20px; border-radius: 8px; margin: 20px 0; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <table style="width: 100%; border-collapse: collapse;">
+                            <tr style="border-bottom: 1px solid #e9ecef;">
+                                <td style="padding: 12px 0; font-weight: bold; width: 40%;">Date:</td>
+                                <td style="padding: 12px 0;">{date}</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid #e9ecef;">
+                                <td style="padding: 12px 0; font-weight: bold;">Proposed Punch In:</td>
+                                <td style="padding: 12px 0;">{proposed_punch_in}</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid #e9ecef;">
+                                <td style="padding: 12px 0; font-weight: bold;">Proposed Punch Out:</td>
+                                <td style="padding: 12px 0;">{proposed_punch_out}</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid #e9ecef;">
+                                <td style="padding: 12px 0; font-weight: bold;">Rejected By:</td>
+                                <td style="padding: 12px 0;">{manager_name}</td>
+                            </tr>
+                            <tr>
+                                <td style="padding: 12px 0; font-weight: bold; vertical-align: top;">Rejection Reason:</td>
+                                <td style="padding: 12px 0; font-style: italic; color: #dc3545; font-weight: bold;">{decision_reason}</td>
+                            </tr>
+                        </table>
+                    </div>
+
+                    <p style="color: #666; font-size: 14px;">
+                        Best regards,<br>
+                        <strong>oneInspira HRMS Team</strong>
+                    </p>
+                </div>
+            </div>
+        </body>
+        </html>
+            """,
+            "text_body": """
+Hi {hr_user_name},
+
+The manager has rejected your punch time override request for {employee_name} ({employee_code}).
+
+Request Details:
+- Date: {date}
+- Proposed Punch In: {proposed_punch_in}
+- Proposed Punch Out: {proposed_punch_out}
+- Rejected By: {manager_name}
+- Rejection Reason: {decision_reason}
+
+Best regards,
+oneInspira HRMS Team
+            """,
+        },
+    )
+
+    EmailTemplateService.register_template(
+        "hr_override_rejected_employee",
+        {
+            "subject": "Punch Override Request Update - {date}",
+            "html_body": """
+        <html>
+        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+            <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+                <p>Hi <strong>{employee_name}</strong>,</p>
+                <p>This is to inform you that a punch time override request submitted by HR for {date} was not approved by your manager.</p>
+                <p>No changes have been made to your attendance record.</p>
+                <p style="color: #666; font-size: 14px;">Best regards,<br>oneInspira HRMS Team</p>
+            </div>
+        </body>
+        </html>
+            """,
+            "text_body": """
+Hi {employee_name},
+
+This is to inform you that a punch time override request submitted by HR for {date} was not approved by your manager.
+
+No changes have been made to your attendance record.
+
+Best regards,
+oneInspira HRMS Team
+            """,
+        },
+    )
+
 register_notification_templates()

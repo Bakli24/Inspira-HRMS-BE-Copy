@@ -139,6 +139,35 @@ def require_employee_access(target_employee_id: str):
     return _check_access
 
 
+def require_roles(allowed_roles: list[str]):
+    """Dependency to require user to have one of the specified roles"""
+
+    async def _check_roles(current_user: Employee = Depends(get_current_user)):
+        user_roles = []
+
+        # Build list of user's roles
+        if current_user.is_admin:
+            user_roles.append("ADMIN")
+        if current_user.is_hr:
+            user_roles.append("HR")
+        if current_user.is_manager:
+            user_roles.append("MANAGER")
+        if current_user.is_hr and current_user.is_manager:
+            user_roles.append("HR_MANAGER")
+        if current_user.is_system_user:
+            user_roles.append("SYSTEM_USER")
+
+        # Check if user has any of the required roles
+        if not any(role in allowed_roles for role in user_roles):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Access denied. Required roles: {', '.join(allowed_roles)}",
+            )
+        return current_user
+
+    return _check_roles
+
+
 # Optional authentication (for endpoints that work with or without auth)
 async def get_current_user_optional(
     credentials: HTTPAuthorizationCredentials | None = Depends(HTTPBearer(auto_error=False)),

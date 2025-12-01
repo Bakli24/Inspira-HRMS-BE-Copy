@@ -28,6 +28,8 @@ from src.schemas.punch_schemas import (
     AttendanceHistoryResponse,
     AttendanceRecordResponse,
     EmployeeAttendanceStatusResponse,
+    HrPunchOverrideRequest,
+    HrPunchOverrideResponse,
     PunchInRequest,
     PunchOutRequest,
     PunchRecordResponse,
@@ -38,6 +40,7 @@ from src.schemas.punch_schemas import (
     UpdatePunchTimesResponse,
 )
 from src.services.audit_service import AuditService
+from src.services.hr_punch_override_service import HrPunchOverrideService
 from src.services.notification_service import NotificationService
 from src.services.shift_date_service import ShiftDateService
 from src.services.shift_validation_service import ShiftValidationResult, ShiftValidationService
@@ -2271,32 +2274,44 @@ async def get_employee_attendance_history(
 
 
 @router.put("/employee/{employee_code}/date/{target_date}/override-times")
-@handle_db_transaction(commit_transaction=True, success_message="Punch times updated successfully")
-@handle_service_errors("Update employee punch times")
-async def update_employee_punch_times(
+@handle_db_transaction(commit_transaction=True, success_message="Override request submitted successfully")
+@handle_service_errors("Submit HR punch override request")
+async def submit_hr_punch_override_request(
     employee_code: str,
     target_date: date,
-    update_request: UpdatePunchTimesRequest,
+    override_request: HrPunchOverrideRequest,
+    timezone: str = Query("Asia/Kolkata", description="Client timezone"),
     current_user: Employee = Depends(get_current_hr_manager_user),
     session: AsyncSession = Depends(get_async_session),
 ):
     """
-    Override punch in/out times for a specific employee on a specific date
+    Submit HR punch override request (requires manager approval)
 
     **Access:** HR Manager only (requires both is_hr and is_manager to be True)
 
+    **New Behavior:**
+    - Creates an approval request for the employee's manager
+    - Sends email and notification to the manager
+    - Manager must approve/reject the override request
+    - Punch times are only updated after manager approval
+
     **Parameters:**
-    - employee_code: Employee ID (e.g., IEIPL2708)
+    - employee_code: Employee ID (e.g., IEIPL2416)
     - target_date: Date in YYYY-MM-DD format
-    - update_request: New punch times and reason
+    - override_request: Proposed punch times and reason
+    - timezone: Client timezone (default: Asia/Kolkata)
 
-    **Features:**
-    - Updates existing punch record or creates new one
-    - Maintains audit trail with reason
-    - Recalculates work hours and overtime
-    - Optional validation override
+    **Approval Flow:**
+    1. HR submits override request
+    2. Manager receives email + notification
+    3. Manager approves/rejects via approval inbox
+    4. On approval: Punch times are updated
+    5. On rejection: Request is declined
+
+    **Returns:**
+    - Approval request details with PENDING status
+    - Approver information (employee's manager)
     """
-
     # Validate employee code format
     validate.validate_required_field(employee_code, "Employee code")
     validate.validate_employee_id_format(employee_code)
@@ -2312,110 +2327,59 @@ async def update_employee_punch_times(
             detail=f"Employee with code {employee_code} not found"
         )
 
-    # Get existing punch record for the target date
-    punch_record = await get_punch_record_for_calendar_date(employee.id, target_date, session)
+    # Extract time components from datetime if provided
+    proposed_punch_in_time = None
+    proposed_punch_out_time = None
 
-    # Store previous values for audit
-    previous_values = {}
-    if punch_record:
-        previous_values = {
-            "punch_in": punch_record.punch_in.isoformat() if punch_record.punch_in else None,
-            "punch_out": punch_record.punch_out.isoformat() if punch_record.punch_out else None,
-            "total_hours": str(punch_record.total_hours) if punch_record.total_hours else None,
-        }
+    if override_request.proposed_punch_in:
+        proposed_punch_in_time = override_request.proposed_punch_in.time()
 
-    # Create new punch record if doesn't exist
-    if not punch_record:
-        if not update_request.punch_in:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="punch_in is required when creating a new punch record"
-            )
+    if override_request.proposed_punch_out:
+        proposed_punch_out_time = override_request.proposed_punch_out.time()
 
-        punch_record = PunchRecord(
-            employee_id=employee.id,
-            date=target_date,
-            punch_in=update_request.punch_in,
-            punch_out=update_request.punch_out,
-            created_by_id=current_user.id,
-            # Set default location values since this is HR override
-            lat=Decimal("0.0"),
-            long=Decimal("0.0"),
-            device_type="HR_OVERRIDE",
-            device_info="HR Manager Override",
-            location_validation_status="HR_OVERRIDE",
-            validation_notes=f"HR Override: {update_request.reason}",
-        )
-        session.add(punch_record)
-        previous_values = {"punch_in": None, "punch_out": None, "total_hours": None}
-    else:
-        # Update existing record
-        if update_request.punch_in:
-            punch_record.punch_in = update_request.punch_in
-        if update_request.punch_out:
-            punch_record.punch_out = update_request.punch_out
+    # Initialize HR override service
+    override_service = HrPunchOverrideService(session)
 
-        # Update validation notes with HR override reason
-        existing_notes = punch_record.validation_notes or ""
-        punch_record.validation_notes = f"{existing_notes}; HR Override: {update_request.reason}".strip("; ")
-
-    # Recalculate total hours if both punch in and out are present
-    if punch_record.punch_in and punch_record.punch_out:
-        punch_record.calculate_total_hours()
-
-        # Get shift info for overtime calculation
-        shift_info = await build_shift_info(employee.id, target_date, session)
-        if shift_info and shift_info.total_work_hours:
-            shift_hours = Decimal(str(shift_info.total_work_hours))
-            if punch_record.total_hours and punch_record.total_hours > shift_hours:
-                punch_record.overtime_hours = punch_record.total_hours - shift_hours
-                punch_record.regular_hours = shift_hours
-            else:
-                punch_record.regular_hours = punch_record.total_hours
-                punch_record.overtime_hours = Decimal("0.00")
-
-    # Add audit log entry
-    audit_details = {
-        "action": "HR_PUNCH_TIME_OVERRIDE",
-        "employee_code": employee_code,
-        "target_date": target_date.isoformat(),
-        "reason": update_request.reason,
-        "override_validation": update_request.override_validation,
-        "previous_values": previous_values,
-        "new_values": {
-            "punch_in": update_request.punch_in.isoformat() if update_request.punch_in else None,
-            "punch_out": update_request.punch_out.isoformat() if update_request.punch_out else None,
-        },
-        "hr_manager": current_user.employee_id,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
-
-    punch_record.update_audit_log("HR_TIME_OVERRIDE", audit_details, current_user.id)
-
-    # Commit changes
-    await session.commit()
-    await session.refresh(punch_record)
-
-    # Create response with updated punch record
-    updated_punch_record_response = await create_punch_record_response(punch_record, session)
+    # Submit override request (creates approval workflow)
+    result = await override_service.submit_override_request(
+        employee_id=employee.id,
+        hr_user_id=current_user.id,
+        target_date=target_date,
+        proposed_punch_in=proposed_punch_in_time,
+        proposed_punch_out=proposed_punch_out_time,
+        override_reason=override_request.override_reason,
+        client_timezone=timezone,
+    )
 
     # Log audit entry
     await AuditService.log_data_access(
         db=session,
         employee_id=str(current_user.id),
-        action=AuditActionEnum.UPDATE,
-        resource_type="punch_record",
-        resource_id=str(punch_record.punch_id),
+        action=AuditActionEnum.CREATE,
+        resource_type="hr_punch_override_request",
+        resource_id=str(result["approval_request_id"]),
         module=ModuleEnum.ATTENDANCE,
-        request=None,  # No request object in this context
+        request=None,
         details={
-            "action": "hr_punch_time_override",
+            "action": "hr_punch_override_request_submitted",
             "target_employee": employee_code,
             "target_date": target_date.isoformat(),
-            "reason": update_request.reason,
-            "changes": audit_details,
+            "reason": override_request.override_reason,
+            "status": "PENDING",
         },
     )
+
+    # Return response (decorator will wrap it in standard API format)
+    return {
+        "approval_request_id": result["approval_request_id"],
+        "status": result["status"],
+        "employee_code": result["employee_code"],
+        "employee_name": result["employee_name"],
+        "target_date": result["target_date"],
+        "approver_id": str(result["approver_id"]) if result.get("approver_id") else None,
+        "approver_name": result.get("approver_name"),
+        "message": "Override request submitted successfully. Awaiting manager approval.",
+    }
 
     # Create notification for employee about attendance regularization
     # print(f"🔔 NOTIFICATION_DEBUG: Starting notification creation for employee {employee_code}")
