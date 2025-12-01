@@ -10,7 +10,7 @@ from datetime import date, datetime, time
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -222,8 +222,8 @@ class HrPunchOverrideService:
         override_reason = request_data["override_reason"]
 
         # Convert time strings back to time objects
-        proposed_punch_in = datetime.fromisoformat(proposed_punch_in_str).time() if proposed_punch_in_str else None
-        proposed_punch_out = datetime.fromisoformat(proposed_punch_out_str).time() if proposed_punch_out_str else None
+        proposed_punch_in = time.fromisoformat(proposed_punch_in_str) if proposed_punch_in_str else None
+        proposed_punch_out = time.fromisoformat(proposed_punch_out_str) if proposed_punch_out_str else None
 
         # Get employee with manager
         employee_result = await self.db.execute(
@@ -456,57 +456,81 @@ class HrPunchOverrideService:
         client_timezone: str = "Asia/Kolkata",
     ) -> PunchRecord:
         """Create or update punch record with override times"""
-        from src.services.punch_service import PunchService
+        import pytz
+        from decimal import Decimal
+        from datetime import timedelta
 
-        punch_service = PunchService(self.db)
+        # Get timezone object for conversion
+        try:
+            tz = pytz.timezone(client_timezone)
+        except Exception:
+            # Fallback to IST if invalid timezone
+            tz = pytz.timezone("Asia/Kolkata")
 
-        # Get or create punch record
-        punch_record = await punch_service.get_punch_record(employee_id, target_date)
+        # Get existing punch record for the date
+        result = await self.db.execute(
+            select(PunchRecord).where(
+                PunchRecord.employee_id == employee_id,
+                PunchRecord.date == target_date
+            )
+        )
+        punch_record = result.scalar_one_or_none()
+
+        # Convert time to timezone-aware datetime (UTC)
+        punch_in_dt = None
+        punch_out_dt = None
+
+        if punch_in:
+            # Convert to UTC
+            punch_in_local = tz.localize(datetime.combine(target_date, punch_in))
+            punch_in_dt = punch_in_local.astimezone(pytz.UTC)
+
+        if punch_out:
+            # Handle next day punch out for night shifts
+            punch_out_date = target_date
+            if punch_in and punch_out < punch_in:
+                punch_out_date = target_date + timedelta(days=1)
+
+            # Convert to UTC
+            punch_out_local = tz.localize(datetime.combine(punch_out_date, punch_out))
+            punch_out_dt = punch_out_local.astimezone(pytz.UTC)
 
         if not punch_record:
             # Create new punch record
-            punch_record = await punch_service.create_punch_record(
+            punch_record = PunchRecord(
                 employee_id=employee_id,
-                punch_date=target_date,
-                punch_in_time=punch_in,
-                punch_out_time=punch_out,
-                timezone=client_timezone,
+                date=target_date,
+                punch_in=punch_in_dt,
+                punch_out=punch_out_dt,
+                lat=Decimal("0.0"),
+                long=Decimal("0.0"),
+                device_type="HR_OVERRIDE",
+                device_info=f"HR Override - Approved by {manager_name}",
+                location_validation_status="HR_OVERRIDE",
+                punch_status="REGULARIZED",
             )
+            self.db.add(punch_record)
+            await self.db.flush()  # Get punch_id
             print(f"🔍 HR_OVERRIDE: Created new punch record {punch_record.punch_id}")
         else:
             # Update existing punch record
-            await punch_service.update_punch_times(
-                punch_record=punch_record,
-                punch_in_time=punch_in,
-                punch_out_time=punch_out,
-                timezone=client_timezone,
-            )
+            punch_record.punch_in = punch_in_dt
+            punch_record.punch_out = punch_out_dt
+            punch_record.punch_status = "REGULARIZED"
+            punch_record.updated_at = datetime.utcnow()
             print(f"🔍 HR_OVERRIDE: Updated existing punch record {punch_record.punch_id}")
 
-        # Add validation note with override details
+        # Calculate total hours if both times are present
+        if punch_record.punch_in and punch_record.punch_out:
+            punch_record.calculate_total_hours()
+
+        # Add validation note with override details (matching regularization format)
         override_note = (
-            f"HR Override (Approved by Manager {manager_name}): {override_reason}. "
-            f"Submitted by {hr_user_name}."
+            f"Regularized by HR on {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')} UTC. "
+            f"Approved by Manager {manager_name}. Reason: {override_reason}"
         )
 
-        if punch_record.validation_notes:
-            punch_record.validation_notes += f" | {override_note}"
-        else:
-            punch_record.validation_notes = override_note
-
-        # Create audit trail
-        audit_service = AuditService(self.db)
-        await audit_service.log_punch_override(
-            employee_id=employee_id,
-            punch_id=punch_record.punch_id,
-            old_punch_in=None,
-            old_punch_out=None,
-            new_punch_in=punch_in,
-            new_punch_out=punch_out,
-            override_reason=override_reason,
-            performed_by=hr_user_name,
-            approved_by=manager_name,
-        )
+        punch_record.validation_notes = override_note
 
         await self.db.flush()
         return punch_record

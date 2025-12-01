@@ -414,6 +414,17 @@ async def process_approval_action(
 
             await handle_regularization(session, approval_id, new_status, current_user.id)
 
+        elif entity_type == "hr_override":
+            from src.services.hr_punch_override_service import HrPunchOverrideService
+
+            override_service = HrPunchOverrideService(session)
+            await override_service.handle_approval_status_change(
+                approval_request_id=approval_id,
+                new_status=new_status,
+                approver_id=current_user.id,
+                decision_reason=comments or "Approved via approval modal",
+            )
+
         else:
             # For other entity types, just update status for now
             request.status = new_status

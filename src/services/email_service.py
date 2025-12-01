@@ -1324,7 +1324,7 @@ oneInspira HRMS Team
     EmailTemplateService.register_template(
         "hr_override_approved",
         {
-            "subject": "✅ Punch Override Approved for {date}",
+            "subject": "[No Reply] Punch Override Approved for {date}",
             "html_body": """
         <html>
         <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
@@ -1411,7 +1411,7 @@ oneInspira HRMS Team
     EmailTemplateService.register_template(
         "hr_override_approved_hr",
         {
-            "subject": "✅ Override Request Approved - {employee_name}",
+            "subject": "[No Reply] Override Request Approved - {employee_name}",
             "html_body": """
         <html>
         <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
