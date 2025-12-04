@@ -1096,10 +1096,23 @@ async def punch_out(
     settings = get_settings()
 
     if shift:
+        # CRITICAL FIX: Convert UTC punch_time to employee's local timezone for validation
+        # The validation compares time components, so we need local time, not UTC
+        employee_local_punch_time = punch_time
+        if validated_timezone:
+            try:
+                employee_timezone_obj = TimezoneService.get_timezone_by_name(validated_timezone)
+                employee_local_punch_time = TimezoneService.convert_utc_to_employee_timezone(
+                    punch_time, employee_timezone_obj
+                )
+                print(f"🌍 PUNCH OUT VALIDATION - UTC: {punch_time} → Local ({validated_timezone}): {employee_local_punch_time}")
+            except Exception as e:
+                print(f"⚠️ Timezone conversion failed for validation: {e}, using UTC")
+
         # Use the new validation service with shift-aware date
         validation_result, message, allowed_start, allowed_end = (
             ShiftValidationService.validate_punch_out(
-                shift, punch_time, shift_date, punch_record.punch_in
+                shift, employee_local_punch_time, shift_date, punch_record.punch_in
             )
         )
 
@@ -1115,26 +1128,77 @@ async def punch_out(
             # This should never happen now (no early restrictions), but keep for safety
             punch_record.validation_notes = f"Early punch out: {message}"
 
-    expected_end = None
-    try:
-        # 1) prefer explicit shift mapping on the original punch record
-        if punch_record.shift_mapping_id:
-            esm = await session.get(EmployeeShiftMapping, punch_record.shift_mapping_id)
-            if esm and esm.shift_id:
-                linked_shift = await session.get(Shift, esm.shift_id)
-                if linked_shift and getattr(linked_shift, "duration_hours", None):
-                    expected_end = punch_record.punch_in + timedelta(hours=float(linked_shift.duration_hours))
-    except Exception:
-        expected_end = None
+    # IMPORTANT: Skip buffer check for General shift and non-working day shifts
+    # General shift allows punching at any time, no restrictions
+    skip_buffer_check = False
+    if shift:
+        if shift.code in ["General", "WO", "PH", "Holiday", "Comp OFF", "Public Holiday"]:
+            skip_buffer_check = True
+            print(f"⏭️ Skipping buffer check for {shift.code} shift (no time restrictions)")
 
-    # 2) fallback to shift object computed by ShiftDateService (if present)
+    # CRITICAL FIX: Calculate expected_end based on SHIFT END TIME, not punch_in + duration
+    # Why? User might punch in early (e.g., 9:41 AM for a 12:00 PM - 9:00 PM shift)
+    # Using punch_in + duration would give wrong deadline
+    expected_end = None
+
+    # 1) Try to get shift end time from shift object (most accurate)
+    if shift and hasattr(shift, 'end_time') and shift.end_time:
+        # Combine shift end time with punch in date in employee timezone
+        if validated_timezone:
+            try:
+                employee_timezone_obj = TimezoneService.get_timezone_by_name(validated_timezone)
+                # Convert punch_in to employee timezone to get the date
+                punch_in_local = TimezoneService.convert_utc_to_employee_timezone(
+                    punch_record.punch_in, employee_timezone_obj
+                )
+                # Combine the shift end time with the local punch date
+                expected_end_local = datetime.combine(punch_in_local.date(), shift.end_time)
+                # Convert back to UTC for comparison
+                import pytz
+                local_tz = pytz.timezone(validated_timezone)
+                if expected_end_local.tzinfo is None:
+                    expected_end_local = local_tz.localize(expected_end_local)
+                expected_end = expected_end_local.astimezone(timezone.utc)
+                print(f"🔧 Using shift end_time: {shift.end_time} → {expected_end}")
+            except Exception as e:
+                print(f"⚠️ Timezone conversion failed for expected_end: {e}")
+                expected_end = None
+
+    # 2) Fallback: Try shift mapping
+    if not expected_end:
+        try:
+            if punch_record.shift_mapping_id:
+                esm = await session.get(EmployeeShiftMapping, punch_record.shift_mapping_id)
+                if esm and esm.shift_id:
+                    linked_shift = await session.get(Shift, esm.shift_id)
+                    if linked_shift and hasattr(linked_shift, 'end_time') and linked_shift.end_time:
+                        # Use end_time, not duration
+                        if validated_timezone:
+                            employee_timezone_obj = TimezoneService.get_timezone_by_name(validated_timezone)
+                            punch_in_local = TimezoneService.convert_utc_to_employee_timezone(
+                                punch_record.punch_in, employee_timezone_obj
+                            )
+                            expected_end_local = datetime.combine(punch_in_local.date(), linked_shift.end_time)
+                            import pytz
+                            local_tz = pytz.timezone(validated_timezone)
+                            if expected_end_local.tzinfo is None:
+                                expected_end_local = local_tz.localize(expected_end_local)
+                            expected_end = expected_end_local.astimezone(timezone.utc)
+                        else:
+                            expected_end = datetime.combine(punch_record.punch_in.date(), linked_shift.end_time)
+        except Exception:
+            expected_end = None
+
+    # 3) Final fallback: Use punch_in + duration if no end_time available
     if not expected_end and shift and getattr(shift, "duration_hours", None):
         expected_end = punch_record.punch_in + timedelta(hours=float(shift.duration_hours))
+        print(f"⚠️ Fallback: Using duration-based calculation: {expected_end}")
 
-    # 3) final fallback: configurable default shift hours (PUNCH_DEFAULT_SHIFT_HOURS) or 9 hours
+    # 4) Ultimate fallback: Default 9 hours
     if not expected_end:
         default_shift_hours = getattr(get_settings(), "punch_default_shift_hours", None) or 9
         expected_end = punch_record.punch_in + timedelta(hours=float(default_shift_hours))
+        print(f"⚠️ Using default shift hours: {default_shift_hours}")
 
     # Buffer hours: prefer PUNCH_BUFFER_HOURS, fallback to SHIFT_BUFFER_HOURS or default 4
     buffer_hours = getattr(get_settings(), "punch_buffer_hours", None)
@@ -1143,9 +1207,19 @@ async def punch_out(
 
     buffer_deadline = expected_end + timedelta(hours=float(buffer_hours))
 
+    # DEBUG: Check buffer deadline calculation
+    print(f"🐛 BUFFER DEADLINE CHECK:")
+    print(f"   Skip buffer check: {skip_buffer_check}")
+    print(f"   Punch in time: {punch_record.punch_in}")
+    print(f"   Expected end: {expected_end}")
+    print(f"   Buffer hours: {buffer_hours}")
+    print(f"   Buffer deadline: {buffer_deadline}")
+    print(f"   Current punch time: {punch_time}")
+    print(f"   Is expired? {punch_time >= buffer_deadline}")
+
     # If current punch_time is at or after the buffer deadline, block punch_out and require HR
-    # (we use >= so equality is also blocked per your last instruction)
-    if punch_time >= buffer_deadline:
+    # UNLESS it's a General/WO/PH shift (skip_buffer_check=True)
+    if not skip_buffer_check and punch_time >= buffer_deadline:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={

@@ -30,7 +30,7 @@ class ShiftValidationService:
 
     # Grace period in minutes for different shift types
     GRACE_PERIOD_MINUTES = 30  # Normal grace period (no warning)
-    EXTENDED_BUFFER_HOURS = 4  # Maximum allowed delay for punch out (with warning)
+    EXTENDED_BUFFER_HOURS = 9  # Maximum allowed delay for punch out (with warning)
 
     # Shift types that require grace period validation
     GRACE_PERIOD_SHIFTS = ["Morning", "Afternoon", "Evening", "Night"]
@@ -222,25 +222,53 @@ class ShiftValidationService:
         Validate punch out for regular (non-overnight) shifts
 
         User can punch out ANYTIME, but only up to 4 hours after shift ends.
+
+        IMPORTANT: Handles midnight rollover when buffer extends past midnight.
+        Example: Shift ends 21:00, buffer until 01:00 next day.
         """
         shift_end = shift.end_time if shift.end_time else shift.calculated_end_time
 
+        # FIXED: Detect if allowed_end rolled over to next day (midnight crossing)
+        # This happens when shift ends late (e.g., 21:00 + 4h = 01:00 next day)
+        buffer_crosses_midnight = shift_end > allowed_end
+
+        # DEBUG LOGGING
+        print(f"🐛 PUNCH OUT VALIDATION DEBUG:")
+        print(f"   Punch time: {punch_time}")
+        print(f"   Shift end: {shift_end}")
+        print(f"   Allowed end (with buffer): {allowed_end}")
+        print(f"   Buffer crosses midnight: {buffer_crosses_midnight}")
+
         # Only check the upper bound (4-hour buffer deadline)
         # No lower bound - user can punch out anytime after punch-in
-        if punch_time > allowed_end:
+        if buffer_crosses_midnight:
+            # Special case: Buffer extends past midnight
+            # Valid times: From 00:00 to allowed_end, OR from shift_end to 23:59
+            # Invalid: Between allowed_end and shift_end (the gap)
+            is_too_late = allowed_end < punch_time < shift_end
+            print(f"   Midnight rollover logic: {allowed_end} < {punch_time} < {shift_end}? {is_too_late}")
+        else:
+            # Normal case: Buffer doesn't cross midnight
+            # Valid times: Up to allowed_end
+            is_too_late = punch_time > allowed_end
+            print(f"   Normal logic: {punch_time} > {allowed_end}? {is_too_late}")
+
+        print(f"   Final result: {'TOO_LATE' if is_too_late else 'VALID'}")
+
+        if is_too_late:
             return (
                 ShiftValidationResult.TOO_LATE,
                 f"Cannot punch out - exceeded {cls.EXTENDED_BUFFER_HOURS}-hour buffer after shift end ({shift_end.strftime('%H:%M')}). "
                 f"Your previous punch will be marked incomplete. Please punch in for your next shift.",
                 None,  # No lower bound
-                datetime.combine(date.today(), allowed_end),
+                datetime.combine(date.today() + timedelta(days=1 if buffer_crosses_midnight else 0), allowed_end),
             )
         else:
             return (
                 ShiftValidationResult.VALID,
                 f"Punch out successful. Shift: {shift.start_time.strftime('%H:%M')} - {shift_end.strftime('%H:%M')}",
                 None,  # No lower bound
-                datetime.combine(date.today(), allowed_end),
+                datetime.combine(date.today() + timedelta(days=1 if buffer_crosses_midnight else 0), allowed_end),
             )
 
     @classmethod
