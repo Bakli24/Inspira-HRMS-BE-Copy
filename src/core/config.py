@@ -66,7 +66,7 @@ class Settings(BaseSettings):
     punch_default_shift_hours: int = Field(default=9, alias="PUNCH_DEFAULT_SHIFT_HOURS")
 
     # Buffer after expected shift end during which punch_out is allowed
-    punch_buffer_hours: float = Field(default=9.0, alias="PUNCH_BUFFER_HOURS")
+    punch_buffer_hours: float = Field(default=10.0, alias="PUNCH_BUFFER_HOURS")
 
     # File Storage Configuration
     media_root: str = Field(default="./media", alias="MEDIA_ROOT")
