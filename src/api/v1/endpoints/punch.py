@@ -521,16 +521,41 @@ async def get_punch_status(
     # # print(f"🐛 Calculated shift date: {shift_date}")
     # # print(f"🐛 Calculation source: {debug_source}")
 
-    # Get punch record - prioritize incomplete punches for overnight shift support
-    # For overnight shifts, the incomplete punch may be from previous shift_date
+    # Get punch record for STATUS - only return TODAY's records
+    # Strategy: Check shift_date first, then calendar_date, but validate it's recent (within 24h)
     punch_record = None
     try:
-        # First check for any incomplete punch (supports overnight shifts)
-        punch_record = await get_most_recent_incomplete_punch(current_user.id, session, None)
+        # Calculate calendar date in employee timezone
+        if local_time and client_timezone:
+            calendar_date = local_time.date()
+        else:
+            from src.core.timezone_service import TimezoneService
+            employee_timezone_obj = TimezoneService.get_timezone_by_name(client_timezone or "UTC")
+            employee_local_time = TimezoneService.convert_utc_to_employee_timezone(current_time, employee_timezone_obj)
+            calendar_date = employee_local_time.date()
 
-        # If no incomplete punch, check for completed punch on current shift_date
+        # First check for incomplete punch on shift_date
+        punch_record = await get_most_recent_incomplete_punch(current_user.id, session, shift_date)
+
+        # If not found and dates differ, check calendar_date
+        if not punch_record and shift_date != calendar_date:
+            punch_record = await get_most_recent_incomplete_punch(current_user.id, session, calendar_date)
+
+        # If still not found, check for completed punch on shift_date
         if not punch_record:
             punch_record = await get_punch_record_for_shift_date(current_user.id, shift_date, session)
+
+        # If not found and dates differ, check for completed punch on calendar_date
+        if not punch_record and shift_date != calendar_date:
+            punch_record = await get_punch_record_for_calendar_date(current_user.id, calendar_date, session)
+
+        # IMPORTANT: Validate the punch record is recent (within 24 hours)
+        # This prevents returning old punch records as "today's" status
+        if punch_record and punch_record.punch_in:
+            time_diff = current_time - punch_record.punch_in
+            if time_diff.total_seconds() > 86400:  # More than 24 hours old
+                # print(f"⚠️ STATUS: Ignoring old punch record from {punch_record.punch_in} (>24h old)")
+                punch_record = None
     except Exception as e:
         # Punch records table may not exist yet
         # # print(f"Warning: Could not fetch punch record: {e}")
@@ -975,47 +1000,43 @@ async def punch_out(
             current_user.id, punch_request.local_time, validated_timezone, session
         )
         debug_info = f"Used client local time: {punch_request.local_time} in {validated_timezone}"
+        # Also calculate calendar date from local time
+        calendar_date = punch_request.local_time.date()
     else:
         shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
             current_user.id, punch_time, session, validated_timezone
         )
         debug_info = ShiftDateService.explain_shift_date_calculation(punch_time, shift)
+        # Calculate calendar date from punch time in employee timezone
+        employee_timezone_obj = TimezoneService.get_timezone_by_name(validated_timezone)
+        employee_local_punch_time = TimezoneService.convert_utc_to_employee_timezone(punch_time, employee_timezone_obj)
+        calendar_date = employee_local_punch_time.date()
 
     # print(f"🐛 PUNCH OUT DEBUG - Employee: {current_user.employee_id}")
     # print(f"🐛 Punch time: {punch_time}")
     # print(f"🐛 Calculated shift date: {shift_date}")
+    # print(f"🐛 Calendar date: {calendar_date}")
     # print(f"🐛 Debug: {debug_info}")
 
-    # For punch-out, find the most recent punch-in record without punch-out for the current shift date
-    # This handles overnight shifts correctly and filters by shift date
+    # For punch-out, find the most recent punch-in record without punch-out
+    # Strategy: Try multiple approaches to find the correct punch record
+    # 1. Try shift_date (most accurate for shift-based systems)
     punch_record = await get_most_recent_incomplete_punch(current_user.id, session, shift_date)
-    # For punch-out, first try to find the most recent incomplete punch for this shift date
-    # Fallback for overnight shifts: if not found, look for any recent incomplete punch (no shift_date filter)
+
+    # 2. If not found and shift_date != calendar_date, try calendar_date
+    # This handles timezone mismatches where punch_in used calendar_date but we calculated different shift_date
+    if not punch_record and shift_date != calendar_date:
+        punch_record = await get_most_recent_incomplete_punch(current_user.id, session, calendar_date)
+
+    # 3. Final fallback: Find ANY recent incomplete punch, but validate it's within 24 hours
+    # This prevents closing very old punch records while handling edge cases
     if not punch_record:
-        recent_open = await get_most_recent_incomplete_punch(current_user.id, session, None)
-        if recent_open:
-            # Accept fallback if:
-            #  - punch_in is before current punch_time AND within a reasonable window (e.g. 14h), OR
-            #  - the linked shift is marked as overnight
-            delta = punch_time - recent_open.punch_in
-            is_within_window = delta.total_seconds() > 0 and delta <= timedelta(hours=14)
-
-            is_overnight_shift = False
-            try:
-                if recent_open.shift_mapping_id:
-                    esm = await session.get(EmployeeShiftMapping, recent_open.shift_mapping_id)
-                    if esm and esm.shift_id:
-                        linked_shift = await session.get(Shift, esm.shift_id)
-                        # prefer explicit overnight flag when available
-                        if linked_shift and getattr(linked_shift, "is_overnight", False):
-                            is_overnight_shift = True
-            except Exception:
-                # ignore lookup errors — treat as non-overnight
-                is_overnight_shift = False
-
-            if is_within_window or is_overnight_shift:
-                # use this open punch as the record to close
-                punch_record = recent_open
+        recent_punch = await get_most_recent_incomplete_punch(current_user.id, session, None)
+        if recent_punch:
+            # Only accept if punch_in is within the last 24 hours
+            time_diff = punch_time - recent_punch.punch_in
+            if 0 < time_diff.total_seconds() <= 86400:  # 24 hours in seconds
+                punch_record = recent_punch
 
     if not punch_record or not punch_record.punch_in:
         raise HTTPException(
