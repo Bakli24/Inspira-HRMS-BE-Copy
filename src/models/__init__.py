@@ -24,6 +24,7 @@ from .roster import RosterSubmission
 from .shift import EmployeeShiftMapping, Shift
 from .workflow_system import ApprovalStep, WorkflowDefinition, WorkflowInstance
 
+from .group_term_insurance import GroupTermInsurance
 # Workflow models removed - using lightweight approval.py system instead
 
 __all__ = [
@@ -75,4 +76,24 @@ __all__ = [
     "WorkflowDefinition",
     "WorkflowInstance",
     "ApprovalStep",
+    # Hiring Request models
+    "HiringRequest",
+    "HiringRequestApproval",
+    "HiringRequestStatus",
+    "RecruitmentType",
+    "EmploymentType",
+    "WorkLocationType",
+    # ATS models
+    "RecruitmentRequest",
+    "RecruitmentApproval",
+    "ATSNotification",
+    "ATSAuditLog",
+    "ATSConfiguration",
+    "RequestStatus",
+    "ApprovalLevel",
+    "ApprovalStatus",
+    "ATSApprovalWorkflow",
+    "RequestApproval",
+    "OfferLetter",
+    "GroupTermInsurance",
 ]
