@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+
+{% block title %}Group Term Insurance{% endblock %}
+{% block page_title %}Group Term Insurance{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="/admin/static/css/components/pagination.css">
+<style>
+    .nominee-row {
+        background-color: var(--bg-subtle);
+        display: none;
+    }
+    .nominee-row.expanded {
+        display: table-row;
+    }
+    .nominee-details-container {
+        padding: 1rem 2rem;
+    }
+    .nominee-card {
+        background: var(--bg-surface);
+        border: 1px solid var(--border-default);
+        border-radius: 8px;
+        padding: 0.75rem 1rem;
+        margin-bottom: 0.5rem;
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        font-size: 0.875rem;
+    }
+    .nominee-card:last-child {
+        margin-bottom: 0;
+    }
+    .expand-btn {
+        background: none;
+        border: none;
+        cursor: pointer;
+        color: var(--text-secondary);
+        transition: transform 0.2s;
+    }
+    .expand-btn.rotated {
+        transform: rotate(180deg);
+    }
+    .nominee-info-item {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+    .nominee-info-separator {
+        color: var(--border-default);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="header-content">
+        <h2 class="page-title">Group Term Insurance</h2>
+        <p class="page-subtitle">Manage employee insurance and nominee details</p>
+    </div>
+</div>
+
+<div class="list-card">
+    <div class="list-header">
+        <div class="header-info">
+            <h3 class="list-title">All Employees</h3>
+            <p class="list-subtitle">{{ total }} employees found (Page {{ page }} of {{ total_pages }})</p>
+        </div>
+        <div class="header-controls">
+            <form method="get" class="search-form" id="filter-form">
+                <input type="text"
+                       class="search-input"
+                       name="search"
+                       value="{{ current_search }}"
+                       placeholder="Search employees..."
+                       id="search-input">
+                <select class="filter-select" name="department_id" onchange="this.form.submit()">
+                    <option value="">All Departments</option>
+                    {% for dept in departments %}
+                        <option value="{{ dept.id }}" {% if current_department_id == dept.id|string %}selected{% endif %}>
+                            {{ dept.name }}
+                        </option>
+                    {% endfor %}
+                </select>
+                <input type="hidden" name="page" value="1">
+            </form>
+        </div>
+    </div>
+
+    <div class="table-container">
+        <table class="data-table" id="gti-table">
+            <thead>
+                <tr>
+                    <th>Emp ID</th>
+                    <th>Name</th>
+                    <th>Dept</th>
+                    <th>Nominees</th>
+                    <th>Status</th>
+                    <th>Updated</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in employees_with_gti %}
+                {% set employee = item.employee %}
+                {% set nominees = item.nominees %}
+                <tr>
+                    <td>
+                        <span class="code-badge">{{ employee.employee_id }}</span>
+                    </td>
+                    <td>
+                        <div class="user-info">
+                            <div class="user-avatar">
+                                {{ employee.first_name[0] }}{{ employee.last_name[0] }}
+                            </div>
+                            <div class="user-details">
+                                <div class="user-name">{{ employee.full_name }}</div>
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        {% if employee.department %}
+                            <span class="department-name">{{ employee.department.name }}</span>
+                        {% else %}
+                            <span class="text-muted">-</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ item.nominee_count }}</td>
+                    <td>
+                        {% if item.status == 'Active' %}
+                            <span class="status-badge active">Active</span>
+                        {% else %}
+                            <span class="status-badge inactive">Pending</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if item.updated_at %}
+                            {{ item.updated_at.strftime('%d-%m-%Y') }}
+                        {% else %}
+                            -
+                        {% endif %}
+                    </td>
+                    <td>
+                        <button class="expand-btn" onclick="toggleNominees('{{ employee.id }}', this)">
+                            <i class="fas fa-chevron-down"></i>
+                        </button>
+                    </td>
+                </tr>
+                <!-- Expandable Row -->
+                <tr id="nominees-{{ employee.id }}" class="nominee-row">
+                    <td colspan="7">
+                        <div class="nominee-details-container">
+                            <h4 style="margin-top: 0; margin-bottom: 0.5rem; font-size: 0.9rem; color: var(--text-secondary);">Nominee Details</h4>
+                            {% if nominees %}
+                                {% for nominee in nominees %}
+                                <div class="nominee-card">
+                                    <span style="font-weight: 500;">{{ nominee.dependant_name }} ({{ nominee.relation }})</span>
+                                    <span class="nominee-info-separator">|</span>
+                                    <span>{{ nominee.nominee_percentage }}%</span>
+                                    <span class="nominee-info-separator">|</span>
+                                    <span>DOB: {{ nominee.date_of_birth.strftime('%d-%m-%Y') }}</span>
+                                    <span class="nominee-info-separator">|</span>
+                                    <span>Age: {{ nominee.age }}</span>
+                                    <span class="nominee-info-separator">|</span>
+                                    <span>{{ nominee.gender }}</span>
+                                    {% if nominee.mobile_no %}
+                                    <span class="nominee-info-separator">|</span>
+                                    <span class="nominee-info-item"><i class="fas fa-phone-alt" style="color: var(--color-danger);"></i> {{ nominee.mobile_no }}</span>
+                                    {% endif %}
+                                </div>
+                                {% endfor %}
+                            {% else %}
+                                <div class="text-muted">No nominees added.</div>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="7" class="empty-state">
+                        <div class="empty-content">
+                            <i class="fas fa-users empty-icon"></i>
+                            <h4 class="empty-title">No Employees Found</h4>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Pagination -->
+    {% set item_type = "employees" %}
+    {% include "components/pagination.html" %}
+</div>
+
+<script>
+function toggleNominees(empId, btn) {
+    const row = document.getElementById(`nominees-${empId}`);
+    row.classList.toggle('expanded');
+    btn.classList.toggle('rotated');
+    
+    // Change icon
+    const icon = btn.querySelector('i');
+    if (row.classList.contains('expanded')) {
+        icon.classList.remove('fa-chevron-down');
+        icon.classList.add('fa-chevron-up');
+    } else {
+        icon.classList.remove('fa-chevron-up');
+        icon.classList.add('fa-chevron-down');
+    }
+}
+
+// Search functionality
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.querySelector('input[name="search"]');
+    const searchForm = document.querySelector('.search-form');
+
+    if (searchInput && searchForm) {
+        let searchTimeout;
+
+        searchInput.addEventListener('input', function() {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => {
+                searchForm.submit();
+            }, 500);
+        });
+    }
+});
+</script>
+{% endblock %}

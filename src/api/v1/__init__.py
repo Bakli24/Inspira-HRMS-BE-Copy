@@ -12,6 +12,7 @@ from src.api.v1.endpoints import (
     compoff_router,
     dev_tools,
     grade,
+    group_term_insurance_router,
     leave,
     legal_employer,
     notifications,
@@ -156,5 +157,7 @@ api_router.include_router(
 api_router.include_router(regularization.router)
 api_router.include_router(compoff_router.router)
 api_router.include_router(approval_router.router)
+# Group Term Insurance router
+api_router.include_router(group_term_insurance_router.router)
 # Scheduler management router
 api_router.include_router(scheduler.router)
