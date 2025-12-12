@@ -29,7 +29,8 @@ class ShiftValidationService:
     """Service for validating punch times against shift schedules"""
 
     # Grace period in minutes for different shift types
-    GRACE_PERIOD_MINUTES = 30
+    GRACE_PERIOD_MINUTES = 30  # Normal grace period (no warning)
+    EXTENDED_BUFFER_HOURS = 4  # Maximum allowed delay for punch out (with warning)
 
     # Shift types that require grace period validation
     GRACE_PERIOD_SHIFTS = ["Morning", "Afternoon", "Evening", "Night"]
@@ -136,15 +137,14 @@ class ShiftValidationService:
         # Get shift boundaries with grace period
         allowed_start, allowed_end = cls._calculate_punch_out_window(shift, shift_date)
 
-        # Extract time component for comparison
-        punch_time_only = punch_time.time()
-
-        # Handle overnight shifts
+        # Handle overnight shifts - use full datetime comparison
         if shift.is_overnight or shift.spans_midnight:
-            return cls._validate_overnight_punch_out(
-                punch_time_only, allowed_start, allowed_end, shift
+            return cls._validate_overnight_punch_out_with_datetime(
+                punch_time, allowed_start, allowed_end, shift, shift_date
             )
         else:
+            # Extract time component for comparison (regular shifts)
+            punch_time_only = punch_time.time()
             return cls._validate_regular_punch_out(
                 punch_time_only, allowed_start, allowed_end, shift
             )
@@ -164,16 +164,23 @@ class ShiftValidationService:
 
     @classmethod
     def _calculate_punch_out_window(cls, shift: Shift, shift_date: date) -> Tuple[time, time]:
-        """Calculate allowed punch out window with grace period"""
+        """
+        Calculate allowed punch out window
+
+        User can punch out ANYTIME after punch-in, up to 4 hours after shift ends.
+        No minimum work time restriction - just enforce the 4-hour buffer deadline.
+        """
         shift_end = shift.end_time if shift.end_time else shift.calculated_end_time
 
-        # Allow punch out from 30 minutes before shift end
-        grace_start = cls._subtract_minutes_from_time(shift_end, cls.GRACE_PERIOD_MINUTES)
+        # No minimum time - user can punch out immediately after punch-in
+        # Return a very early time as window_start (effectively no lower bound)
+        window_start = time(0, 0)  # Midnight (no restriction)
 
-        # Allow punch out up to 30 minutes after shift end
-        grace_end = cls._add_minutes_to_time(shift_end, cls.GRACE_PERIOD_MINUTES)
+        # Punch out window ends 4 hours after shift end (this is the only hard limit)
+        buffer_minutes = cls.EXTENDED_BUFFER_HOURS * 60
+        window_end = cls._add_minutes_to_time(shift_end, buffer_minutes)
 
-        return grace_start, grace_end
+        return window_start, window_end
 
     @classmethod
     def _validate_regular_punch_in(
@@ -211,33 +218,28 @@ class ShiftValidationService:
     def _validate_regular_punch_out(
         cls, punch_time: time, allowed_start: time, allowed_end: time, shift: Shift
     ) -> Tuple[ShiftValidationResult, str, datetime, datetime]:
-        """Validate punch out for regular (non-overnight) shifts"""
+        """
+        Validate punch out for regular (non-overnight) shifts
 
+        User can punch out ANYTIME, but only up to 4 hours after shift ends.
+        """
         shift_end = shift.end_time if shift.end_time else shift.calculated_end_time
 
-        if punch_time < allowed_start:
-            return (
-                ShiftValidationResult.TOO_EARLY,
-                f"Cannot punch out before {allowed_start.strftime('%H:%M')}. "
-                f"Shift ends at {shift_end.strftime('%H:%M')} "
-                f"(30-minute grace period applied).",
-                datetime.combine(date.today(), allowed_start),
-                datetime.combine(date.today(), allowed_end),
-            )
-        elif punch_time > allowed_end:
+        # Only check the upper bound (4-hour buffer deadline)
+        # No lower bound - user can punch out anytime after punch-in
+        if punch_time > allowed_end:
             return (
                 ShiftValidationResult.TOO_LATE,
-                f"Cannot punch out after {allowed_end.strftime('%H:%M')}. "
-                f"Shift ended at {shift_end.strftime('%H:%M')} "
-                f"(30-minute grace period exceeded).",
-                datetime.combine(date.today(), allowed_start),
+                f"Cannot punch out - exceeded {cls.EXTENDED_BUFFER_HOURS}-hour buffer after shift end ({shift_end.strftime('%H:%M')}). "
+                f"Your previous punch will be marked incomplete. Please punch in for your next shift.",
+                None,  # No lower bound
                 datetime.combine(date.today(), allowed_end),
             )
         else:
             return (
                 ShiftValidationResult.VALID,
-                f"Punch out allowed within shift hours ({shift.start_time.strftime('%H:%M')} - {shift_end.strftime('%H:%M')})",
-                datetime.combine(date.today(), allowed_start),
+                f"Punch out successful. Shift: {shift.start_time.strftime('%H:%M')} - {shift_end.strftime('%H:%M')}",
+                None,  # No lower bound
                 datetime.combine(date.today(), allowed_end),
             )
 
@@ -284,15 +286,79 @@ class ShiftValidationService:
             )
 
     @classmethod
+    def _validate_overnight_punch_out_with_datetime(
+        cls, punch_time: datetime, allowed_start: time, allowed_end: time, shift: Shift, shift_date: date
+    ) -> Tuple[ShiftValidationResult, str, datetime, datetime]:
+        """
+        Validate punch out for overnight shifts using full datetime comparison
+
+        User can punch out ANYTIME, but only up to 4 hours after shift ends.
+        After that, the punch-out window closes and they must punch in for next shift.
+
+        Example: Night shift 10 PM - 6 AM with 4-hour buffer
+        - Shift starts: Jan 1, 10:00 PM
+        - Shift ends: Jan 2, 6:00 AM
+        - Buffer deadline: Jan 2, 10:00 AM (6 AM + 4 hours)
+        - Valid punch out: Jan 1, 11:00 PM ✓ (anytime after punch-in)
+        - Valid punch out: Jan 2, 9:00 AM ✓ (within buffer)
+        - Invalid punch out: Jan 2, 11:00 AM ✗ (beyond 4-hour buffer)
+        """
+        shift_end = shift.end_time if shift.end_time else shift.calculated_end_time
+
+        # Calculate the 4-hour buffer deadline (the only hard limit)
+        buffer_deadline_dt = datetime.combine(shift_date + timedelta(days=1), allowed_end)
+
+        # Handle case where buffer crosses midnight (e.g., shift ends at 11 PM, buffer until 3 AM)
+        if allowed_end < shift_end:
+            # Buffer extends to day after tomorrow
+            buffer_deadline_dt = datetime.combine(shift_date + timedelta(days=2), allowed_end)
+
+        # Ensure punch_time is timezone-aware for comparison
+        if punch_time.tzinfo is None:
+            from datetime import timezone as tz
+            punch_time = punch_time.replace(tzinfo=tz.utc)
+        if buffer_deadline_dt.tzinfo is None:
+            from datetime import timezone as tz
+            buffer_deadline_dt = buffer_deadline_dt.replace(tzinfo=tz.utc)
+
+        # Only check if punch_time is before the buffer deadline
+        # No lower bound - user can punch out anytime after punch-in
+        if punch_time <= buffer_deadline_dt:
+            return (
+                ShiftValidationResult.VALID,
+                f"Punch out successful. Shift: {shift.start_time.strftime('%H:%M')} - {shift_end.strftime('%H:%M')}",
+                None,  # No lower bound
+                buffer_deadline_dt,
+            )
+        else:
+            return (
+                ShiftValidationResult.TOO_LATE,
+                f"Cannot punch out - exceeded {cls.EXTENDED_BUFFER_HOURS}-hour buffer after shift end ({shift_end.strftime('%H:%M')}). "
+                f"Your previous punch will be marked incomplete. Please punch in for your next shift.",
+                None,  # No lower bound
+                buffer_deadline_dt,
+            )
+
+    @classmethod
     def _validate_overnight_punch_out(
         cls, punch_time: time, allowed_start: time, allowed_end: time, shift: Shift
     ) -> Tuple[ShiftValidationResult, str, datetime, datetime]:
-        """Validate punch out for overnight shifts"""
-
+        """
+        DEPRECATED: Legacy method for overnight punch out validation.
+        Use _validate_overnight_punch_out_with_datetime instead for accurate validation.
+        """
         shift_end = shift.end_time if shift.end_time else shift.calculated_end_time
 
         # For overnight shifts, the allowed window spans midnight
-        if allowed_start <= punch_time or punch_time <= allowed_end:
+        # The punch out window starts on the same day (before midnight) and ends the next day (after midnight)
+        # Example: allowed_start = 21:00 (9 PM), allowed_end = 10:30 (10:30 AM next day)
+        # Valid punch times: >= 21:00 OR <= 10:30
+
+        # Check if punch_time falls within the overnight window
+        # Since allowed_start > allowed_end for overnight shifts, we use OR logic
+        is_valid = punch_time >= allowed_start or punch_time <= allowed_end
+
+        if is_valid:
             return (
                 ShiftValidationResult.VALID,
                 f"Punch out allowed within overnight shift hours ({shift.start_time.strftime('%H:%M')} - {shift_end.strftime('%H:%M')})",
@@ -300,10 +366,13 @@ class ShiftValidationService:
                 datetime.combine(date.today() + timedelta(days=1), allowed_end),
             )
         else:
+            # Punch time is in the "dead zone" between allowed_end and allowed_start
+            # Example: if window is 21:00 to 10:30, invalid times are 10:31 to 20:59
             return (
                 ShiftValidationResult.TOO_LATE,
                 f"Punch out outside allowed window for overnight shift. "
-                f"Allowed from {allowed_start.strftime('%H:%M')} to {allowed_end.strftime('%H:%M')} next day.",
+                f"Allowed from {allowed_start.strftime('%H:%M')} to {allowed_end.strftime('%H:%M')} next day. "
+                f"Your punch out time falls outside this 4-hour buffer period.",
                 datetime.combine(date.today(), allowed_start),
                 datetime.combine(date.today() + timedelta(days=1), allowed_end),
             )

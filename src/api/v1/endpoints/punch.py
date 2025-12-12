@@ -261,6 +261,7 @@ async def get_punch_record_for_shift_date(
         .options(selectinload(PunchRecord.regularization_request))
         .where(and_(PunchRecord.employee_id == employee_id, PunchRecord.date == shift_date))
         .order_by(desc(PunchRecord.created_at))
+        .limit(1)
     )
 
     result = await session.execute(query)
@@ -277,6 +278,7 @@ async def get_punch_record_for_calendar_date(
         .options(selectinload(PunchRecord.regularization_request))
         .where(and_(PunchRecord.employee_id == employee_id, PunchRecord.date == calendar_date))
         .order_by(desc(PunchRecord.created_at))
+        .limit(1)
     )
 
     result = await session.execute(query)
@@ -539,84 +541,6 @@ async def get_punch_status(
     # # print(f"🐛 Server UTC time: {current_time}")
     # # print(f"🐛 Calculated shift date: {shift_date}")
     # # print(f"🐛 Calculation source: {debug_source}")
-
-    # PRIORITY 0: Check for ANY active incomplete punch (punched in but not out)
-    # This is critical for preventing "lost" sessions
-    active_punch = await get_most_recent_incomplete_punch(current_user.id, session, None)
-    
-    # NEW LOGIC: Check for BUFFER TIMEOUT (4 hours processing)
-    if active_punch:
-        # Check if this active punch belongs to a PREVIOUS shift that should have ended
-        # If so, check if it's past the buffer time
-        
-        # Calculate when this specific punch should have ended (approximate based on shift duration)
-        # Default to 12 hours if shift is unknown to prevent premature timeout
-        max_shift_duration_hours = 12.0
-        
-        # If we have shift info for the punch date, use it
-        punch_shift_data = await ShiftDateService._get_roster_shift(current_user.id, active_punch.date, session)
-        if punch_shift_data and punch_shift_data[1]:
-            max_shift_duration_hours = float(punch_shift_data[1].duration_hours) + 2.0 # +2h flex
-            
-        # Refined Buffer Calculation: Match punch_in logic
-        # 1. Standard Buffer: Shift Duration + 4 hours
-        buffer_duration = timedelta(hours=max_shift_duration_hours + 4.0)
-        
-        # 2. Hard Cap: 20 hours absolute maximum
-        HARD_CAP_HOURS = 20.0
-        elapsed_time = current_time - active_punch.punch_in
-        elapsed_hours = elapsed_time.total_seconds() / 3600.0
-        
-        cutoff_time = active_punch.punch_in + buffer_duration
-        
-        if current_time > cutoff_time or elapsed_hours > HARD_CAP_HOURS:
-            # Buffer exceeded! Treat as "Not Punched In" so user can start new shift
-            # The old punch will be auto-closed when they punch in again
-            # print(f"⚠️ Active punch expired! Cutoff: {cutoff_time}, Now: {current_time}")
-            active_punch = None # Hide it from status response so UI shows "Punch In"
-
-    # Identify the relevant punch record for display
-    punch_record = active_punch
-
-    # If no active punch, we need to decide what to show:
-    # 1. "Today's" shift (if it hasn't started or is just starting)
-    # 2. "Yesterday's" shift results (if we are still in the rollover window)
-    
-    if not punch_record:
-        # Check if we found a shift date that is technically "Yesterday" (e.g. night shift rollover)
-        # But if that "Yesterday" shift is already COMPLETED, and there is a NEW shift for today,
-        # we should switch context to TODAY's shift.
-        
-        # Check if the "calculated" shift (which might be yesterday due to rollover) is completed
-        completed_punch_for_shift_date = await get_punch_record_for_shift_date(current_user.id, shift_date, session)
-        
-        if completed_punch_for_shift_date and completed_punch_for_shift_date.punch_out:
-            # The calculated shift is already done!
-            # Check if there is a NEWER shift available for the actual current date
-            actual_date = current_time.date()
-            if local_time:
-                actual_date = local_time.date()
-                
-            if actual_date > shift_date:
-                 # We are in that awkward "rollover" dead zone
-                 # Force check for Today's shift
-                today_roster = await ShiftDateService._get_roster_shift(current_user.id, actual_date, session)
-                if today_roster:
-                     # Found a roster for today! Switch context to today
-                    shift_date = actual_date
-                    shift = today_roster[1]
-                    # We switched to today, so no punch record yet
-                    punch_record = None
-                else:
-                    # No active roster for today, show the completed recent summary
-                    punch_record = completed_punch_for_shift_date
-            else:
-                 # Same day context, just show the completed record
-                punch_record = completed_punch_for_shift_date
-        else:
-             # Not completed or doesn't exist, utilize the calculated shift context
-            punch_record = completed_punch_for_shift_date
-
 
     # FIXED: Use the shift object already found by ShiftDateService instead of re-querying
     # This ensures we use the correct shift with proper rollover logic
@@ -890,101 +814,27 @@ async def punch_in(
         employee_timezone_obj = TimezoneService.get_timezone_by_name(validated_timezone)
         employee_local_punch_time = TimezoneService.convert_utc_to_employee_timezone(punch_time, employee_timezone_obj)
         calendar_date = employee_local_punch_time.date()
+        # # print(f"🐛 Using server punch_time for calendar date: {calendar_date}")
 
-    # FIX: If ShiftDateService assigns punch to Yesterday (due to rollover logic)
-    # BUT Yesterday's shift is already COMPLETED, explicitly force it to Today.
-    # This handles the Afternoon -> Morning shift transition where morning punch (7 AM)
-    # is < 12 PM rollover and gets trapped in previous day's shift.
-    if shift_date < calendar_date:
-        # Check if we have a completed punch for the calculated shift_date
-        completed_punch_exists = await _check_completed_punch_exists(current_user.id, shift_date, session)
-        if completed_punch_exists:
-            # print(f"🔄 Shift Crossover Detected: {shift_date} is already completed. Forcing new shift for {calendar_date}.")
-            shift_date = calendar_date
-            # Re-fetch shift info for the new date
-            shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
-                 current_user.id, punch_time, session, validated_timezone
-            )
-            # Override shift date to be strictly today to avoid recursion
-            shift_date = calendar_date
-            debug_info += " | OVERRIDE: Previous shift completed, forced new day."
+    # print(f"🐛 PUNCH IN DEBUG - Employee: {current_user.employee_id}")
+    # print(f"🐛 Punch time: {punch_time}")
+    # print(f"🐛 Calendar date: {calendar_date}")
+    # print(f"🐛 Calculated shift date: {shift_date}")
+    # print(f"🐛 Shift info: {shift.name if shift else 'No shift'}")
+    # print(f"🐛 Debug: {debug_info}")
 
-    # --- ACTIVE PUNCH CHECK ---
-    active_punch = await get_most_recent_incomplete_punch(current_user.id, session, None)
-    
-    if active_punch:
-        # Check if it's expired (Buffer Logic)
-        max_shift_duration_hours = 12.0
-        
-        # If we have shift info for the punch date, use it
-        punch_shift_data = await ShiftDateService._get_roster_shift(current_user.id, active_punch.date, session)
-        if punch_shift_data and punch_shift_data[1]:
-            max_shift_duration_hours = float(punch_shift_data[1].duration_hours)
-            
-        # Refined Buffer Calculation: Shift Duration + 4 hours
-        # This gives the user time to punch out. If they miss this window, we close it.
-        buffer_duration = timedelta(hours=max_shift_duration_hours + 4.0)
-        
-        HARD_CAP_HOURS = 20.0
-        
-        # Calculate elapsed time using Server Time (Truth)
-        elapsed_time = datetime.now(timezone.utc) - active_punch.punch_in
-        elapsed_hours = elapsed_time.total_seconds() / 3600.0
-        
-        # also calculate using Client Time (if provided) to support "Time Travel" testing
-        # and to handle cases where user is rightfully claiming a new day
-        if punch_request.local_time and validated_timezone:
-             try:
-                # Convert active_punch.punch_in (UTC) to Client Timezone to compare properly?
-                # OR convert punch_request.local_time to UTC
-                tz = TimezoneService.get_timezone_by_name(validated_timezone)
-                client_time_utc = TimezoneService.convert_employee_to_utc(
-                    punch_request.local_time, tz
-                )
-                client_elapsed_time = client_time_utc - active_punch.punch_in
-                client_elapsed_hours = client_elapsed_time.total_seconds() / 3600.0
-                
-                # Use the GREATER of the two elapsed times to trigger expiration
-                # This prevents "hiding" an expired punch by sending an old time,
-                # but allows "forcing" expiration by sending a future time.
-                if client_elapsed_hours > elapsed_hours:
-                    elapsed_hours = client_elapsed_hours
-                    # print(f"🕒 Using Client Time for Elapsed: {client_elapsed_hours:.2f}h")
-             except Exception:
-                pass
+    existing_punch = await get_punch_record_for_calendar_date(current_user.id, calendar_date, session)
 
-        # Force auto-close if hard cap exceeded OR buffer exceeded
-        # This replaces the simple time comparison with a dual-condition check
-        cutoff_time = active_punch.punch_in + buffer_duration
-        
-        current_server_time = datetime.now(timezone.utc)
-        
-        # Check against cutoff using checking logic (elapsed hours is the robust way)
-        # buffer_duration is roughly max_shift + 4.
-        
-        if current_server_time > cutoff_time or elapsed_hours > HARD_CAP_HOURS:
-            # Auto-close the expired punch
-            # print(f"⚠️ Auto-closing expired punch {active_punch.punch_id}")
-            active_punch.punch_out = active_punch.punch_in + timedelta(hours=max_shift_duration_hours) # Estimate out time
-            active_punch.punch_status = "AUTO_EXPIRED"
-            active_punch.validation_notes = (active_punch.validation_notes or "") + " | AUTO_CLOSED_BUFFER_EXCEEDED"
-            active_punch.calculate_total_hours()
-            session.add(active_punch)
-            await session.commit() # Commit immediately to clear the state
-            
-            # Start fresh request (recursive call or just proceed? Proceeding is safer)
-            active_punch = None # Treat as if no active punch existed
-        else:
-            # Active punch exists and is within buffer - Block new punch in
-             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Already punched in (Active Session). Please punch out first. (Elapsed: {elapsed_hours:.2f}h, Limit: {HARD_CAP_HOURS}h, Buffer: {buffer_duration})",
-            )
+    # If an incomplete punch exists on this calendar date → DO NOT block.
+    if existing_punch and existing_punch.punch_in and not existing_punch.punch_out:
 
-    # REMOVED: Strict "One punch cycle per calendar date" check
-    # We now allow multiple punches per day as long as they are for different shifts (or after auto-expiration)
-    # The get_punch_record_for_calendar_date check is removed to support the Afternoon -> Morning shift scenario
-
+        # Mark older punch as requiring HR regularization (only once)
+        note = "INCOMPLETE_NEEDS_REGULARIZATION"
+        existing_notes = existing_punch.validation_notes or ""
+        if note not in existing_notes:
+            sep = " | " if existing_notes else ""
+            existing_punch.validation_notes = existing_notes + sep + note
+            await session.commit()
     # Get work location for geo-validation
     work_location = await get_employee_work_location(current_user.id, session)
 
@@ -1265,29 +1115,17 @@ async def punch_out(
             )
         )
 
-        # Handle validation results based on enforcement flag
-        if settings.enforce_shift_timing:
-            # Strict enforcement for punch out (but more lenient than punch in)
-            if validation_result == ShiftValidationResult.TOO_EARLY:
-                # Even in strict mode, allow early punch out with warning
-                punch_record.validation_notes = f"Early punch out warning: {message}"
-                # # print(f"⚠️ EARLY PUNCH OUT WARNING - {message}")
-            elif validation_result == ShiftValidationResult.TOO_LATE:
-                # For very late punch out, could block in strict mode, but allow with warning for now
-                punch_record.validation_notes = f"Late punch out warning: {message}"
-                # # print(f"⚠️ LATE PUNCH OUT WARNING - {message}")
-        else:
-            # Lenient mode - allow with warnings for punch out
-            if validation_result == ShiftValidationResult.TOO_EARLY:
-                punch_record.validation_notes = (
-                    f"⚠️ TIMING WARNING: Early punch out - {message}. Allowed for new system setup."
-                )
-                # # print(f"⚠️ PUNCH OUT TIMING WARNING - Early: {message}")
-            elif validation_result == ShiftValidationResult.TOO_LATE:
-                punch_record.validation_notes = (
-                    f"⚠️ TIMING WARNING: Late punch out - {message}. Allowed for new system setup."
-                )
-                # # print(f"⚠️ PUNCH OUT TIMING WARNING - Late: {message}")
+        # Handle validation results - always block TOO_LATE (beyond 4-hour buffer)
+        if validation_result == ShiftValidationResult.TOO_LATE:
+            # Block punch-out beyond 4-hour buffer (both strict and lenient mode)
+            # This prevents data integrity issues and allows new punch-in for next shift
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=message
+            )
+        elif validation_result == ShiftValidationResult.TOO_EARLY:
+            # This should never happen now (no early restrictions), but keep for safety
+            punch_record.validation_notes = f"Early punch out: {message}"
 
     # Update punch out details
     

@@ -211,6 +211,13 @@ class PunchRecord(Base):
 
         duration_seconds = (self.punch_out - self.punch_in).total_seconds()
         duration_hours = Decimal(str(duration_seconds / 3600)).quantize(Decimal("0.01"))
+
+        # Cap to maximum allowed by database schema (NUMERIC(5,2) = max 999.99)
+        # This prevents overflow for auto-closed old punch records
+        MAX_HOURS = Decimal("999.99")
+        if duration_hours > MAX_HOURS:
+            duration_hours = MAX_HOURS
+
         return duration_hours
 
     @property
@@ -242,8 +249,17 @@ class PunchRecord(Base):
         if self.break_time_taken:
             work_duration -= self.break_time_taken
 
-        # Ensure minimum 0 hours
-        self.total_hours = max(Decimal("0.00"), work_duration)
+        # Ensure minimum 0 hours and cap to database max
+        MAX_HOURS = Decimal("999.99")
+        work_duration = max(Decimal("0.00"), work_duration)
+
+        # If hours exceed database limit, cap and add warning note
+        if work_duration > MAX_HOURS:
+            work_duration = MAX_HOURS
+            if "HOURS_CAPPED" not in (self.validation_notes or ""):
+                self.validation_notes = (self.validation_notes or "") + " | HOURS_CAPPED_AT_999.99"
+
+        self.total_hours = work_duration
         return self.total_hours
 
     def update_audit_log(

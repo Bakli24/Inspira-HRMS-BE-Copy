@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.database import AsyncSessionLocal
 from src.models import Employee
+from src.services.manager_reassignment_service import ManagerReassignmentService
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -337,6 +338,7 @@ async def update_employee_managers_data(df: pd.DataFrame):
             employee_person_id_to_uuid_map = await get_employee_person_id_to_uuid_map(session)
 
             updated_count = 0
+            manager_changes = []  # Track manager changes for reassignment
             for index, row in df.iterrows():
                 try:
                     employee_person_id = str(row["PersonId"]).strip().replace(".0", "")
@@ -374,6 +376,13 @@ async def update_employee_managers_data(df: pd.DataFrame):
                                 f"Manager L2 with PersonId '{manager_l2_person_id}' not found in database for employee {employee_person_id}. Setting manager_l2_id to None."
                             )
 
+                    # Fetch current manager_l1_id before updating to detect changes
+                    current_employee_result = await session.execute(
+                        select(Employee.manager_l1_id).where(Employee.id == employee_uuid)
+                    )
+                    current_employee_data = current_employee_result.one_or_none()
+                    old_manager_l1_id = current_employee_data[0] if current_employee_data else None
+
                     # Update the employee's manager IDs
                     stmt = (
                         update(Employee)
@@ -390,6 +399,17 @@ async def update_employee_managers_data(df: pd.DataFrame):
                         logger.info(
                             f"Updated managers for employee {employee_person_id} (UUID: {employee_uuid}). L1: {manager_l1_person_id} ({manager_l1_uuid}), L2: {manager_l2_person_id} ({manager_l2_uuid})"
                         )
+
+                        # Track manager change for reassignment
+                        if old_manager_l1_id != manager_l1_uuid:
+                            manager_changes.append({
+                                "employee_id": employee_uuid,
+                                "old_manager_id": old_manager_l1_id,
+                                "new_manager_id": manager_l1_uuid,
+                            })
+                            logger.info(
+                                f"Manager L1 changed for employee {employee_person_id}: {old_manager_l1_id} -> {manager_l1_uuid}"
+                            )
                     else:
                         logger.warning(
                             f"No rows updated for employee {employee_person_id} (UUID: {employee_uuid}). This might indicate a race condition or data inconsistency."
@@ -408,6 +428,42 @@ async def update_employee_managers_data(df: pd.DataFrame):
             logger.info(
                 f"Successfully updated {updated_count} employee manager records in the database."
             )
+
+            # Reassign pending transactions for employees whose managers changed
+            if manager_changes:
+                logger.info(
+                    f"Processing pending transaction reassignments for {len(manager_changes)} employees with manager changes..."
+                )
+                try:
+                    reassignment_results = await ManagerReassignmentService.handle_bulk_manager_changes(
+                        session=session,
+                        employee_manager_changes=manager_changes,
+                    )
+
+                    total_reassignments = 0
+                    for employee_id, counts in reassignment_results.items():
+                        # Exclude 'fallback_used' from total count
+                        total_for_employee = sum(v for k, v in counts.items() if k != 'fallback_used')
+                        total_reassignments += total_for_employee
+
+                        fallback_msg = " [L2 FALLBACK USED]" if counts.get('fallback_used', False) else ""
+                        logger.info(
+                            f"Employee {employee_id}: Reassigned {total_for_employee} pending transactions{fallback_msg} "
+                            f"(Regularization: {counts['regularization']}, CompOff Credit: {counts['compoff_credit']}, "
+                            f"CompOff Avail: {counts['compoff_avail']}, Leave: {counts['leave']}, "
+                            f"Notifications: {counts['notifications']}, Approvals: {counts['approvals']})"
+                        )
+
+                    logger.info(
+                        f"Successfully reassigned {total_reassignments} total pending transactions across all employees."
+                    )
+                except Exception as reassignment_error:
+                    logger.error(
+                        f"Error during pending transaction reassignment: {reassignment_error}. "
+                        f"Manager updates were successful, but some pending transactions may still be assigned to old managers."
+                    )
+            else:
+                logger.info("No manager changes detected, skipping pending transaction reassignment.")
 
         except Exception as e:
             await session.rollback()
