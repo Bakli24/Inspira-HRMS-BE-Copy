@@ -596,6 +596,10 @@ async def get_punch_status(
         # # print(f"Warning: Could not fetch work location: {e}")
         pass
 
+    # Fetch punch record for the calculated shift date
+    # This was missing and caused UnboundLocalError
+    punch_record = await get_punch_record_for_shift_date(current_user.id, shift_date, session)
+
     # Calculate today's total hours
     today_total_hours = None
     if punch_record:
@@ -622,9 +626,9 @@ async def get_punch_status(
     response = PunchStatusResponse(
         # KEY CHANGE for Frontend: Only return true if we have a valid active punch
         # "active_punch" here is the variable that respects the buffer timeout
-        is_punched_in=active_punch is not None
-        and active_punch.punch_in is not None
-        and active_punch.punch_out is None,
+        is_punched_in=punch_record is not None
+        and punch_record.punch_in is not None
+        and punch_record.punch_out is None,
         current_punch_record=current_punch_record,
         today_total_hours=today_total_hours,
         shift_info=shift_info,
@@ -823,9 +827,10 @@ async def punch_in(
     # print(f"🐛 Shift info: {shift.name if shift else 'No shift'}")
     # print(f"🐛 Debug: {debug_info}")
 
-    existing_punch = await get_punch_record_for_calendar_date(current_user.id, calendar_date, session)
+    # Use shift_date for consistency with the new storage logic
+    existing_punch = await get_punch_record_for_shift_date(current_user.id, shift_date, session)
 
-    # If an incomplete punch exists on this calendar date → DO NOT block.
+    # If an incomplete punch exists on this shift date → DO NOT block.
     if existing_punch and existing_punch.punch_in and not existing_punch.punch_out:
 
         # Mark older punch as requiring HR regularization (only once)
@@ -883,7 +888,7 @@ async def punch_in(
     # Create new punch record with actual calendar date (not shift date)
     punch_record = PunchRecord(
         employee_id=current_user.id,
-        date=calendar_date,  # Use actual calendar date of punch
+        date=shift_date,  # Use shift date to ensure consistency with Night Shift rollover
         punch_in=punch_time,
         lat=Decimal(str(punch_request.location.lat)),
         long=Decimal(str(punch_request.location.long)),
