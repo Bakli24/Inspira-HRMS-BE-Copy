@@ -157,8 +157,8 @@ class ShiftValidationService:
         # Apply 30-minute grace period before shift start
         grace_start = cls._subtract_minutes_from_time(shift_start, cls.GRACE_PERIOD_MINUTES)
 
-        # Allow punch in up to 30 min after shift start (for late arrivals)
-        grace_end = cls._add_minutes_to_time(shift_start, 30)  # 2 hours
+        # Allow punch in up to 90 min after shift start (for late arrivals)
+        grace_end = cls._add_minutes_to_time(shift_start, 90)
 
         return grace_start, grace_end
 
