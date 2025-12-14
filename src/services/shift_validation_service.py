@@ -168,12 +168,14 @@ class ShiftValidationService:
 
         # No minimum time - user can punch out immediately after punch-in
         # Return a very early time as window_start (effectively no lower bound)
-        window_start = time(0, 0)  # Midnight (no restriction)
-
+        # UPDATE: User request - Show window start as Shift End Time for UI clarity
+        # This implies checking out before Shift End is "Early Out" (which is true)
+        window_start = shift_end
+        
         # Punch out window ends 4 hours after shift end (this is the only hard limit)
         buffer_minutes = cls.EXTENDED_BUFFER_HOURS * 60
         window_end = cls._add_minutes_to_time(shift_end, buffer_minutes)
-
+        
         return window_start, window_end
 
     @classmethod

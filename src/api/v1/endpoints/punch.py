@@ -616,7 +616,295 @@ async def get_punch_status(
 
     # Create enhanced punch record response if exists
     current_punch_record = None
+    
+    # NEXT SHIFT LOGIC (RESTORED):
+    # Runs BEFORE auto-expiration (Original Logic)
+    
+    if punch_record and punch_record.punch_out:
+         # Shift is done.
+         # 1. Reset display variables
+         today_total_hours = None # Clear "Time Worked" as we are preparing for new shift
+         punch_record = None # Hide the old punch from "Active" status
+         
+         # 2. Find Next Shift
+         
+         next_roster_query = (
+              select(RosterEntry, Shift)
+              .join(Shift, RosterEntry.shift_id == Shift.id, isouter=True) # Use Left Join to catch Week Offs (null shift)
+              .where(
+                  and_(
+                      RosterEntry.employee_id == current_user.id,
+                      RosterEntry.is_processed == True,
+                      # Look for shifts starting today or future
+                      RosterEntry.roster_date >= current_time.date()
+                  )
+              )
+              .order_by(RosterEntry.roster_date.asc(), Shift.start_time.asc())
+         )
+         
+         next_roster_result = await session.execute(next_roster_query)
+         next_roster_entries = next_roster_result.all()
+         
+         # Find the first one that isn't the one we just finished
+         next_shift_found = None
+         next_shift_date = None
+         next_roster_entry = None
+         
+         for entry, s in next_roster_entries:
+              # Skip if it's the same shift we just finished
+              if entry.roster_date == shift_date:
+                   # Only skip if it's actually the same shift ID 
+                   if s and shift and s.id == shift.id:
+                        continue
+              
+              # Found it
+              next_shift_found = s # Can be None (Week Off)
+              next_shift_date = entry.roster_date
+              next_roster_entry = entry
+              break
+         
+         if next_roster_entry:
+              # We found the next schedule (Shift or Week Off)!
+              # Update shift_info to point to this new schedule
+              try:
+                   # Handle Week Off case
+                   if next_shift_found is None:
+                        # Create a "Week Off" dummy info
+                        shift_info = ShiftInfoResponse(
+                            shift_id=None,
+                            shift_name="Week Off", 
+                            shift_code="WO",
+                            start_time="00:00",
+                            end_time="23:59",
+                            duration_hours=0,
+                            total_work_hours=0,
+                            is_overnight=False,
+                            shift_type="Week Off", 
+                            color_code="#808080",
+                            assigned_from_roster=True,
+                            roster_date=next_shift_date,
+                            is_week_off=True,
+                            roster_location=None,
+                        )
+                        print(f"🔄 SWITCHED TO NEXT SHIFT: WEEK OFF on {next_shift_date}")
+                   else:
+                        shift_info = ShiftInfoResponse(
+                             shift_id=next_shift_found.id,
+                             shift_name=next_shift_found.name,
+                             shift_code=next_shift_found.code,
+                             start_time=next_shift_found.start_time.strftime("%H:%M"),
+                             end_time=next_shift_found.end_time.strftime("%H:%M") if next_shift_found.end_time else None,
+                             duration_hours=next_shift_found.duration_hours,
+                             total_work_hours=next_shift_found.total_work_hours,
+                             is_overnight=next_shift_found.is_overnight,
+                             shift_type=next_shift_found.shift_type,
+                             color_code=next_shift_found.color_code,
+                             assigned_from_roster=True,
+                             roster_date=next_shift_date,
+                             is_week_off=False,
+                             roster_location=None,
+                        )
+                        print(f"🔄 SWITCHED TO NEXT SHIFT: {next_shift_found.name} on {next_shift_date}")
+              except Exception as e:
+                   print(f"⚠️ Error creating next shift info: {e}")
+
+    # NEXT SHIFT LOGIC
+
     if punch_record:
+        # AUTO-EXPIRATION CHECK (ZOMBIE PUNCHES - GLOBAL SAFETY NET)
+        # Check 1: unconditional Safety Net (No Shift Required)
+        # If a punch is open for > 14 hours, it is almost certainly a zombie session.
+        # We expire it immediately to prevent blocking the user, even if roster data is missing.
+        if punch_record.punch_in and not punch_record.punch_out:
+             elapsed_safety = current_time - punch_record.punch_in
+             elapsed_safety_hours = elapsed_safety.total_seconds() / 3600
+             
+             if elapsed_safety_hours > 14.0:
+                  print(f"🐛 ZOMBIE CHECK: GLOBAL SAFETY NET TRIGGERED! Elapsed: {elapsed_safety_hours:.2f}h")
+                  punch_record.punch_out = punch_record.punch_in + timedelta(hours=8.0) # Default cap
+                  punch_record.punch_status = "AUTO_EXPIRED"
+                  punch_record.validation_notes = (punch_record.validation_notes or "") + " | AUTO_EXPIRED_SAFETY_NET"
+                  punch_record.calculate_total_hours()
+                  
+                  session.add(punch_record)
+                  await session.commit()
+                  await session.refresh(punch_record)
+                  # Proceed with re-fetching or continue (record is now closed)
+                  
+        # Check 2: Shift-Specific Logic (Current Implementation)
+        # Only runs if Check 1 didn't already close it
+        if punch_record.punch_in and not punch_record.punch_out:
+             # Calculate buffer deadline for this specific punch
+             # We need the shift for THIS punch
+             punch_shift_date = punch_record.date
+             
+             # Fetch shift for this punch
+             punch_shift = None
+             if shift and shift_date == punch_shift_date:
+                  punch_shift = shift
+             else:
+                  # Need to query roster for the punch's date
+                  roster_query_s = (
+                       select(RosterEntry, Shift)
+                       .join(Shift, RosterEntry.shift_id == Shift.id, isouter=True)
+                       .where(
+                            and_(
+                                RosterEntry.employee_id == current_user.id,
+                                RosterEntry.roster_date == punch_shift_date,
+                                RosterEntry.is_processed == True,
+                            )
+                       )
+                       .order_by(desc(RosterEntry.created_at))
+                  )
+                  roster_result_s = await session.execute(roster_query_s)
+                  roster_data_s = roster_result_s.first()
+                  if roster_data_s:
+                       _, punch_shift = roster_data_s
+             
+             if punch_shift:
+                  # Calculate deadline
+                  allowed_start, allowed_end = ShiftValidationService._calculate_punch_out_window(punch_shift, punch_shift_date)
+
+                  
+                  # Re-use the Unified Logic from ShiftValidationService to get precise deadline datetime
+                  # We can't access private methods easily, or just duplicate the simple logic here:
+                  # Shift End DT + 4 hours
+                  # Re-use the Unified Logic from ShiftValidationService to get precise deadline datetime
+                  shift_end_dt = ShiftValidationService.get_shift_end_datetime(punch_shift_date, punch_shift)
+                  buffer_deadline_dt = shift_end_dt + timedelta(hours=4) # Extended buffer
+                  
+                  # CRITICAL TIMING FIX: Compare Naive Local Times
+                  # buffer_deadline_dt is Naive (Wall Clock Time of the Shift)
+                  # We must compare it against the User's Current Wall Clock Time (local_time)
+                  # Comparing in UTC without knowing the offset caused the deadline to be shifted by +5.5h (IST), failing the check.
+                  
+                  check_time = None
+                  
+                  if local_time:
+                       # Best Case: Client provided their wall clock time
+                       check_time = local_time.replace(tzinfo=None)
+                  else:
+                       # Check if we have a timezone to convert UTC
+                       effective_timezone_str = client_timezone
+                       
+                       # If no client sent timezone, try to find one from Employee settings or Location
+                       if not effective_timezone_str:
+                           if current_user.timezone:
+                               effective_timezone_str = current_user.timezone
+                           elif work_location and work_location.timezone:
+                               effective_timezone_str = work_location.timezone
+                       
+                       if effective_timezone_str:
+                           # We know their timezone, convert server UTC to their wall clock
+                           try:
+                                import pytz
+                                local_tz = pytz.timezone(effective_timezone_str)
+                                check_time = current_time.astimezone(local_tz).replace(tzinfo=None)
+                           except:
+                                pass
+
+                  # Debug prints
+                  print(f"🐛 ZOMBIE CHECK (FIXED): Punch Date: {punch_shift_date}")
+                  print(f"🐛 ZOMBIE CHECK (FIXED): Buffer Deadline (Local): {buffer_deadline_dt}")
+                  print(f"🐛 ZOMBIE CHECK (FIXED): Check Time (Local): {check_time}")
+                  print(f"🐛 ZOMBIE CHECK (FIXED): Fallback Current Time (UTC): {current_time}")
+                  print(f"🐛 ZOMBIE CHECK (FIXED): Effective Timezone: {effective_timezone_str if 'effective_timezone_str' in locals() else 'None'}")
+
+                  is_expired = False
+                  
+                  if check_time:
+                       # Compare Naive Local Times (The correct way)
+                       if check_time > buffer_deadline_dt:
+                            is_expired = True
+                  else:
+                       # Fallback to absolute assumption (UTC is close enough?)
+                       # NO. If we are here, we have NO idea what the local time is.
+                       # If the shift ended at 03:00 local time, and buffer is +4h = 07:00 local time.
+                       # But current UTC is 05:30 (11:00 Local).
+                       # If we compare 05:30 > 07:00 -> False.
+                       # But we should compare 11:00 > 07:00 -> True.
+                       
+                       # Conservative Safe Fallback: Assume a moderate negative offset if unknown?
+                       # Or just FORCE usage of UTC for deadline if no timezone?
+                       # If we treat 07:00 as UTC, that matches London.
+                       
+                       # Let's try to infer if the User is way past due even in UTC terms.
+                       # But we can't be sure.
+                       
+                       # Given the persistent issue, we should try a "Global Default" timezone if still failing?
+                       # Assuming Asia/Kolkata for this specific deployment context as a last resort?
+                       # Or just warn in logs.
+                       
+                       # New Failure Mode Handling:
+                       # If current UTC time is > (buffer_deadline treated as UTC), it is definitely expired (assuming user is east of UTC).
+                       # But if user is East (IST), UTC time is behind Local Time.
+                       # 11:00 IST = 05:30 UTC.
+                       # 07:00 Deadline.
+                       # 05:30 > 07:00 is False.
+                       
+                       # If we don't know timezone, we can't safely expire "close calls".
+                       pass
+                  
+                  # Check against current time
+                  if is_expired:
+                       print("🐛 ZOMBIE CHECK: EXPIRED (Time Check)! Auto-closing...")
+                  
+                  # ROBUST FALLBACK: Relative Duration Check
+                  # If timezone info is missing, absolute time comparison might result in False Negative.
+                  # We check simply: Has the user been punched in longer than Shift + Buffer?
+                  # This works in UTC perfectly.
+                  
+                  if not is_expired and punch_record.punch_in:
+                       elapsed_since_punch = current_time - punch_record.punch_in
+                       
+                       # Calculate max allowed duration
+                       # Shift Duration (e.g. 9h) + Buffer (4h) = 13h
+                       shift_duration_hours = float(punch_shift.duration_hours or 0)
+                       if shift_duration_hours == 0:
+                            # Fallback if duration not set
+                            if punch_shift.end_time and punch_shift.start_time:
+                                 # This is naive if spanning days but good enough approximation for duration magnitude
+                                 # Actually simpler: default to 9 hours standard
+                                 shift_duration_hours = 9.0
+                            else:
+                                 shift_duration_hours = 9.0
+                                 
+                       max_allowed_hours = shift_duration_hours + 4.0 # 4 hour buffer
+                       
+                       elapsed_hours = elapsed_since_punch.total_seconds() / 3600
+                       
+                       print(f"🐛 ZOMBIE CHECK (DURATION): Elapsed: {elapsed_hours:.2f}h, Max Allowed: {max_allowed_hours:.2f}h")
+                       
+                       if elapsed_hours > max_allowed_hours:
+                            is_expired = True
+                            print("🐛 ZOMBIE CHECK: EXPIRED (Duration Check)! Auto-closing...")
+
+                  if is_expired:
+                       # EXPIRED!
+                       # Auto-close
+                       cap_hours = 8.0
+                       if punch_shift.duration_hours:
+                            cap_hours = float(punch_shift.duration_hours)
+                       
+                       punch_record.punch_out = punch_record.punch_in + timedelta(hours=cap_hours)
+                       punch_record.punch_status = "AUTO_EXPIRED"
+                       punch_record.validation_notes = (punch_record.validation_notes or "") + " | AUTO_EXPIRED_ON_STATUS_CHECK"
+                       punch_record.calculate_total_hours()
+                       
+                       session.add(punch_record)
+                       await session.commit()
+                       await session.refresh(punch_record)
+                       
+                       # Set punch_record to None for the response so UI shows "Not Punched In"
+                       # Or return it as closed punch
+                       pass
+                  else:
+                       print("🐛 ZOMBIE CHECK: NOT EXPIRED YET")
+
+
+
+
+
         try:
             current_punch_record = await create_punch_record_response(punch_record, session)
         except Exception:
@@ -1112,22 +1400,73 @@ async def punch_out(
     # Validate shift timing for punch out using enhanced validation service
     settings = get_settings()
 
-    if shift:
-        # Use the new validation service with shift-aware date
+    # CRITICAL FIX: Validate against the ORIGINAL shift based on punch_record.date
+    # Do not use the 'shift' variable calculated from current time/local time, as it might be the NEXT day's shift.
+    original_shift_date = punch_record.date
+    original_shift = None
+    
+    # Fetch the original shift from roster
+    roster_query = (
+        select(RosterEntry, Shift)
+        .join(Shift, RosterEntry.shift_id == Shift.id, isouter=True)
+        .where(
+            and_(
+                RosterEntry.employee_id == current_user.id,
+                RosterEntry.roster_date == original_shift_date,
+                RosterEntry.is_processed == True,
+            )
+        )
+        .order_by(desc(RosterEntry.created_at))
+    )
+    roster_result = await session.execute(roster_query)
+    roster_data = roster_result.first()
+    
+    if roster_data:
+        _, original_shift = roster_data
+    
+    # If no shift found in roster (or no shift object), try to use the one we found earlier IF dates match
+    if not original_shift and shift and shift_date == original_shift_date:
+        original_shift = shift
+        
+    # Proceed with validation if we have a shift
+    if original_shift:
+        # Use the new validation service with the ORIGINAL shift date
         validation_result, message, allowed_start, allowed_end = (
             ShiftValidationService.validate_punch_out(
-                shift, punch_time, shift_date, punch_record.punch_in
+                original_shift, punch_time, original_shift_date, punch_record.punch_in
             )
         )
 
         # Handle validation results - always block TOO_LATE (beyond 4-hour buffer)
         if validation_result == ShiftValidationResult.TOO_LATE:
-            # Block punch-out beyond 4-hour buffer (both strict and lenient mode)
-            # This prevents data integrity issues and allows new punch-in for next shift
+            # AUTO-EXPIRE LOGIC
+            # If punch is too late, we cap the hours and auto-expire the session
+            # This allows the user to start their new shift immediately
+            
+            # Default cap to shift duration or 8 hours
+            cap_hours = 8.0
+            if original_shift.duration_hours:
+                cap_hours = float(original_shift.duration_hours)
+                
+            # Set punch out time to start + cap
+            capped_punch_out = punch_record.punch_in + timedelta(hours=cap_hours)
+            
+            punch_record.punch_out = capped_punch_out
+            punch_record.punch_status = "AUTO_EXPIRED"
+            punch_record.validation_notes = (punch_record.validation_notes or "") + f" | AUTO_EXPIRED: Late checkout ({message})"
+            punch_record.calculate_total_hours()
+            
+            # Save and commit immediately
+            session.add(punch_record)
+            await session.commit()
+            
+            # Return specific error to frontend to trigger refresh/notify user
+            # We raise 400 so the user knows their previous session was closed
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=message
+                detail=f"Attendance session expired. Your previous shift ({original_shift_date}) has been auto-closed because the punch-out time exceeded the allowed limit. You can now punch in for your new shift."
             )
+            
         elif validation_result == ShiftValidationResult.TOO_EARLY:
             # This should never happen now (no early restrictions), but keep for safety
             punch_record.validation_notes = f"Early punch out: {message}"
