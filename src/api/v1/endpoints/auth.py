@@ -766,7 +766,6 @@ async def get_organization_structure(
 
 
 @router.post("/sso/login", response_model=SSOLoginResponse)
-@limiter.limit("10 per minute")
 @handle_service_errors("SSO login")
 async def sso_login(
     request: Request,

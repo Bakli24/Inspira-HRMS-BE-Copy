@@ -1,7 +1,7 @@
 services:
   postgres:
     image: postgres:15-alpine
-    container_name: postgres-uat
+    container_name: postgres-prod
     restart: unless-stopped
     environment:
       - POSTGRES_USER=${POSTGRES_USER}
@@ -15,7 +15,7 @@ services:
       - ./postgres-init:/docker-entrypoint-initdb.d
       - /HRMS/Project/star_inspira_certs:/etc/ssl/certs/inspira
     networks:
-      - oneinspira-uat
+      - oneinspira-prod
     command: >
       postgres
       -c ssl=off
@@ -32,7 +32,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: redis-uat
+    container_name: redis-prod
     restart: unless-stopped
     command: redis-server --requirepass ${REDIS_PASSWORD}
     ports:
@@ -42,7 +42,7 @@ services:
     volumes:
       - redis_data:/data
     networks:
-      - oneinspira-uat
+      - oneinspira-prod
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
       interval: 30s
@@ -54,18 +54,18 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: oneinspira-backend:v25.09.19
-    container_name: oneinspira-backend-uat
+    image: oneinspira-backend:v25.10.29
+    container_name: oneinspira-backend-prod
     restart: unless-stopped
     ports:
       - "8000:8000"
     networks:
-      - oneinspira-uat
+      - oneinspira-prod
     depends_on:
       - postgres
       - redis
     environment:
-      - ENVIRONMENT=UAT
+      - ENVIRONMENT=PROD
       - DEBUG=false
       - HOST=0.0.0.0
       - PORT=8000
@@ -77,16 +77,16 @@ services:
       - VAULT_SECRET_PATH=secret/oneinspira/backend-UAT
 
       # Database configuration (fallback when Vault is not available)
-      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-uat:5432/InspiraHRDB
-      - TEST_DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-uat:5432/InspiraHRDB-Test
-      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis-uat:6379/0
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-prod:5432/InspiraHRDB-PROD
+      - TEST_DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-prod:5432/InspiraHRDB-Test
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis-prod:6379/0
 
       # Python path and virtual environment activation
       - PYTHONPATH=/app
 
     volumes:
-      - /HRMS/Project/oneinspira/backend:/app/logs
-      - /HRMS/Project/media:/app/media
+      - /home/otlhrms/Project/logs/oneinspira/backend:/app/logs
+      - /home/otlhrms/Project/media:/app/media
     working_dir: /app
     entrypoint: ["/app/entrypoint.sh"]
     healthcheck:
@@ -101,6 +101,6 @@ volumes:
     driver: local
 
 networks:
-  oneinspira-uat:
+  oneinspira-prod:
     external: true
-    name: oneinspira-uat
+    name: oneinspira-prod

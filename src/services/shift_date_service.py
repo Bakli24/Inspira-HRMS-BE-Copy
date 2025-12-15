@@ -94,12 +94,17 @@ class ShiftDateService:
 
         # For night shifts (overnight shifts)
         elif shift.is_overnight:
-            # Night shift rollover at noon (12:00 PM) in employee's timezone
+            # Overnight shifts rollover at noon (12:00 PM)
+            # This gives grace period for late punch-outs
             if current_time < cls.NIGHT_SHIFT_ROLLOVER:
-                # It's before noon, so this punch belongs to previous day's night shift
+                # Before noon → belongs to previous day's overnight shift
                 return current_date - timedelta(days=1)
+            elif current_time >= shift.start_time:
+                # After shift start time (e.g., 9 PM) → belongs to today's overnight shift
+                return current_date
             else:
-                # It's after noon, so this punch belongs to today's night shift
+                # Between noon and shift start (gap period)
+                # Show today's upcoming shift
                 return current_date
         else:
             # Regular shift rollover at midnight (12:00 AM)
@@ -302,12 +307,17 @@ class ShiftDateService:
 
         # For night shifts (overnight shifts)
         elif shift.is_overnight:
-            # Night shift rollover at noon (12:00 PM) in local time
+            # Overnight shifts rollover at noon (12:00 PM)
+            # This gives grace period for late punch-outs
             if current_time < cls.NIGHT_SHIFT_ROLLOVER:
-                # It's before noon, so this punch belongs to previous day's night shift
+                # Before noon → belongs to previous day's overnight shift
                 return current_date - timedelta(days=1)
+            elif current_time >= shift.start_time:
+                # After shift start time (e.g., 9 PM) → belongs to today's overnight shift
+                return current_date
             else:
-                # It's after noon, so this punch belongs to today's night shift
+                # Between noon and shift start (gap period)
+                # Show today's upcoming shift
                 return current_date
         else:
             # Regular shift rollover at midnight (12:00 AM)

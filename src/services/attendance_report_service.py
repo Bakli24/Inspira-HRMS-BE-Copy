@@ -1061,7 +1061,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             elif current_date > date.today():  # Future date - no data yet
                 attendance_data_map[day_key] = None  # Use null for future dates (industry standard)
                 # Don't increment absent counter for future dates
-            else:  # Past date with no punch/roster - actual absence
+            else:  # Past date with no punch/roster - actual absence (including weekends without roster)
                 attendance_data_map[day_key] = "A"
                 total_absent += 1
 
