@@ -30,7 +30,7 @@ class ShiftValidationService:
 
     # Grace period in minutes for different shift types
     GRACE_PERIOD_MINUTES = 30  # Normal grace period (no warning)
-    EXTENDED_BUFFER_HOURS = 10  # Maximum allowed delay for punch out (with warning)
+    EXTENDED_BUFFER_HOURS = 4  # Maximum allowed delay for punch out (with warning)
 
     # Shift types that require grace period validation
     GRACE_PERIOD_SHIFTS = ["Morning", "Afternoon", "Evening", "Night"]
