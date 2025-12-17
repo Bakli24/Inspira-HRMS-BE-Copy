@@ -162,6 +162,128 @@ class HrPunchOverrideService:
             "target_date": target_date.isoformat(),
         }
 
+    async def apply_direct_override(
+        self,
+        employee_id: UUID,
+        hr_user_id: UUID,
+        target_date: date,
+        proposed_punch_in: Optional[time],
+        proposed_punch_out: Optional[time],
+        override_reason: str,
+        client_timezone: str = "Asia/Kolkata",
+    ) -> dict:
+        """
+        Apply direct punch override (Regularization) by HR without manager approval.
+        
+        Args:
+            employee_id: Target employee UUID
+            hr_user_id: HR user who is performing the override
+            target_date: Date for which punch times should be overridden
+            proposed_punch_in: New punch in time
+            proposed_punch_out: New punch out time
+            override_reason: Reason for the override
+            client_timezone: Client timezone
+
+        Returns:
+            dict containing operation details
+        """
+        self.client_timezone = client_timezone
+
+        # Validate inputs
+        employee_id = validate.validate_uuid(employee_id, "Employee ID")
+        hr_user_id = validate.validate_uuid(hr_user_id, "HR User ID")
+        validate.validate_required_field(override_reason, "Override Reason")
+        validate.validate_string_length(override_reason, max_length=500, field_name="Override Reason")
+
+        print(f"🔍 HR_DIRECT_OVERRIDE: Starting direct override for employee {employee_id}")
+
+        # Get employee details
+        employee_result = await self.db.execute(
+            select(Employee)
+            .where(Employee.id == employee_id)
+        )
+        employee = employee_result.scalar_one_or_none()
+
+        if not employee:
+            raise HrOverrideError("ERR_EMPLOYEE_NOT_FOUND", f"Employee {employee_id} not found")
+
+        # Get HR user details
+        hr_user_result = await self.db.execute(
+            select(Employee).where(Employee.id == hr_user_id)
+        )
+        hr_user = hr_user_result.scalar_one_or_none()
+
+        if not hr_user:
+            raise HrOverrideError("ERR_HR_USER_NOT_FOUND", f"HR user {hr_user_id} not found")
+
+        # Validate HR user has HR role
+        if not hr_user.is_hr:
+            raise HrOverrideError("ERR_UNAUTHORIZED", "Only HR users can perform direct overrides")
+
+        # Create/Update punch record immediately
+        print(f"🔍 HR_DIRECT_OVERRIDE: Updating punch record for {target_date}")
+        
+        punch_record = await self._create_or_update_punch_record(
+            employee_id=employee_id,
+            target_date=target_date,
+            punch_in=proposed_punch_in,
+            punch_out=proposed_punch_out,
+            override_reason=override_reason,
+            hr_user_name=f"{hr_user.first_name} {hr_user.last_name}",
+            manager_name="HR Direct Action", # No manager involved
+            client_timezone=client_timezone,
+        )
+
+        # Create a "Shadow" Approval Request for audit/history purposes
+        # We mark it as APPROVED immediately
+        request_data = {
+            "type": "hr_direct_override",
+            "employee_id": str(employee_id),
+            "hr_user_id": str(hr_user_id),
+            "target_date": target_date.isoformat(),
+            "proposed_punch_in": proposed_punch_in.isoformat() if proposed_punch_in else None,
+            "proposed_punch_out": proposed_punch_out.isoformat() if proposed_punch_out else None,
+            "override_reason": override_reason,
+            "decision_reason": "Direct Regularization by HR",
+            "approved_at": datetime.utcnow().isoformat(),
+            "punch_record_id": str(punch_record.punch_id),
+        }
+
+        approval_request = ApprovalRequest(
+            workflow_id=1,
+            requester_id=hr_user_id,
+            entity_type="hr_direct_override",
+            entity_id=abs(hash(str(employee_id) + str(target_date) + "DIRECT")) % 2147483647,
+            status=ApprovalStatus.APPROVED,
+            request_data=json.dumps(request_data),
+            completed_at=datetime.utcnow(),
+        )
+        self.db.add(approval_request)
+        
+        # Send notification to Employee only
+        await create_async_notification(
+            session=self.db,
+            recipient_id=employee.id,
+            notification_type="READ",
+            category="ATTENDANCE_REGULARIZATION",
+            title="Attendance Regularized by HR",
+            message=f"HR has updated your attendance for {target_date}. Reason: {override_reason}",
+            reference_type="hr_override",
+        )
+
+        await self.db.commit()
+        print("🔍 HR_DIRECT_OVERRIDE: Successfully completed")
+
+        return {
+            "status": "SUCCESS",
+            "message": "Attendance regularized successfully",
+            "employee_name": f"{employee.first_name} {employee.last_name}",
+            "employee_code": employee.employee_id,
+            "date": target_date.isoformat(),
+            "punch_record_id": str(punch_record.punch_id),
+            "approval_request_id": approval_request.id
+        }
+
     async def approve_override_request(
         self,
         approval_request_id: int,
