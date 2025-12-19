@@ -30,6 +30,7 @@ from src.schemas.punch_schemas import (
     EmployeeAttendanceStatusResponse,
     HrPunchOverrideRequest,
     HrPunchOverrideResponse,
+    HrPunchOverrideApprovalResponse,
     PunchInRequest,
     PunchOutRequest,
     PunchRecordResponse,
@@ -2489,3 +2490,67 @@ async def submit_hr_punch_override_request(
         previous_values=previous_values,
         audit_details=audit_details,
     )
+
+
+@router.post("/hr-direct-override/{employee_code}", response_model=HrPunchOverrideApprovalResponse)
+async def hr_direct_override(
+    employee_code: str,
+    request: HrPunchOverrideRequest,
+    target_date: date = Query(..., description="Date to regularize"),
+    current_user: Employee = Depends(get_current_hr_manager_user),
+    session: AsyncSession = Depends(get_async_session),
+    timezone: str = Query("Asia/Kolkata", description="Client timezone"),
+):
+    """
+    Directly regularize an employee's attendance by HR Manager.
+    Bypasses manager approval workflow.
+    
+    Inputs match the existing override endpoint for consistency.
+    """
+    service = HrPunchOverrideService(session)
+
+    # Lookup employee by code to match existing behavior
+    employee_query = select(Employee).where(func.upper(Employee.employee_id) == employee_code.upper())
+    employee_result = await session.execute(employee_query)
+    employee = employee_result.scalar_one_or_none()
+
+    if not employee:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Employee with code {employee_code} not found"
+        )
+
+    try:
+        # Extract time components from request
+        proposed_punch_in_time = None
+        if request.proposed_punch_in:
+            proposed_punch_in_time = request.proposed_punch_in.time()
+
+        proposed_punch_out_time = None
+        if request.proposed_punch_out:
+            proposed_punch_out_time = request.proposed_punch_out.time()
+
+        result = await service.apply_direct_override(
+            employee_id=employee.id,
+            hr_user_id=current_user.id,
+            target_date=target_date,
+            proposed_punch_in=proposed_punch_in_time,
+            proposed_punch_out=proposed_punch_out_time,
+            override_reason=request.override_reason,
+            client_timezone=timezone,
+        )
+
+        return HrPunchOverrideApprovalResponse(
+            success=True,
+            message=result["message"],
+            approval_request_id=result["approval_request_id"],
+            status="APPROVED",
+            employee_code=result["employee_code"],
+            target_date=result["date"],
+            decision_reason="Direct Regularization",
+            punch_record_id=UUID(result["punch_record_id"]),
+        )
+    except Exception as e:
+        # Handle specific service errors if needed, or stick to generic 400
+        raise HTTPException(status_code=400, detail=str(e))
+
