@@ -144,7 +144,11 @@ class ShiftDateService:
             potential_dates.append(local_date - timedelta(days=1))
             potential_dates.append(local_date)
         elif local_time_only < cls.NIGHT_SHIFT_ROLLOVER:
-            # Between 7:00 AM and noon - prioritize previous day's night shift, current day's PH/WO
+            # Between 7:00 AM and noon
+            # CRITICAL FIX: Only check previous day if we are arguably within the buffer of a night shift.
+            # However, since we can't check the specific shift's buffer without loading it,
+            # we will check both but rely on STRICT VALIDATION in the loop below to reject
+            # previous day if it's too late.
             potential_dates.append(local_date - timedelta(days=1))
             potential_dates.append(local_date)
         else:
@@ -185,6 +189,28 @@ class ShiftDateService:
                     # FIXED: Only return if the calculated shift date matches the roster date
                     # This ensures we respect the rollover logic
                     if calculated_shift_date == check_date:
+                        # CRITICAL FIX: Check if we are past the allowed buffer for this shift (Original Shift Logic)
+                        shift_end = shift.end_time if shift.end_time else shift.calculated_end_time
+                        
+                        # Buffer calculation (approximate for date selection)
+                        EXTENDED_BUFFER_HOURS = 4
+                        buffer_minutes = EXTENDED_BUFFER_HOURS * 60
+                        
+                        from src.services.shift_validation_service import ShiftValidationService
+                        shift_end_dt = ShiftValidationService.get_shift_end_datetime(check_date, shift)
+                        buffer_deadline_dt = shift_end_dt + timedelta(minutes=buffer_minutes)
+                        
+                        # Ensure timezone awareness matches
+                        if local_time.tzinfo and buffer_deadline_dt.tzinfo is None:
+                             from datetime import timezone as tz
+                             buffer_deadline_dt = buffer_deadline_dt.replace(tzinfo=tz.utc) 
+                             if local_time.tzinfo:
+                                  buffer_deadline_dt = buffer_deadline_dt.replace(tzinfo=local_time.tzinfo)
+                        
+                        if local_time > buffer_deadline_dt:
+                             print(f"⏭️ SKIP: {check_date} shift {shift.name} ended at {shift_end_dt} + buffer <= {buffer_deadline_dt}. Current {local_time} is too late.")
+                             continue
+                             
                         print(f"✅ MATCH: Found correct shift for date {check_date}: {shift.name}")
                         return calculated_shift_date, shift, None
                     else:
@@ -214,6 +240,28 @@ class ShiftDateService:
 
                     # FIXED: Only return if the calculated shift date matches the roster date
                     if calculated_shift_date == check_date:
+                        # CRITICAL FIX: Check if we are past the allowed buffer for this shift (Original Shift Logic)
+                        shift_end = basic_shift.end_time if basic_shift.end_time else basic_shift.calculated_end_time
+                        
+                        # Buffer calculation (approximate for date selection)
+                        EXTENDED_BUFFER_HOURS = 4
+                        buffer_minutes = EXTENDED_BUFFER_HOURS * 60
+                        
+                        from src.services.shift_validation_service import ShiftValidationService
+                        shift_end_dt = ShiftValidationService.get_shift_end_datetime(check_date, basic_shift)
+                        buffer_deadline_dt = shift_end_dt + timedelta(minutes=buffer_minutes)
+                        
+                        # Ensure timezone awareness matches
+                        if local_time.tzinfo and buffer_deadline_dt.tzinfo is None:
+                             from datetime import timezone as tz
+                             buffer_deadline_dt = buffer_deadline_dt.replace(tzinfo=tz.utc) 
+                             if local_time.tzinfo:
+                                  buffer_deadline_dt = buffer_deadline_dt.replace(tzinfo=local_time.tzinfo)
+                        
+                        if local_time > buffer_deadline_dt:
+                             print(f"⏭️ SKIP: {check_date} shift {basic_shift.name} ended at {shift_end_dt} + buffer <= {buffer_deadline_dt}. Current {local_time} is too late.")
+                             continue
+                             
                         print(f"✅ MATCH: Found correct roster shift for date {check_date}: {roster_entry.shift_code}")
                         return calculated_shift_date, basic_shift, None
                     else:

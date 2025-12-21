@@ -30,7 +30,7 @@ class ShiftValidationService:
 
     # Grace period in minutes for different shift types
     GRACE_PERIOD_MINUTES = 30  # Normal grace period (no warning)
-    EXTENDED_BUFFER_HOURS = 10  # Maximum allowed delay for punch out (with warning)
+    EXTENDED_BUFFER_HOURS = 4  # Maximum allowed delay for punch out (with warning)
 
     # Shift types that require grace period validation
     GRACE_PERIOD_SHIFTS = ["Morning", "Afternoon", "Evening", "Night"]
@@ -137,17 +137,11 @@ class ShiftValidationService:
         # Get shift boundaries with grace period
         allowed_start, allowed_end = cls._calculate_punch_out_window(shift, shift_date)
 
-        # Handle overnight shifts - use full datetime comparison
-        if shift.is_overnight or shift.spans_midnight:
-            return cls._validate_overnight_punch_out_with_datetime(
-                punch_time, allowed_start, allowed_end, shift, shift_date
-            )
-        else:
-            # Extract time component for comparison (regular shifts)
-            punch_time_only = punch_time.time()
-            return cls._validate_regular_punch_out(
-                punch_time_only, allowed_start, allowed_end, shift
-            )
+        # Validate using unified datetime logic
+        # This handles both regular shifts and cases where buffer spans midnight
+        return cls._validate_punch_out_with_datetime(
+            punch_time, allowed_start, allowed_end, shift, shift_date
+        )
 
     @classmethod
     def _calculate_punch_in_window(cls, shift: Shift, shift_date: date) -> Tuple[time, time]:
@@ -157,8 +151,8 @@ class ShiftValidationService:
         # Apply 30-minute grace period before shift start
         grace_start = cls._subtract_minutes_from_time(shift_start, cls.GRACE_PERIOD_MINUTES)
 
-        # Allow punch in up to 30 min after shift start (for late arrivals)
-        grace_end = cls._add_minutes_to_time(shift_start, 30)  # 2 hours
+        # Allow punch in up to 90 min after shift start (for late arrivals)
+        grace_end = cls._add_minutes_to_time(shift_start, 90)
 
         return grace_start, grace_end
 
@@ -174,12 +168,14 @@ class ShiftValidationService:
 
         # No minimum time - user can punch out immediately after punch-in
         # Return a very early time as window_start (effectively no lower bound)
-        window_start = time(0, 0)  # Midnight (no restriction)
-
+        # UPDATE: User request - Show window start as Shift End Time for UI clarity
+        # This implies checking out before Shift End is "Early Out" (which is true)
+        window_start = shift_end
+        
         # Punch out window ends 4 hours after shift end (this is the only hard limit)
         buffer_minutes = cls.EXTENDED_BUFFER_HOURS * 60
         window_end = cls._add_minutes_to_time(shift_end, buffer_minutes)
-
+        
         return window_start, window_end
 
     @classmethod
@@ -314,32 +310,53 @@ class ShiftValidationService:
             )
 
     @classmethod
-    def _validate_overnight_punch_out_with_datetime(
+    def _validate_punch_out_with_datetime(
         cls, punch_time: datetime, allowed_start: time, allowed_end: time, shift: Shift, shift_date: date
     ) -> Tuple[ShiftValidationResult, str, datetime, datetime]:
         """
-        Validate punch out for overnight shifts using full datetime comparison
+        Validate punch out using full datetime comparison (Unified Logic)
 
         User can punch out ANYTIME, but only up to 4 hours after shift ends.
-        After that, the punch-out window closes and they must punch in for next shift.
-
-        Example: Night shift 10 PM - 6 AM with 4-hour buffer
-        - Shift starts: Jan 1, 10:00 PM
-        - Shift ends: Jan 2, 6:00 AM
-        - Buffer deadline: Jan 2, 10:00 AM (6 AM + 4 hours)
-        - Valid punch out: Jan 1, 11:00 PM ✓ (anytime after punch-in)
-        - Valid punch out: Jan 2, 9:00 AM ✓ (within buffer)
-        - Invalid punch out: Jan 2, 11:00 AM ✗ (beyond 4-hour buffer)
         """
         shift_end = shift.end_time if shift.end_time else shift.calculated_end_time
 
-        # Calculate the 4-hour buffer deadline (the only hard limit)
-        buffer_deadline_dt = datetime.combine(shift_date + timedelta(days=1), allowed_end)
+        # Calculate buffer deadline
+        # Default: Buffer deadline is on shift_date (Same Day)
+        buffer_deadline_dt = datetime.combine(shift_date, allowed_end)
 
-        # Handle case where buffer crosses midnight (e.g., shift ends at 11 PM, buffer until 3 AM)
-        if allowed_end < shift_end:
-            # Buffer extends to day after tomorrow
-            buffer_deadline_dt = datetime.combine(shift_date + timedelta(days=2), allowed_end)
+        # Logic to determine if buffer deadline belongs to next day:
+        # 1. If shift is overnight, buffer is definitely next day (or even day after)
+        # 2. If Regular shift but buffer wraps midnight (allowed_end < shift_end), it's next day
+
+        if shift.is_overnight or shift.spans_midnight:
+             # Overnight shift: Buffer is usually Next Day
+             buffer_deadline_dt = datetime.combine(shift_date + timedelta(days=1), allowed_end)
+             if allowed_end < shift_end:
+                 # Buffer extends to day after tomorrow (e.g. shift ends 11 PM, buffer 6 hrs -> 5 AM)
+                 # allowed_end (05:00) < shift_end (23:00) -> Wait, shift_end for overnight is 06:00.
+                 # If shift ends 23:00 (Regular) and buffer ends 03:00 (Next Day). allowed_end < shift_end.
+                 pass
+
+             # Special case: Overnight shift ends before midnight (rare)? No.
+             # If allowed_end < shift_end (e.g. shift end 06:00, buffer end 02:00?? No, buffer is +4h).
+             # Buffer always > shift_end.
+        else:
+            # Regular shift
+            if allowed_end < shift_end:
+                # Buffer wraps midnight -> Next Day
+                buffer_deadline_dt = datetime.combine(shift_date + timedelta(days=1), allowed_end)
+            elif allowed_end < shift.start_time:
+                 # Wrap midnight but still > shift_end? (e.g. 14:00-23:00, buffer 03:00)
+                 # 03:00 < 23:00. Handled above.
+                 # What if shift 20:00 - 04:00 (Overnight). Handled above.
+                 pass
+
+        # Robust calculation:
+        # Start from shift end datetime and add buffer minutes
+        shift_end_dt = cls.get_shift_end_datetime(shift_date, shift)
+        buffer_minutes = cls.EXTENDED_BUFFER_HOURS * 60
+        buffer_deadline_dt = shift_end_dt + timedelta(minutes=buffer_minutes)
+
 
         # Ensure punch_time is timezone-aware for comparison
         if punch_time.tzinfo is None:
@@ -350,7 +367,6 @@ class ShiftValidationService:
             buffer_deadline_dt = buffer_deadline_dt.replace(tzinfo=tz.utc)
 
         # Only check if punch_time is before the buffer deadline
-        # No lower bound - user can punch out anytime after punch-in
         if punch_time <= buffer_deadline_dt:
             return (
                 ShiftValidationResult.VALID,
@@ -478,3 +494,24 @@ class ShiftValidationService:
             },
             "is_overnight": shift.is_overnight or shift.spans_midnight,
         }
+    @classmethod
+    def get_shift_end_datetime(cls, shift_date: date, shift: Shift) -> datetime:
+        """Helper to safely calculate shift end datetime"""
+        if not shift:
+             return datetime.combine(shift_date, time(0,0)) + timedelta(days=1)
+        
+        shift_end = shift.end_time if shift.end_time else shift.calculated_end_time
+        
+        if shift_end < shift.start_time:
+             # Overnight shift: End is Next Day
+             return datetime.combine(shift_date + timedelta(days=1), shift_end)
+        else:
+             # Regular shift: End is Same Day (usually)
+             # But if shift spans midnight defined by property?
+             if shift.is_overnight or shift.spans_midnight:
+                  # Force next day logic if flagged overnight even if times look ordered? 
+                  # (e.g. 01:00 - 09:00 IS overnight but times are ordered? No 01 < 09. Date is same?)
+                  # If 01:00 - 09:00, it's same day relative to start.
+                  return datetime.combine(shift_date, shift_end)
+             else:
+                  return datetime.combine(shift_date, shift_end)
