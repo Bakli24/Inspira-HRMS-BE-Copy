@@ -30,8 +30,9 @@ from src.models.regularization import (
     RegularizationStatus,
 )
 from src.models.roster import RosterEntry
+from src.models.shift import Shift
 from src.services.base_service import BaseService
-from src.services.compoff_service import create_async_notification
+from src.services.compoff_service import auto_generate_compoff_credit_request, create_async_notification
 from src.utils.validators import CommonValidators as validate
 
 
@@ -905,6 +906,11 @@ class RegularizationService(BaseService[RegularizationRequest]):
             else:
                 print(f"📊 QUOTA_INCREMENT: Skipping quota increment - Grace period active")
 
+        # Try to generate comp-off credit request if applicable (WO/PH shifts)
+        await self._try_generate_compoff_for_regularization(
+            request.employee_id, request.regularization_date, punch_record
+        )
+
         # Send notifications before commit
         await self._send_approval_notifications(request)
 
@@ -1054,6 +1060,94 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
         await self.db.flush()
         return punch_record
+
+    async def _get_shift_info_for_date(
+        self, employee_id: UUID, work_date: date
+    ) -> tuple[str | None, str | None]:
+        """
+        Get shift information for a given employee and date.
+        Returns tuple of (shift_code, shift_type) or (None, None) if not found.
+        """
+        # Get roster entry for the date
+        result = await self.db.execute(
+            select(RosterEntry)
+            .options(selectinload(RosterEntry.shift))
+            .where(
+                and_(
+                    RosterEntry.employee_id == employee_id,
+                    RosterEntry.roster_date == work_date
+                )
+            )
+        )
+        roster_entry = result.scalar_one_or_none()
+
+        if not roster_entry:
+            return None, None
+
+        shift_code = roster_entry.shift_code
+        shift_type = roster_entry.shift.shift_type if roster_entry.shift else None
+
+        return shift_code, shift_type
+
+    async def _try_generate_compoff_for_regularization(
+        self, employee_id: UUID, work_date: date, punch_record: PunchRecord
+    ):
+        """
+        Attempt to generate comp-off credit request if the regularized date qualifies.
+        Qualifies for comp-off if:
+        - Shift type is WO (Work On) or PH (Public Holiday)
+        - Employee meets grade eligibility (checked inside auto_generate_compoff_credit_request)
+        """
+        try:
+            # Get shift information for the work date
+            shift_code, shift_type = await self._get_shift_info_for_date(employee_id, work_date)
+
+            if not shift_type:
+                print(f"🔍 COMPOFF_REGULARIZATION: No shift type found for employee {employee_id} on {work_date}")
+                return
+
+            # Check if shift qualifies for comp-off (WO or PH)
+            compoff_eligible_types = ["WO", "PH", "Work On", "Public Holiday"]
+
+            if shift_type not in compoff_eligible_types and shift_code not in compoff_eligible_types:
+                print(f"🔍 COMPOFF_REGULARIZATION: Shift type '{shift_type}' (code: '{shift_code}') does not qualify for comp-off on {work_date}")
+                return
+
+            # Check if punch record has both in and out times
+            if not punch_record.punch_in or not punch_record.punch_out:
+                print(f"⚠️ COMPOFF_REGULARIZATION: Cannot generate comp-off - incomplete punch record for {work_date}")
+                return
+
+            print(f"✅ COMPOFF_REGULARIZATION: Date {work_date} qualifies for comp-off (shift_type: {shift_type}, shift_code: {shift_code})")
+
+            # Determine work_type for comp-off request
+            if shift_type in ["PH", "Public Holiday"] or shift_code in ["PH", "Public Holiday"]:
+                work_type = "PUBLIC_HOLIDAY"
+            elif shift_type in ["WO", "Work On"] or shift_code in ["WO", "Work On"]:
+                work_type = "WORK_ON"
+            else:
+                work_type = shift_type.upper().replace(" ", "_")
+
+            # Call auto_generate_compoff_credit_request
+            compoff_request = await auto_generate_compoff_credit_request(
+                session=self.db,
+                employee_id=employee_id,
+                punch_in=punch_record.punch_in,
+                punch_out=punch_record.punch_out,
+                work_type=work_type,
+                source_punch_id=punch_record.punch_id
+            )
+
+            if compoff_request:
+                print(f"✅ COMPOFF_REGULARIZATION: Successfully created comp-off credit request {compoff_request.id} for regularization on {work_date}")
+            else:
+                print(f"ℹ️ COMPOFF_REGULARIZATION: Comp-off credit request not created (employee may not be eligible due to grade or hours worked)")
+
+        except Exception as e:
+            # Log error but don't fail the regularization approval
+            print(f"❌ COMPOFF_REGULARIZATION_ERROR: Failed to generate comp-off for {work_date}: {str(e)}")
+            import traceback
+            traceback.print_exc()
 
     async def _send_submission_notifications(self, request: RegularizationRequest):
         """Send notifications when regularization is submitted"""
@@ -1584,6 +1678,11 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 print(f"📊 QUOTA_INCREMENT: Skipping quota increment for CLIENT_HOLIDAY")
             else:
                 print(f"📊 QUOTA_INCREMENT: Skipping quota increment - Grace period active")
+
+        # Try to generate comp-off credit request if applicable (WO/PH shifts)
+        await self._try_generate_compoff_for_regularization(
+            request.employee_id, request.regularization_date, punch_record
+        )
 
         # Send HR-specific notifications (to employee and all HR managers)
         await self._send_hr_approval_notifications(request, hr_user_id)

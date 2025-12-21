@@ -77,7 +77,7 @@ class CompOffBalance(Base):
     # Expiry tracking
     expires_on: Mapped[date] = mapped_column(
         Date, nullable=False, index=True
-    )  # 90 days from work_date
+    )  # 90 days from earned_date
     is_expired: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
 

@@ -557,14 +557,14 @@ async def handle_compoff_credit_approval(
             was_holiday=(credit_request.work_type == "HOLIDAY"),
             was_weekend=(credit_request.work_type == "WEEKEND"),
             was_wo_shift=(credit_request.work_type == "WO_SHIFT"),
-            expires_on=credit_request.work_date + timedelta(days=90),  # 90-day expiry from work date
+            expires_on=date.today() + timedelta(days=90),  # 90-day expiry rule
             source_punch_id=credit_request.source_punch_id,
             is_expired=False,
             is_active=True,
         )
 
         print(
-            f"   💰 Balance entry created: {credit_request.credit_amount} credits, expires {credit_request.work_date + timedelta(days=90)}"
+            f"   💰 Balance entry created: {credit_request.credit_amount} credits, expires {date.today() + timedelta(days=90)}"
         )
 
         try:
