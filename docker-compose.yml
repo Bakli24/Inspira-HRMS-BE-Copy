@@ -54,7 +54,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: oneinspira-backend:v25.12.19
+    image: oneinspira-backend:v25.12.21
     container_name: oneinspira-backend-prod
     restart: unless-stopped
     ports:
