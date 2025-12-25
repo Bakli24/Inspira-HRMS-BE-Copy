@@ -2,10 +2,11 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, validator
+from src.schemas.regularization_schemas import RegularizationReasonEnum
 
 
 class ShiftInfoResponse(BaseModel):
@@ -510,6 +511,10 @@ class HrPunchOverrideRequest(BaseModel):
         ...,
         description="Reason for the override (required for approval flow)"
     )
+    reason_code: Optional[RegularizationReasonEnum] = Field(
+        None,
+        description="Standardized reason code (e.g., CLIENT_HOLIDAY)"
+    )
 
     @validator('override_reason')
     def validate_reason(cls, v):
@@ -533,8 +538,8 @@ class HrPunchOverrideRequest(BaseModel):
             if punch_out.tzinfo:
                 punch_out = punch_out.replace(tzinfo=None)
 
-            if punch_out <= punch_in:
-                raise ValueError('Proposed punch out time must be after proposed punch in time')
+            if punch_out < punch_in:
+                raise ValueError('Proposed punch out time must be after or equal to proposed punch in time')
         return v
 
     class Config:

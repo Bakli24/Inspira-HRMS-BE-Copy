@@ -21,6 +21,7 @@ from src.models.departments import Department
 from src.models.employee import Employee
 from src.models.leave import LeaveApplication, LeaveStatus
 from src.models.punch import AttendanceRecord, PunchRecord
+from src.models.regularization import RegularizationReason, RegularizationStatus
 from src.models.roster import RosterEntry
 from src.services.base_service import BaseService
 from src.utils.validators import CommonValidators as validate
@@ -158,7 +159,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
     def _get_attendance_code_from_punch(self, punch_record: Optional[PunchRecord], has_half_day_leave: bool = False) -> str:
         """
         Convert punch record to attendance code based on business logic (aligned with punch history)
-        - PRESENT (P): Complete punch in-out for >= 7 hours
+        - PRESENT (P): Complete punch in-out for >= 7 hours OR approved CLIENT_HOLIDAY regularization
         - HALF_DAY (0.5P/0.5L or 0.5P/0.5A): Punch in-out for 4-6.99 hours
         - ABSENT (A): No punch, incomplete punch, or < 4 hours
 
@@ -168,6 +169,20 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         """
         if not punch_record:
             return "A"  # Absent if no punch record
+
+        # PRIORITY 0: CLIENT_HOLIDAY regularization - Always PRESENT regardless of hours
+        # Reverting to broader check: holiday OR identical in/out times (00:00 to 00:00)
+        is_holiday_override = punch_record.is_holiday or (punch_record.punch_in and punch_record.punch_in == punch_record.punch_out)
+        
+        if is_holiday_override and punch_record.punch_status == "REGULARIZED":
+            return "P"
+
+        if hasattr(punch_record, 'regularization_request') and punch_record.regularization_request:
+            reg_request = punch_record.regularization_request
+            # Check if it's an approved CLIENT_HOLIDAY regularization
+            if (reg_request.reason_code == RegularizationReason.CLIENT_HOLIDAY and
+                reg_request.status == RegularizationStatus.APPROVED):
+                return "P"
 
         # Check if both punch in and out exist
         if not punch_record.punch_in or not punch_record.punch_out:
@@ -805,8 +820,10 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         roster_result = await self.read_db.execute(roster_query)
         rosters = roster_result.scalars().all()
 
-        # Bulk load all punch records for the period
-        punch_query = select(PunchRecord).where(
+        # Bulk load all punch records for the period (with regularization_request)
+        punch_query = select(PunchRecord).options(
+            selectinload(PunchRecord.regularization_request)
+        ).where(
             and_(
                 PunchRecord.employee_id.in_(employee_ids),
                 PunchRecord.date >= start_date,

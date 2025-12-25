@@ -374,7 +374,12 @@ def calculate_attendance_status(
         has_approved_leave: Whether employee has approved leave for this date
     """
     # Priority 0: CLIENT_HOLIDAY regularization - Always PRESENT regardless of hours
-    # Check if this punch is linked to a CLIENT_HOLIDAY regularization
+    # Reverting to broader check: holiday OR identical in/out times (00:00 to 00:00)
+    is_holiday_override = punch_record.is_holiday or (punch_record.punch_in and punch_record.punch_in == punch_record.punch_out)
+    
+    if is_holiday_override and punch_record.punch_status == "REGULARIZED":
+        return "PRESENT"
+
     if hasattr(punch_record, 'regularization_request') and punch_record.regularization_request:
         from src.models.regularization import RegularizationReason, RegularizationStatus
         reg_request = punch_record.regularization_request
@@ -2724,6 +2729,7 @@ async def submit_hr_punch_override_request(
         proposed_punch_out=proposed_punch_out_time,
         override_reason=override_request.override_reason,
         client_timezone=timezone,
+        reason_code=override_request.reason_code,
     )
 
     # Log audit entry
@@ -2929,6 +2935,7 @@ async def hr_direct_override(
             proposed_punch_out=proposed_punch_out_time,
             override_reason=request.override_reason,
             client_timezone=timezone,
+            reason_code=request.reason_code,
         )
 
         return HrPunchOverrideApprovalResponse(

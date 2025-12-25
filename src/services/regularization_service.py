@@ -33,6 +33,7 @@ from src.models.roster import RosterEntry
 from src.models.shift import Shift
 from src.services.base_service import BaseService
 from src.services.compoff_service import auto_generate_compoff_credit_request, create_async_notification
+from src.services.attendance_processing_service import AttendanceProcessingService
 from src.utils.validators import CommonValidators as validate
 
 
@@ -870,7 +871,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         # Create or update punch record with timezone context
         punch_record = await self._create_or_update_punch_record(
             request.employee_id, request.regularization_date, final_punch_in, final_punch_out,
-            client_timezone=client_timezone
+            client_timezone=client_timezone, reason_code=request.reason_code
         )
 
         # Update regularization request
@@ -915,6 +916,17 @@ class RegularizationService(BaseService[RegularizationRequest]):
         await self._send_approval_notifications(request)
 
         await self.db.commit()
+        # Trigger attendance processing to update summary records
+        try:
+            processing_service = AttendanceProcessingService(self.db)
+            await processing_service.process_daily_attendance(
+                employee_id=request.employee_id,
+                attendance_date=request.regularization_date
+            )
+            await self.db.commit()
+        except Exception:
+            # Don't fail the whole operation if summary update fails
+            pass
         await self.db.refresh(request)
 
         return request
@@ -982,6 +994,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         punch_in: time | None,
         punch_out: time | None,
         client_timezone: str = "Asia/Kolkata",
+        reason_code: str | RegularizationReason | None = None,
     ) -> PunchRecord:
         """Create or update punch record with regularized times"""
         import pytz
@@ -1020,6 +1033,15 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
             # Mark as regularized
             punch_record.punch_status = "REGULARIZED"
+            
+            # Determine if this is a Client Holiday based on reason_code
+            reason_val = str(reason_code.value if hasattr(reason_code, 'value') else reason_code)
+            is_client_holiday = (reason_val == str(RegularizationReason.CLIENT_HOLIDAY.value))
+
+            # Set holiday flag for Client Holiday reasoning
+            if reason_code and is_client_holiday:
+                punch_record.is_holiday = True
+            
             punch_record.validation_notes = (
                 f"Regularized on {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')} UTC (Client TZ: {client_timezone})"
             )
@@ -1048,7 +1070,9 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 date=work_date,
                 punch_in=punch_in_datetime,
                 punch_out=punch_out_datetime,
+                location_validation_status="VALID",
                 punch_status="REGULARIZED",
+                is_holiday=bool(reason_code and (str(reason_code.value if hasattr(reason_code, 'value') else reason_code) == str(RegularizationReason.CLIENT_HOLIDAY.value))),
                 created_by_id=employee_id,  # System regularization
             )
             self.db.add(punch_record)

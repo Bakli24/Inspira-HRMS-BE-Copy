@@ -17,9 +17,11 @@ from sqlalchemy.orm import selectinload
 from src.models.approval import ApprovalRequest, ApprovalStatus
 from src.models.employee import Employee
 from src.models.punch import PunchRecord
+from src.models.regularization import RegularizationRequest, RegularizationReason, RegularizationStatus
 from src.services.audit_service import AuditService
 from src.services.compoff_service import create_async_notification
 from src.services.workflow_email_service import WorkflowEmailService
+from src.services.attendance_processing_service import AttendanceProcessingService
 from src.utils.validators import CommonValidators as validate
 
 
@@ -48,6 +50,7 @@ class HrPunchOverrideService:
         proposed_punch_out: Optional[time],
         override_reason: str,
         client_timezone: str = "Asia/Kolkata",
+        reason_code: Optional[RegularizationReason] = None,
     ) -> dict:
         """
         Submit HR punch override request for manager approval.
@@ -120,6 +123,7 @@ class HrPunchOverrideService:
             "proposed_punch_in": proposed_punch_in.isoformat() if proposed_punch_in else None,
             "proposed_punch_out": proposed_punch_out.isoformat() if proposed_punch_out else None,
             "override_reason": override_reason,
+            "reason_code": reason_code.value if hasattr(reason_code, "value") else str(reason_code) if reason_code else None,
             "employee_code": employee.employee_id,
             "employee_name": f"{employee.first_name} {employee.last_name}",
             "hr_user_name": f"{hr_user.first_name} {hr_user.last_name}",
@@ -171,6 +175,7 @@ class HrPunchOverrideService:
         proposed_punch_out: Optional[time],
         override_reason: str,
         client_timezone: str = "Asia/Kolkata",
+        reason_code: Optional[RegularizationReason] = None,
     ) -> dict:
         """
         Apply direct punch override (Regularization) by HR without manager approval.
@@ -232,6 +237,7 @@ class HrPunchOverrideService:
             hr_user_name=f"{hr_user.first_name} {hr_user.last_name}",
             manager_name="HR Direct Action", # No manager involved
             client_timezone=client_timezone,
+            reason_code=reason_code,
         )
 
         # Create a "Shadow" Approval Request for audit/history purposes
@@ -244,6 +250,7 @@ class HrPunchOverrideService:
             "proposed_punch_in": proposed_punch_in.isoformat() if proposed_punch_in else None,
             "proposed_punch_out": proposed_punch_out.isoformat() if proposed_punch_out else None,
             "override_reason": override_reason,
+            "reason_code": reason_code.value if hasattr(reason_code, "value") else str(reason_code) if reason_code else None,
             "decision_reason": "Direct Regularization by HR",
             "approved_at": datetime.utcnow().isoformat(),
             "punch_record_id": str(punch_record.punch_id),
@@ -272,7 +279,18 @@ class HrPunchOverrideService:
         )
 
         await self.db.commit()
-        print("🔍 HR_DIRECT_OVERRIDE: Successfully completed")
+        
+        # Trigger attendance processing to update summary records
+        try:
+            processing_service = AttendanceProcessingService(self.db)
+            await processing_service.process_daily_attendance(
+                employee_id=employee_id,
+                attendance_date=target_date
+            )
+            await self.db.commit()
+        except Exception:
+            # Don't fail the whole operation if summary update fails
+            pass
 
         return {
             "status": "SUCCESS",
@@ -346,6 +364,8 @@ class HrPunchOverrideService:
         # Convert time strings back to time objects
         proposed_punch_in = time.fromisoformat(proposed_punch_in_str) if proposed_punch_in_str else None
         proposed_punch_out = time.fromisoformat(proposed_punch_out_str) if proposed_punch_out_str else None
+        reason_code_str = request_data.get("reason_code")
+        reason_code = RegularizationReason(reason_code_str) if reason_code_str else None
 
         # Get employee with manager
         employee_result = await self.db.execute(
@@ -386,6 +406,7 @@ class HrPunchOverrideService:
             hr_user_name=f"{hr_user.first_name} {hr_user.last_name}" if hr_user else "HR",
             manager_name=f"{manager.first_name} {manager.last_name}",
             client_timezone=client_timezone,
+            reason_code=reason_code,
         )
 
         # Update approval request
@@ -411,7 +432,19 @@ class HrPunchOverrideService:
         )
 
         await self.db.commit()
-        print("🔍 HR_OVERRIDE_APPROVE: Override request approved successfully!")
+
+        # Trigger attendance processing to update summary records
+        # Trigger attendance processing to update summary records
+        try:
+            processing_service = AttendanceProcessingService(self.db)
+            await processing_service.process_daily_attendance(
+                employee_id=employee_id,
+                attendance_date=target_date
+            )
+            await self.db.commit()
+        except Exception:
+            # Don't fail if processing fails
+            pass
 
         return {
             "approval_request_id": approval_request.id,
@@ -576,6 +609,7 @@ class HrPunchOverrideService:
         hr_user_name: str,
         manager_name: str,
         client_timezone: str = "Asia/Kolkata",
+        reason_code: Optional[RegularizationReason] = None,
     ) -> PunchRecord:
         """Create or update punch record with override times"""
         import pytz
@@ -588,6 +622,10 @@ class HrPunchOverrideService:
         except Exception:
             # Fallback to IST if invalid timezone
             tz = pytz.timezone("Asia/Kolkata")
+
+        # Determine if this is a Client Holiday based on reason_code
+        reason_val = str(reason_code.value if hasattr(reason_code, 'value') else reason_code)
+        is_client_holiday = (reason_val == str(RegularizationReason.CLIENT_HOLIDAY.value))
 
         # Get existing punch record for the date
         result = await self.db.execute(
@@ -630,6 +668,7 @@ class HrPunchOverrideService:
                 device_info=f"HR Override - Approved by {manager_name}",
                 location_validation_status="HR_OVERRIDE",
                 punch_status="REGULARIZED",
+                is_holiday=is_client_holiday,
             )
             self.db.add(punch_record)
             await self.db.flush()  # Get punch_id
@@ -639,6 +678,8 @@ class HrPunchOverrideService:
             punch_record.punch_in = punch_in_dt
             punch_record.punch_out = punch_out_dt
             punch_record.punch_status = "REGULARIZED"
+            if is_client_holiday:
+                punch_record.is_holiday = True
             punch_record.updated_at = datetime.utcnow()
             print(f"🔍 HR_OVERRIDE: Updated existing punch record {punch_record.punch_id}")
 
@@ -653,6 +694,30 @@ class HrPunchOverrideService:
         )
 
         punch_record.validation_notes = override_note
+
+        # Handle Client Holiday RegularizationRequest linking for reporting logic
+        if is_client_holiday:
+            # Check if RegularizationRequest already exists for this punch
+            reg_query = select(RegularizationRequest).where(
+                RegularizationRequest.punch_record_id == punch_record.punch_id
+            )
+            reg_result = await self.db.execute(reg_query)
+            reg_request = reg_result.scalar_one_or_none()
+            
+            if not reg_request:
+                # Create a new approved regularization request
+                reg_request = RegularizationRequest(
+                    employee_id=employee_id,
+                    regularization_date=target_date,
+                    reason_code=RegularizationReason.CLIENT_HOLIDAY,
+                    status=RegularizationStatus.APPROVED,
+                    employee_comment=override_reason,
+                    decision_reason=f"Approved by {manager_name} (HR Override Flow)",
+                    processed_at=datetime.utcnow(),
+                    punch_record_id=punch_record.punch_id,
+                    approver_id=None, # System/Automatic in this context
+                )
+                self.db.add(reg_request)
 
         await self.db.flush()
         return punch_record
