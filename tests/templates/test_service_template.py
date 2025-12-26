@@ -76,6 +76,10 @@ class TestServiceTemplate:
         mock_result.scalars.return_value.all.return_value = (
             return_value if isinstance(return_value, list) else [return_value]
         )
+        mock_result.scalars.return_value.first.return_value = (
+            return_value[0] if isinstance(return_value, list) and return_value else return_value
+        )
+        mock_result.scalar_one.return_value = return_value
         mock_result.scalar.return_value = (
             return_value if not isinstance(return_value, list) else len(return_value)
         )

@@ -11,9 +11,11 @@ from typing import List, Optional
 from uuid import UUID
 
 from sqlalchemy import and_, select
+from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.punch import AttendanceRecord, PunchRecord
+from src.models.regularization import RegularizationReason, RegularizationStatus
 from src.services.base_service import BaseService
 from src.utils.validators import CommonValidators as validate
 
@@ -45,6 +47,7 @@ class AttendanceProcessingService(BaseService[AttendanceRecord]):
         # Get all punch records for this employee and date
         query = (
             select(PunchRecord)
+            .options(selectinload(PunchRecord.regularization_request))
             .where(
                 and_(PunchRecord.employee_id == employee_id, PunchRecord.date == attendance_date)
             )
@@ -139,6 +142,23 @@ class AttendanceProcessingService(BaseService[AttendanceRecord]):
 
         if not punch_records:
             return "ABSENT"
+
+        # PRIORITY 0: CLIENT_HOLIDAY regularization - Always PRESENT regardless of hours
+        # Check if any punch record for this day is marked as a holiday and regularized
+        # OR check if it's linked to an approved CLIENT_HOLIDAY regularization
+        for punch in punch_records:
+            # Reverting to broader check: holiday OR identical in/out times (00:00 to 00:00)
+            is_holiday_override = punch.is_holiday or (punch.punch_in and punch.punch_in == punch.punch_out)
+            
+            if is_holiday_override and punch.punch_status == "REGULARIZED":
+                return "PRESENT"
+
+            if hasattr(punch, 'regularization_request') and punch.regularization_request:
+                reg_request = punch.regularization_request
+                # Check if it's an approved CLIENT_HOLIDAY regularization
+                if (reg_request.reason_code == RegularizationReason.CLIENT_HOLIDAY and
+                    reg_request.status == RegularizationStatus.APPROVED):
+                    return "PRESENT"
 
         # Check if employee punched in at all
         has_punch_in = any(record.punch_in for record in punch_records)
