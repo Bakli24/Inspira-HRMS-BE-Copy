@@ -210,12 +210,12 @@ class RegularizationService(BaseService[RegularizationRequest]):
         employee_id = validate.validate_uuid(employee_id, "Employee ID")
 
         result = await self.db.execute(
-            select(PunchRecord).where(
-                and_(PunchRecord.employee_id == employee_id, PunchRecord.date == target_date)
-            )
+            select(PunchRecord)
+            .where(and_(PunchRecord.employee_id == employee_id, PunchRecord.date == target_date))
+            .order_by(PunchRecord.created_at.desc())
         )
 
-        punch_record = result.scalar_one_or_none()
+        punch_record = result.scalars().first()
 
         if punch_record is None:
             # No punch record exists - this is incomplete
@@ -1007,12 +1007,12 @@ class RegularizationService(BaseService[RegularizationRequest]):
             tz = pytz.timezone("Asia/Kolkata")
         # Try to get existing punch record
         result = await self.db.execute(
-            select(PunchRecord).where(
-                and_(PunchRecord.employee_id == employee_id, PunchRecord.date == work_date)
-            )
+            select(PunchRecord)
+            .where(and_(PunchRecord.employee_id == employee_id, PunchRecord.date == work_date))
+            .order_by(PunchRecord.created_at.desc())
         )
 
-        punch_record = result.scalar_one_or_none()
+        punch_record = result.scalars().first()
 
         if punch_record:
             # Update existing record

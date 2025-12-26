@@ -1,4 +1,4 @@
-from datetime import date, time
+from datetime import date, time, timedelta
 from uuid import uuid4
 
 import pytest
@@ -17,7 +17,6 @@ class TestRegularizationService(TestServiceTemplate):
 
     async def test_submit_regularization_request(self, service, sample_uuid, mock_db):
         # Test regularization request submission
-        from datetime import date, timedelta
         yesterday = date.today() - timedelta(days=1)
 
         # Mock employee query
@@ -26,7 +25,7 @@ class TestRegularizationService(TestServiceTemplate):
         mock_employee.employee_id = "EMP001"
         mock_employee.manager_l1_id = sample_uuid
 
-        mock_db.execute.return_value.scalar_one_or_none.return_value = mock_employee
+        mock_db.execute.return_value.scalars.return_value.first.return_value = mock_employee
 
         # Mock validation methods
         service.validate_regularization_request = AsyncMock()

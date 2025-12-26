@@ -538,7 +538,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                     .order_by(PunchRecord.punch_in.desc())
                     .limit(1)
                 )
-                punch = punch_result.scalar_one_or_none()
+                punch = punch_result.scalars().first()
 
                 punch_status = "Not Punched"
                 if punch:

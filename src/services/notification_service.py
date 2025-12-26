@@ -399,7 +399,7 @@ class AttendanceRegularizationService(BaseService[AttendanceRegularizationReques
                     )
                 )
                 existing_result = await self.db.execute(existing_query)
-                existing_request = existing_result.scalar_one_or_none()
+                existing_request = existing_result.scalars().first()
 
                 if not existing_request:
                     missing_punches.append(
@@ -834,11 +834,13 @@ class AttendanceRegularizationService(BaseService[AttendanceRegularizationReques
         # Get punch record
         from sqlalchemy import select
 
-        punch_query = select(PunchRecord).where(
-            and_(PunchRecord.employee_id == employee_id, PunchRecord.date == punch_date)
+        punch_query = (
+            select(PunchRecord)
+            .where(and_(PunchRecord.employee_id == employee_id, PunchRecord.date == punch_date))
+            .order_by(PunchRecord.created_at.desc())
         )
         punch_result = await self.db.execute(punch_query)
-        punch_record = punch_result.scalar_one_or_none()
+        punch_record = punch_result.scalars().first()
 
         if not punch_record:
             raise ValueError("Punch record not found for the specified date")

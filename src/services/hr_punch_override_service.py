@@ -629,12 +629,11 @@ class HrPunchOverrideService:
 
         # Get existing punch record for the date
         result = await self.db.execute(
-            select(PunchRecord).where(
-                PunchRecord.employee_id == employee_id,
-                PunchRecord.date == target_date
-            )
+            select(PunchRecord)
+            .where(and_(PunchRecord.employee_id == employee_id, PunchRecord.date == target_date))
+            .order_by(PunchRecord.created_at.desc())
         )
-        punch_record = result.scalar_one_or_none()
+        punch_record = result.scalars().first()
 
         # Convert time to timezone-aware datetime (UTC)
         punch_in_dt = None
