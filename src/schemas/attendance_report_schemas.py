@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, validator
 class AttendanceReportQuery(BaseModel):
     """Query parameters for attendance report"""
 
-    month: int = Field(..., ge=0, le=11, description="Target month (0-11)")
+    month: int = Field(..., ge=1, le=12, description="Target month (1-12)")
     year: int = Field(..., ge=2000, le=2100, description="Target year")
     department: Optional[str] = Field(None, description="Filter by department")
     employee_code: Optional[str] = Field(None, description="Filter by employee code")
@@ -190,7 +190,7 @@ class UpdateRemarksRequest(BaseModel):
     """Request to update employee remarks"""
 
     remarks: str = Field(..., max_length=1000, description="Updated remarks text")
-    month: int = Field(..., ge=0, le=11, description="Target month (0-11)")
+    month: int = Field(..., ge=1, le=12, description="Target month (1-12)")
     year: int = Field(..., ge=2000, le=2100, description="Target year")
 
 
@@ -292,7 +292,7 @@ class BulkUpdateResponse(BaseModel):
 class ExportQuery(BaseModel):
     """Query parameters for export functionality"""
 
-    month: int = Field(..., ge=0, le=11)
+    month: int = Field(..., ge=1, le=12)
     year: int = Field(..., ge=2000, le=2100)
     department: Optional[str] = None
     employee_code: Optional[str] = None

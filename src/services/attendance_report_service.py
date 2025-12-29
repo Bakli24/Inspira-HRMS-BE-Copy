@@ -609,9 +609,9 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         Get comprehensive attendance report with filtering and pagination
         """
 
-        # Validate inputs
-        if month < 0 or month > 11:
-            raise ValueError("Month must be between 0 and 11")
+        # Validate inputs (month now 1-12)
+        if month < 1 or month > 12:
+            raise ValueError("Month must be between 1 and 12")
         if year < 2000 or year > 2100:
             raise ValueError("Year must be between 2000 and 2100")
         if page < 1:
@@ -622,11 +622,17 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             raise ValueError("Limit must be >= 1")
 
         try:
-            # Calculate payroll period dates (21st to 20th)
-            if month == 0:  # January (0-indexed)
+            # Calculate payroll period dates (21st to 20th), now with 1-12 month indexing
+            if month == 1:
+                # January: previous year's Dec 21 to Jan 20
                 start_date = date(year - 1, 12, 21)
                 end_date = date(year, 1, 20)
+            elif month == 12:
+                # December: Dec 21 to next year's Jan 20
+                start_date = date(year, 12, 21)
+                end_date = date(year + 1, 1, 20)
             else:
+                # General case: month X => start on X-21, end on next month-20
                 start_date = date(year, month, 21)
                 end_date = date(year, month + 1, 20)
 
