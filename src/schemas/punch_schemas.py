@@ -28,6 +28,8 @@ class ShiftInfoResponse(BaseModel):
     roster_date: date | None
     is_week_off: bool | None
     roster_location: str | None
+    is_holiday: bool | None = False
+    holiday_name: str | None = None
 
     class Config:
         from_attributes = True

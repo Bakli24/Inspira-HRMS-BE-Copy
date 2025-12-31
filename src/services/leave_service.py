@@ -1,7 +1,7 @@
 from datetime import date, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import and_, extract, func, or_, select
+from sqlalchemy import and_, cast, extract, func, or_, select, String
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -14,6 +14,7 @@ from src.models.leave import (
     LeaveStatus,
     LeaveType,
 )
+from src.models.location import Location
 from src.schemas.leave_schemas import (
     HolidayCreate,
     HolidayUpdate,
@@ -21,6 +22,7 @@ from src.schemas.leave_schemas import (
     LeaveApplicationCreate,
     LeaveBalanceCreate,
     LeaveBalanceUpdate,
+    HolidayBulkCreate,
 )
 from src.services.base_service import BaseService
 from src.utils.validators import CommonValidators as validate
@@ -52,6 +54,79 @@ class LeaveService(BaseService[LeaveApplication]):
         await self.db.refresh(holiday)
         return holiday
 
+    async def bulk_create_holidays(
+        self, holiday_data: HolidayBulkCreate, created_by_id: UUID
+    ) -> list[Holiday]:
+        """Bulk create or update holidays"""
+        holidays = []
+        
+        # Determine which location_ids are actual UUIDs vs state names
+        actual_uuid_ids = []
+        for data in holiday_data.holidays:
+            if data.location_id:
+                try:
+                    actual_uuid_ids.append(UUID(data.location_id))
+                except (ValueError, AttributeError):
+                    # Not a UUID, treat as state string directly
+                    pass
+
+        location_map = {}
+        if actual_uuid_ids:
+            loc_result = await self.db.execute(select(Location).where(Location.id.in_(actual_uuid_ids)))
+            location_map = {str(loc.id): loc.state for loc in loc_result.scalars().all()}
+
+        for data in holiday_data.holidays:
+            # Resolve state from location_id
+            final_states = list(data.state)
+            if data.location_id:
+                if data.location_id in location_map:
+                    loc_state = location_map[data.location_id]
+                    if loc_state not in final_states:
+                        final_states.append(loc_state)
+                else:
+                    # Treat location_id itself as a state string if not a found UUID
+                    if data.location_id not in final_states:
+                        final_states.append(data.location_id)
+
+            # Basic upsert check: name and date
+            existing_query = select(Holiday).where(
+                and_(
+                    Holiday.name == data.name,
+                    Holiday.holiday_date == data.holiday_date
+                )
+            )
+            existing_result = await self.db.execute(existing_query)
+            holiday = existing_result.scalar_one_or_none()
+
+            if holiday:
+                # Update existing
+                holiday.description = data.description
+                holiday.type = data.type
+                holiday.state = final_states
+                holiday.is_active = data.is_active
+                holiday.is_recurring = data.is_recurring
+                holiday.updated_by_id = created_by_id
+            else:
+                # Create new
+                holiday = Holiday(
+                    name=data.name,
+                    description=data.description,
+                    holiday_date=data.holiday_date,
+                    type=data.type,
+                    state=final_states,
+                    is_active=data.is_active,
+                    is_recurring=data.is_recurring,
+                    created_by_id=created_by_id,
+                )
+                self.db.add(holiday)
+            
+            holidays.append(holiday)
+
+        await self.db.commit()
+        for holiday in holidays:
+            await self.db.refresh(holiday)
+        return holidays
+
     async def get_holiday(self, holiday_id: UUID) -> Holiday | None:
         """Get holiday by ID"""
         result = await self.db.execute(
@@ -67,6 +142,7 @@ class LeaveService(BaseService[LeaveApplication]):
         month: int | None = None,
         holiday_type: HolidayType | None = None,
         location_id: UUID | None = None,
+        state: str | None = None,
         is_active: bool | None = None,
         skip: int = 0,
         limit: int = 100,
@@ -86,11 +162,28 @@ class LeaveService(BaseService[LeaveApplication]):
         if holiday_type:
             conditions.append(Holiday.type == holiday_type)
 
-        # Note: Holiday model uses 'state' array field, not location_id
-        # TODO: Implement proper state filtering based on location mapping
+        # Region-based filtering: check if state array contains the specified state
+        query_state = state
+        if not query_state and location_id:
+            # Fetch location state
+            loc_result = await self.db.execute(select(Location.state).where(Location.id == location_id))
+            query_state = loc_result.scalar_one_or_none()
+
+        if query_state:
+            conditions.append(
+                or_(
+                    func.cardinality(Holiday.state) == 0,
+                    Holiday.state.any(query_state)
+                )
+            )
 
         if is_active is not None:
             conditions.append(Holiday.is_active == is_active)
+
+        # Apply state filtering if state is provided
+        # Note: 'state' parameter is not in the method signature but used in get_holidays view
+        # We should use any() for ARRAY filtering in postgres
+        # (Actually Holiday.state.any() is the correct expression for ARRAY columns)
 
         if conditions:
             query = query.where(and_(*conditions))
@@ -109,6 +202,47 @@ class LeaveService(BaseService[LeaveApplication]):
         holidays = result.scalars().all()
 
         return list(holidays), total
+
+    async def get_holidays_for_employee(
+        self, employee_id: UUID, year: int | None = None
+    ) -> list[Holiday]:
+        """Get holidays relevant for a specific employee based on their location state"""
+        # Fetch employee and their location
+        employee_result = await self.db.execute(
+            select(Employee)
+            .options(selectinload(Employee.base_location))
+            .where(Employee.id == employee_id)
+        )
+        employee = employee_result.scalar_one_or_none()
+        if not employee:
+            return []
+
+        # Get state from base_location or work_location
+        location = employee.base_location or employee.work_location
+        employee_state = location.state if location else None
+
+        # Build query for national (state is empty) or matching regional holidays
+        conditions = [Holiday.is_active == True]
+        if year:
+            conditions.append(extract("year", Holiday.holiday_date) == year)
+        else:
+            conditions.append(extract("year", Holiday.holiday_date) == date.today().year)
+
+        # Filter: Either state is empty (National) OR state contains employee's state
+        if employee_state:
+            conditions.append(
+                or_(
+                    func.cardinality(Holiday.state) == 0,
+                    Holiday.state.any(employee_state)
+                )
+            )
+        else:
+            # If no state known for employee, only return national holidays
+            conditions.append(func.cardinality(Holiday.state) == 0)
+
+        query = select(Holiday).where(and_(*conditions)).order_by(Holiday.holiday_date)
+        result = await self.db.execute(query)
+        return list(result.scalars().all())
 
     async def update_holiday(
         self, holiday_id: UUID, holiday_data: HolidayUpdate, updated_by_id: UUID
@@ -154,9 +288,20 @@ class LeaveService(BaseService[LeaveApplication]):
             )
         )
 
-        # Note: Holiday model uses 'state' array field for location filtering
-        # For now, return all active holidays
-        # TODO: Implement proper state-based filtering when location is provided
+        # Regional filtering based on employee or location state
+        if location_id:
+            # Fetch location state
+            location_result = await self.db.execute(
+                select(Location.state).where(Location.id == location_id)
+            )
+            loc_state = location_result.scalar_one_or_none()
+            if loc_state:
+                query = query.where(
+                    or_(
+                        func.cardinality(Holiday.state) == 0,
+                        Holiday.state.any(loc_state)
+                    )
+                )
 
         result = await self.db.execute(query.order_by(Holiday.holiday_date))
         return list(result.scalars().all())

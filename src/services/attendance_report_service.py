@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import and_, desc, func, or_, select, text
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from src.models.attendance_report import (
     DEFAULT_ATTENDANCE_TYPES,
@@ -19,7 +19,8 @@ from src.models.attendance_report import (
 from src.models.compoff import CompoffAvailRequest, CompOffBalance
 from src.models.departments import Department
 from src.models.employee import Employee
-from src.models.leave import LeaveApplication, LeaveStatus
+from src.models.location import Location
+from src.models.leave import Holiday, HolidayType, LeaveApplication, LeaveStatus
 from src.models.punch import AttendanceRecord, PunchRecord
 from src.models.regularization import RegularizationReason, RegularizationStatus
 from src.models.roster import RosterEntry
@@ -224,7 +225,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             dept_rows = result.fetchall()
             departments = [row[0] for row in dept_rows if row[0]]
         except Exception as e:
-            print(f"Error getting departments: {e}")
+            pass # Removed print statement
 
         return departments
 
@@ -354,7 +355,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             }
 
         except Exception as e:
-            print(f"Error in get_live_attendance_summary: {e}")
+            pass # Removed print statement
             return {
                 "date": today.isoformat(),
                 "total_staff": 0,
@@ -574,7 +575,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             }
 
         except Exception as e:
-            print(f"Error in get_attendance_drilldown: {e}")
+            pass # Removed print statement
             return {
                 "status": status,
                 "date": today.isoformat(),
@@ -769,7 +770,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             }
 
         except Exception as e:
-            print(f"Error in get_attendance_report: {e}")
+            pass # Removed print statement
             import traceback
 
             traceback.print_exc()
@@ -839,6 +840,34 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         punch_result = await self.read_db.execute(punch_query)
         punches = punch_result.scalars().all()
 
+        # Bulk load all active holidays for the period
+        holidays_query = select(Holiday).where(
+            and_(
+                Holiday.holiday_date >= start_date,
+                Holiday.holiday_date <= end_date,
+                Holiday.is_active == True,
+            )
+        )
+        holidays_result = await self.read_db.execute(holidays_query)
+        holidays = holidays_result.scalars().all()
+
+        # Bulk load employee states for regional holiday filtering
+        # Try work_location_id first, then base_location_id using outer joins
+        WorkLocation = aliased(Location)
+        BaseLocation = aliased(Location)
+        
+        state_query = (
+            select(
+                Employee.id,
+                func.coalesce(WorkLocation.state, BaseLocation.state).label("state")
+            )
+            .outerjoin(WorkLocation, Employee.work_location_id == WorkLocation.id)
+            .outerjoin(BaseLocation, Employee.base_location_id == BaseLocation.id)
+            .where(Employee.id.in_(employee_ids))
+        )
+        state_result = await self.read_db.execute(state_query)
+        states_dict = {row[0]: row[1] for row in state_result.all()}
+
         # Bulk load all remarks for the period (if month/year provided)
         remarks_dict = {}
         if month is not None and year is not None:
@@ -877,6 +906,8 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             "rosters": self._organize_by_employee_date(
                 rosters, lambda x: (x.employee_id, x.roster_date)
             ),
+            "holidays": holidays,  # List of holidays to be filtered per-employee
+            "employee_states": states_dict,
             "punches": self._organize_by_employee_date(punches, lambda x: (x.employee_id, x.date)),
             "remarks": remarks_dict,
         }
@@ -938,6 +969,8 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         employee_comp_offs = bulk_data["comp_offs"].get(emp.id, [])
         employee_rosters = bulk_data["rosters"].get(emp.id, {})
         employee_punches = bulk_data["punches"].get(emp.id, {})
+        employee_state = bulk_data["employee_states"].get(emp.id)
+        all_holidays = bulk_data["holidays"]
 
         # Process each day
         current_date = start_date
@@ -998,20 +1031,42 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 current_date += timedelta(days=1)
                 continue
 
+            # NEW LOGIC: Check for holidays dynamically
+            is_holiday_for_emp = False
+            h_type_found = None
+            for h in all_holidays:
+                if h.holiday_date == current_date:
+                    # Skip Optional holidays as requested
+                    if h.type == HolidayType.OPTIONAL:
+                        continue
+                    is_national = not h.state or len(h.state) == 0 or "All States" in h.state
+                    is_state_match = employee_state and h.state and employee_state in h.state
+                    if is_national or is_state_match:
+                        is_holiday_for_emp = True
+                        h_type_found = h.type
+                        break
+
             # NEW LOGIC: Check for special shifts (PH/GH/WO) and if worked
-            # Priority: Check roster first to see if it's a special day
-            # EXACT MATCH ONLY: shift_code must be exactly "WO", "GH", or "PH"
+            # Priority: Dynamic Holiday -> Roster shift_code
             shift_type = None  # Track if it's PH, GH, or WO
+            
+            if is_holiday_for_emp:
+                h_type_str = h_type_found.value if hasattr(h_type_found, "value") else str(h_type_found)
+                shift_type = h_type_str
+           
             if current_date in employee_rosters:
                 roster_entry = employee_rosters[current_date]
                 if roster_entry.shift_code:
                     shift_upper = roster_entry.shift_code.upper()
-                    if shift_upper == "PH":
-                        shift_type = "PH"
-                    elif shift_upper == "GH":
-                        shift_type = "GH"
-                    elif shift_upper == "WO":
-                        shift_type = "WO"
+                    # Only allow roster to override if it's also a holiday code 
+                    # OR if we haven't found a holiday yet
+                    if shift_upper in ["PH", "GH"] or not is_holiday_for_emp:
+                        if shift_upper == "PH":
+                            shift_type = "PH"
+                        elif shift_upper == "GH":
+                            shift_type = "GH"
+                        elif shift_upper == "WO" and not is_holiday_for_emp:
+                            shift_type = "WO"
 
             # If it's a special shift, check if employee worked
             if shift_type and current_date in employee_punches:
@@ -1019,8 +1074,9 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 hours_worked = float(punch_record.total_hours or 0) if punch_record.punch_in and punch_record.punch_out else 0
 
                 if shift_type == "PH":
-                    # PH: >=8 hours = PW (Public Holiday Worked), <8 hours = PH
-                    if hours_worked >= 8.0:
+                    # PH: >=4 hours = PW (Public Holiday Worked), <4 hours = PH
+                    # CHANGED: 4 hours is the standard for comp-off and worked status consistency
+                    if hours_worked >= 4.0:
                         attendance_data_map[day_key] = "PW"
                         total_present += 1  # PW counts as present
                     else:
