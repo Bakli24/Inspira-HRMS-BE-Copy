@@ -22,7 +22,10 @@ class HolidayType(enum.Enum):
     """Holiday type enumeration"""
 
     ALL = "ALL"  # Mandatory for all employees
+    MANDATORY = "MANDATORY"  # Synonym for ALL/GH
     OPTIONAL = "OPTIONAL"  # Optional/Floating holiday
+    PH = "PH"  # Public Holiday
+    GH = "GH"  # General Holiday
 
 
 class LeaveStatus(enum.Enum):
@@ -85,7 +88,7 @@ class Holiday(Base):
 
     # Holiday type
     type: Mapped[HolidayType] = mapped_column(
-        SQLEnum(HolidayType), nullable=False, default=HolidayType.ALL, index=True
+        SQLEnum(HolidayType), nullable=False, default=HolidayType.GH, index=True
     )
 
     # State association (list of varchar)
@@ -99,12 +102,12 @@ class Holiday(Base):
 
     # Audit fields
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime,
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
         nullable=False,
     )
     created_by_id: Mapped[UUID | None] = mapped_column(
@@ -180,12 +183,12 @@ class LeaveBalance(Base):
 
     # Audit fields
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime,
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
         nullable=False,
     )
 
@@ -261,7 +264,7 @@ class LeaveApplication(Base):
         SQLEnum(LeaveStatus), nullable=False, default=LeaveStatus.PENDING, index=True
     )
     applied_on: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False
     )
 
     # Approval details
@@ -284,12 +287,12 @@ class LeaveApplication(Base):
 
     # Audit fields
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime,
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
         nullable=False,
     )
 

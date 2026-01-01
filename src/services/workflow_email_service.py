@@ -78,38 +78,24 @@ class WorkflowEmailService:
         client_timezone: str = None,
     ) -> bool:
         """Send email notification when regularization request is submitted"""
-        print("🔔 WORKFLOW_EMAIL_DEBUG: ========== WORKFLOW EMAIL SERVICE START ==========")
-        print(f"🔔 WORKFLOW_EMAIL_DEBUG: Method called with request ID: {regularization_request.id}")
-        print(f"🔔 WORKFLOW_EMAIL_DEBUG: Employee provided: {employee is not None}")
-        print(f"🔔 WORKFLOW_EMAIL_DEBUG: Manager provided: {manager is not None}")
-
         try:
             # Get employee and manager if not provided
             if not employee or not manager:
-                print("🔔 WORKFLOW_EMAIL_DEBUG: Need to fetch employee/manager from database...")
                 employee, manager = await self._get_employee_with_manager(
                     regularization_request.employee_id
                 )
-                print(f"🔔 WORKFLOW_EMAIL_DEBUG: Fetched employee: {employee.first_name if employee else 'None'}")
-                print(f"🔔 WORKFLOW_EMAIL_DEBUG: Fetched manager: {manager.first_name if manager else 'None'}")
 
             if not manager:
-                print("🔔 WORKFLOW_EMAIL_DEBUG: ❌ CRITICAL: Manager not found!")
                 logger.warning(f"Manager not found for employee {regularization_request.employee_id}")
                 return False
 
             if not manager.email:
-                print(f"🔔 WORKFLOW_EMAIL_DEBUG: ❌ CRITICAL: Manager {manager.first_name} {manager.last_name} has no email!")
                 logger.warning(
                     f"Manager not found or has no email for employee {regularization_request.employee_id}"
                 )
                 return False
 
-            print(f"🔔 WORKFLOW_EMAIL_DEBUG: ✅ Manager email found: {manager.email}")
-
             # Prepare template data for the enhanced template
-            print("🔔 WORKFLOW_EMAIL_DEBUG: Preparing template data...")
-
             # Format reason code properly (extract just the enum value without class prefix)
             reason_code = regularization_request.reason_code
             if hasattr(reason_code, 'value'):
@@ -144,16 +130,7 @@ class WorkflowEmailService:
                 ),
             }
 
-            print("🔔 WORKFLOW_EMAIL_DEBUG: Template data prepared:")
-            for key, value in template_data.items():
-                print(f"🔔 WORKFLOW_EMAIL_DEBUG:   {key}: {value}")
-
             # Send email to manager with employee CC
-            print("🔔 WORKFLOW_EMAIL_DEBUG: Calling email_service.send_workflow_email...")
-            print(f"🔔 WORKFLOW_EMAIL_DEBUG: Template: regularization_request_submitted")
-            print(f"🔔 WORKFLOW_EMAIL_DEBUG: To: {manager.email}")
-            print(f"🔔 WORKFLOW_EMAIL_DEBUG: CC: {employee.email}")
-
             success = await self.email_service.send_workflow_email(
                 template_name="regularization_request_submitted",
                 to_employee=manager,
@@ -162,15 +139,11 @@ class WorkflowEmailService:
                 manager=manager,
             )
 
-            print(f"🔔 WORKFLOW_EMAIL_DEBUG: Email service returned success: {success}")
-
             if success:
-                print("🔔 WORKFLOW_EMAIL_DEBUG: ✅ Email sent successfully!")
                 logger.info(
                     f"Regularization request email sent to manager {manager.email} for request {regularization_request.id}"
                 )
             else:
-                print("🔔 WORKFLOW_EMAIL_DEBUG: ❌ Email service returned failure!")
                 logger.error(
                     f"Failed to send regularization request email to manager {manager.email}"
                 )
@@ -178,15 +151,8 @@ class WorkflowEmailService:
             return success
 
         except Exception as e:
-            print(f"🔔 WORKFLOW_EMAIL_DEBUG: ❌ EXCEPTION in workflow email service!")
-            print(f"🔔 WORKFLOW_EMAIL_DEBUG: Exception type: {type(e).__name__}")
-            print(f"🔔 WORKFLOW_EMAIL_DEBUG: Exception message: {str(e)}")
-            import traceback
-            print(f"🔔 WORKFLOW_EMAIL_DEBUG: Full traceback: {traceback.format_exc()}")
             logger.error(f"Error sending regularization request email: {str(e)}")
             return False
-        finally:
-            print("🔔 WORKFLOW_EMAIL_DEBUG: ========== WORKFLOW EMAIL SERVICE END ==========")
 
     async def send_compoff_request_submitted(
         self,
@@ -435,20 +401,14 @@ class WorkflowEmailService:
         template_data: Optional[Dict[str, Any]] = None,
     ) -> bool:
         """Send email notification when regularization request is approved"""
-        print("✅ APPROVAL_EMAIL_DEBUG: ========== REGULARIZATION APPROVED EMAIL START ==========")
-        print(f"✅ APPROVAL_EMAIL_DEBUG: Sending approval email for request {regularization_request.id}")
-
         try:
             # Get employee if not provided
             if not employee:
                 employee, _ = await self._get_employee_with_manager(regularization_request.employee_id)
 
             if not employee.email:
-                print(f"✅ APPROVAL_EMAIL_DEBUG: ❌ Employee {regularization_request.employee_id} has no email")
                 logger.warning(f"Employee {regularization_request.employee_id} has no email address")
                 return False
-
-            print(f"✅ APPROVAL_EMAIL_DEBUG: Employee email: {employee.email}")
 
             # Use provided template data or create default
             if not template_data:
@@ -473,10 +433,6 @@ class WorkflowEmailService:
                     "portal_link": "/attendance/regularization",
                 }
 
-            print("✅ APPROVAL_EMAIL_DEBUG: Final template data:")
-            for key, value in template_data.items():
-                print(f"✅ APPROVAL_EMAIL_DEBUG:   {key}: {value}")
-
             # Send email to employee with manager CC
             success = await self.email_service.send_workflow_email(
                 template_name="regularization_approved",
@@ -486,8 +442,6 @@ class WorkflowEmailService:
                 manager=manager,
             )
 
-            print(f"✅ APPROVAL_EMAIL_DEBUG: Email service returned: {success}")
-
             if success:
                 logger.info(f"Regularization approval email sent to {employee.email} for request {regularization_request.id}")
             else:
@@ -496,13 +450,8 @@ class WorkflowEmailService:
             return success
 
         except Exception as e:
-            print(f"✅ APPROVAL_EMAIL_DEBUG: ❌ Exception in approval email: {str(e)}")
-            import traceback
-            print(f"✅ APPROVAL_EMAIL_DEBUG: Full traceback: {traceback.format_exc()}")
             logger.error(f"Error sending regularization approval email: {str(e)}")
             return False
-        finally:
-            print("✅ APPROVAL_EMAIL_DEBUG: ========== REGULARIZATION APPROVED EMAIL END ==========")
 
     async def send_regularization_rejected(
         self,
@@ -512,20 +461,14 @@ class WorkflowEmailService:
         template_data: Optional[Dict[str, Any]] = None,
     ) -> bool:
         """Send email notification when regularization request is rejected"""
-        print("❌ REJECTION_EMAIL_DEBUG: ========== REGULARIZATION REJECTED EMAIL START ==========")
-        print(f"❌ REJECTION_EMAIL_DEBUG: Sending rejection email for request {regularization_request.id}")
-
         try:
             # Get employee if not provided
             if not employee:
                 employee, _ = await self._get_employee_with_manager(regularization_request.employee_id)
 
             if not employee.email:
-                print(f"❌ REJECTION_EMAIL_DEBUG: ❌ Employee {regularization_request.employee_id} has no email")
                 logger.warning(f"Employee {regularization_request.employee_id} has no email address")
                 return False
-
-            print(f"❌ REJECTION_EMAIL_DEBUG: Employee email: {employee.email}")
 
             # Use provided template data or create default
             if not template_data:
@@ -550,10 +493,6 @@ class WorkflowEmailService:
                     "portal_link": "/attendance/regularization",
                 }
 
-            print("❌ REJECTION_EMAIL_DEBUG: Final template data:")
-            for key, value in template_data.items():
-                print(f"❌ REJECTION_EMAIL_DEBUG:   {key}: {value}")
-
             # Send email to employee with manager CC
             success = await self.email_service.send_workflow_email(
                 template_name="regularization_rejected",
@@ -563,8 +502,6 @@ class WorkflowEmailService:
                 manager=manager,
             )
 
-            print(f"❌ REJECTION_EMAIL_DEBUG: Email service returned: {success}")
-
             if success:
                 logger.info(f"Regularization rejection email sent to {employee.email} for request {regularization_request.id}")
             else:
@@ -573,13 +510,8 @@ class WorkflowEmailService:
             return success
 
         except Exception as e:
-            print(f"❌ REJECTION_EMAIL_DEBUG: ❌ Exception in rejection email: {str(e)}")
-            import traceback
-            print(f"❌ REJECTION_EMAIL_DEBUG: Full traceback: {traceback.format_exc()}")
             logger.error(f"Error sending regularization rejection email: {str(e)}")
             return False
-        finally:
-            print("❌ REJECTION_EMAIL_DEBUG: ========== REGULARIZATION REJECTED EMAIL END ==========")
 
     async def send_hr_override_request_submitted(
         self,
@@ -594,9 +526,6 @@ class WorkflowEmailService:
         Send email notification when HR override request is submitted.
         Email goes to manager with HR user in CC.
         """
-        print("🔔 HR_OVERRIDE_EMAIL: ========== HR OVERRIDE REQUEST SUBMITTED EMAIL START ==========")
-        print(f"🔔 HR_OVERRIDE_EMAIL: Approval Request ID: {approval_request_id}")
-
         try:
             # Parse request data
             target_date_str = request_data.get("target_date")
@@ -637,10 +566,6 @@ class WorkflowEmailService:
                 "portal_link": "/manager/approvals",
             }
 
-            print("🔔 HR_OVERRIDE_EMAIL: Template data prepared:")
-            for key, value in template_data.items():
-                print(f"🔔 HR_OVERRIDE_EMAIL:   {key}: {value}")
-
             # Send email to manager with HR user in CC
             success = await self.email_service.send_workflow_email(
                 template_name="hr_override_request_submitted",
@@ -650,8 +575,6 @@ class WorkflowEmailService:
                 manager=None,
             )
 
-            print(f"🔔 HR_OVERRIDE_EMAIL: Email service returned: {success}")
-
             if success:
                 logger.info(f"HR override request email sent to manager {manager.email}")
             else:
@@ -660,13 +583,8 @@ class WorkflowEmailService:
             return success
 
         except Exception as e:
-            print(f"🔔 HR_OVERRIDE_EMAIL: ❌ Exception: {str(e)}")
-            import traceback
-            print(f"🔔 HR_OVERRIDE_EMAIL: Full traceback: {traceback.format_exc()}")
             logger.error(f"Error sending HR override request email: {str(e)}")
             return False
-        finally:
-            print("🔔 HR_OVERRIDE_EMAIL: ========== HR OVERRIDE REQUEST SUBMITTED EMAIL END ==========")
 
     async def send_hr_override_approved(
         self,
@@ -681,8 +599,6 @@ class WorkflowEmailService:
         Send email notification when HR override request is approved.
         Email goes to employee and HR user.
         """
-        print("🔔 HR_OVERRIDE_APPROVED: ========== HR OVERRIDE APPROVED EMAIL START ==========")
-
         try:
             # Parse request data
             target_date_str = request_data.get("target_date")
@@ -729,8 +645,6 @@ class WorkflowEmailService:
                 "portal_link": "/attendance/punches",
             }
 
-            print("🔔 HR_OVERRIDE_APPROVED: Sending email to employee...")
-
             # Send email to employee
             success_employee = await self.email_service.send_workflow_email(
                 template_name="hr_override_approved",
@@ -755,8 +669,6 @@ class WorkflowEmailService:
                     "portal_link": "/hr/attendance",
                 }
 
-                print("🔔 HR_OVERRIDE_APPROVED: Sending email to HR user...")
-
                 success_hr = await self.email_service.send_workflow_email(
                     template_name="hr_override_approved_hr",
                     to_employee=hr_user,
@@ -773,13 +685,8 @@ class WorkflowEmailService:
             return success
 
         except Exception as e:
-            print(f"🔔 HR_OVERRIDE_APPROVED: ❌ Exception: {str(e)}")
-            import traceback
-            print(f"🔔 HR_OVERRIDE_APPROVED: Full traceback: {traceback.format_exc()}")
             logger.error(f"Error sending HR override approved email: {str(e)}")
             return False
-        finally:
-            print("🔔 HR_OVERRIDE_APPROVED: ========== HR OVERRIDE APPROVED EMAIL END ==========")
 
     async def send_hr_override_rejected(
         self,
@@ -794,8 +701,6 @@ class WorkflowEmailService:
         Send email notification when HR override request is rejected.
         Email goes to HR user and employee (info only).
         """
-        print("🔔 HR_OVERRIDE_REJECTED: ========== HR OVERRIDE REJECTED EMAIL START ==========")
-
         try:
             # Parse request data
             target_date_str = request_data.get("target_date")
@@ -847,8 +752,6 @@ class WorkflowEmailService:
                     "portal_link": "/hr/attendance",
                 }
 
-                print("🔔 HR_OVERRIDE_REJECTED: Sending email to HR user...")
-
                 success_hr = await self.email_service.send_workflow_email(
                     template_name="hr_override_rejected",
                     to_employee=hr_user,
@@ -862,8 +765,6 @@ class WorkflowEmailService:
                 "manager_name": f"{manager.first_name} {manager.last_name}",
                 "portal_link": "/attendance/punches",
             }
-
-            print("🔔 HR_OVERRIDE_REJECTED: Sending info email to employee...")
 
             success_employee = await self.email_service.send_workflow_email(
                 template_name="hr_override_rejected_employee",
@@ -881,13 +782,8 @@ class WorkflowEmailService:
             return success
 
         except Exception as e:
-            print(f"🔔 HR_OVERRIDE_REJECTED: ❌ Exception: {str(e)}")
-            import traceback
-            print(f"🔔 HR_OVERRIDE_REJECTED: Full traceback: {traceback.format_exc()}")
             logger.error(f"Error sending HR override rejected email: {str(e)}")
             return False
-        finally:
-            print("🔔 HR_OVERRIDE_REJECTED: ========== HR OVERRIDE REJECTED EMAIL END ==========")
 
 
 # Helper function to send workflow emails asynchronously

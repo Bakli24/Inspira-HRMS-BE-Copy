@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from pydantic import BaseModel, Field, validator
@@ -13,8 +13,30 @@ class HolidayBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=100, description="Holiday name")
     description: str | None = Field(None, description="Holiday description")
     holiday_date: date = Field(..., description="Holiday date")
-    type: HolidayType = Field(default=HolidayType.ALL, description="Holiday type (ALL/OPTIONAL)")
+    type: HolidayType = Field(default=HolidayType.GH, description="Holiday type (GH/PH/OPTIONAL)")
+
+    @validator("type", pre=True)
+    def validate_holiday_type(cls, v):
+        if isinstance(v, str):
+            v = v.strip().upper()
+            # Map variations to explicit GH/PH/OPTIONAL
+            mapping = {
+                "MANDATORY": HolidayType.GH,      # Default mandatory to General Holiday
+                "ALL": HolidayType.GH,            # Default all to General Holiday
+                "GH": HolidayType.GH,
+                "PH": HolidayType.PH,
+                "OPTIONAL": HolidayType.OPTIONAL,
+                "PUBLIC": HolidayType.PH,
+                "GAZETTED": HolidayType.GH,
+                "GENERAL": HolidayType.GH,
+                "COMPULSORY": HolidayType.GH,
+                "COMPANY-WIDE": HolidayType.GH
+            }
+            if v in mapping:
+                return mapping[v]
+        return v
     state: list[str] = Field(default=[], description="State list (empty for company-wide)")
+    location_id: str | None = Field(None, description="Optional location ID to derive state from")
     is_active: bool = Field(default=True, description="Whether holiday is active")
     is_recurring: bool = Field(default=False, description="Whether holiday recurs annually")
 
@@ -24,10 +46,33 @@ class HolidayCreate(HolidayBase):
 
     pass
 
-    @validator("holiday_date")
+    @validator("holiday_date", pre=True)
     def validate_holiday_date(cls, v):
-        if v < date.today():
-            raise ValueError("Holiday date cannot be in the past")
+        # logging for debugging
+        # print(f"DEBUG VALIDATOR | Input: {v} | Type: {type(v)}")
+        
+        if isinstance(v, (int, float)):
+            # Handle Excel serial dates (days since 1899-12-30)
+            return date(1899, 12, 30) + timedelta(days=int(v))
+        
+        if isinstance(v, datetime):
+            return v.date()
+            
+        if isinstance(v, str):
+            v = v.strip()
+            # Try numeric first (in case it's a stringified Excel date)
+            if v.replace('.', '', 1).isdigit():
+                try:
+                    return date(1899, 12, 30) + timedelta(days=int(float(v)))
+                except (ValueError, OverflowError):
+                    pass
+            
+            # Try standard formats
+            for fmt in ("%d-%m-%Y", "%Y-%m-%d", "%d/%m/%Y", "%Y/%m/%d", "%d-%m-%y", "%d/%m/%y"):
+                try:
+                    return datetime.strptime(v, fmt).date()
+                except ValueError:
+                    continue
         return v
 
 
@@ -55,7 +100,10 @@ class HolidayResponse(HolidayBase):
     # Related data
     state_names: list[str] | None = Field(None, description="State names if state-specific")
     created_by_name: str | None = Field(None, description="Creator name")
-
+    is_mandatory: bool = Field(default=False, description="Whether holiday is mandatory/compulsory")
+    is_optional: bool = Field(default=False, description="Whether holiday is optional")
+    is_company_wide: bool = Field(default=True, description="Whether holiday is company-wide")
+    holiday_type: str | None = Field(None, description="Explicit GH/PH code")
     class Config:
         from_attributes = True
 
@@ -294,6 +342,15 @@ class LeaveBalanceBulkUpdate(BaseModel):
 
 
 # Response wrappers
+class YearlyHolidaySummary(BaseModel):
+    """Summary of holidays for a year"""
+
+    total: int
+    mandatory: int
+    optional: int
+    year: int | None = None
+    month: int | None = None
+    location_context: str | None = None
 class HolidayListResponse(BaseModel):
     """Response for holiday list"""
 
@@ -301,6 +358,8 @@ class HolidayListResponse(BaseModel):
     total: int
     skip: int
     limit: int
+    monthly_grouped: dict[str, list[HolidayResponse]] | None = None
+    summary: YearlyHolidaySummary | None = None
 
 
 class LeaveApplicationListResponse(BaseModel):

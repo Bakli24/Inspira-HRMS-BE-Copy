@@ -11,6 +11,7 @@ if TYPE_CHECKING:
 else:
     from src.models.employee import Employee
 from src.models.location import Location
+from src.models.leave import Holiday, HolidayType
 from src.models.roster import RosterEntry, RosterProcessingLog, RosterStatus, RosterSubmission
 from src.models.shift import Shift
 from src.schemas.roster_schemas import (
@@ -215,30 +216,6 @@ class RosterService(BaseService[RosterSubmission]):
             if not is_valid:
                 raise PermissionError(error_message)
 
-            print(f"✅ Access validation passed for user {current_user.employee_id} managing {len(employee_ids_in_roster)} employees")
-
-        # DEBUG: Log submission details
-        print("🚀 ROSTER SUBMISSION DEBUG:")
-        print(f"  - Title: {request_data.title}")
-        print(f"  - Start Date: {request_data.roster_start_date}")
-        print(f"  - End Date: {request_data.roster_end_date}")
-        print(f"  - Total Rows: {len(request_data.roster_data)}")
-        print(f"  - Week Off Config: {request_data.week_off_config}")
-
-        # Find Aarav's row for debugging
-        aarav_row = None
-        for row in request_data.roster_data:
-            if row.get("EMP_ID") == "EMPID4563":
-                aarav_row = row
-                break
-
-        if aarav_row:
-            print("🔍 AARAV ROW DATA:")
-            for key, value in aarav_row.items():
-                if key.startswith("day_") and value:
-                    print(f"  - {key}: '{value}'")
-        print("=" * 50)
-
         # Create the roster submission
         submission_data = RosterSubmissionCreate(
             title=request_data.title,
@@ -269,6 +246,59 @@ class RosterService(BaseService[RosterSubmission]):
         )
 
         try:
+            # 1. Fetch all active holidays for the roster period
+            holidays_query = select(Holiday).where(
+                and_(
+                    Holiday.holiday_date >= request_data.roster_start_date,
+                    Holiday.holiday_date <= request_data.roster_end_date,
+                    Holiday.is_active == True,
+                )
+            )
+            holidays_result = await self.db.execute(holidays_query)
+            period_holidays = holidays_result.scalars().all()
+
+            # 2. Build holiday lookup
+            # national_holidays: {date: type}
+            # regional_holidays: {date: {state: type}}
+            national_holidays = {}
+            regional_holidays = {}
+
+            for h in period_holidays:
+                # Skip Optional holidays as requested
+                if h.type == HolidayType.OPTIONAL:
+                    continue
+
+                # Use type directly as GH/PH/OPTIONAL
+                h_type = h.type.value if hasattr(h.type, "value") else str(h.type)
+                if h_type == "OPTIONAL":
+                    # Skip Optional holidays as requested
+                    continue
+
+                if not h.state or len(h.state) == 0 or "All States" in h.state:
+                    national_holidays[h.holiday_date] = h_type
+                else:
+                    if h.holiday_date not in regional_holidays:
+                        regional_holidays[h.holiday_date] = {}
+                    for s in h.state:
+                        regional_holidays[h.holiday_date][s] = h_type
+
+            # 3. Fetch all employees in the roster to get their locations/states
+            employee_ids_str = list(set(
+                row.get("EMP_ID", "").strip()
+                for row in request_data.roster_data
+                if row.get("EMP_ID", "").strip()
+            ))
+
+            employees_result = await self.db.execute(
+                select(Employee)
+                .options(
+                    selectinload(Employee.base_location),
+                    selectinload(Employee.work_location)
+                )
+                .where(Employee.employee_id.in_(employee_ids_str))
+            )
+            employees_map = {e.employee_id: e for e in employees_result.scalars().all()}
+
             # Process each roster row
             successful_entries = 0
             failed_entries = 0
@@ -311,18 +341,26 @@ class RosterService(BaseService[RosterSubmission]):
                         day_field = f"day_{days_from_start}"
                         shift_code = row_data.get(day_field, "").strip()
 
-                        # DEBUG: Key mapping for troubleshooting
-                        if employee_id == "EMPID4563" and current_date.day == 26:
-                            print("🎯 JULY 26TH MAPPING - Aarav:")
-                            print(f"  - current_date: {current_date}")
-                            print(f"  - days_from_start: {days_from_start}")
-                            print(f"  - day_field: {day_field}")
-                            print(f"  - shift_code from payload: '{shift_code}'")
+                        # Check for holiday immutability
+                        employee_state = None
+                        target_emp = employees_map.get(employee_id)
+                        if target_emp and target_emp.work_location:
+                            employee_state = target_emp.work_location.state
+
+                        h_type_for_emp = None
+                        if current_date in national_holidays:
+                            h_type_for_emp = national_holidays[current_date]
+                        elif current_date in regional_holidays and employee_state in regional_holidays[current_date]:
+                            h_type_for_emp = regional_holidays[current_date][employee_state]
+
+                        if h_type_for_emp:
+                            # Force shift_code = h_type_for_emp (PH/GH) and is_holiday = True
+                            shift_code = h_type_for_emp
 
                         if shift_code:  # Only process non-empty shifts
                             # Get shift UUID
                             shift_uuid = None
-                            if shift_code and shift_code not in ["WO", "Holiday", ""]:
+                            if shift_code and shift_code not in ["WO", "Holiday", "PH", "GH", ""]:
                                 shift_result = await self.db.execute(
                                     select(Shift.id).where(Shift.code == shift_code)
                                 )
@@ -331,34 +369,14 @@ class RosterService(BaseService[RosterSubmission]):
                             # Always set is_week_off = False - roster data is the source of truth
                             # Only shift_code determines the actual schedule, not automatic weekend detection
                             is_week_off = False  # Always False - roster data is authoritative
-                            is_holiday = shift_code == "Holiday"
-
-                            # DEBUG: Log the initial assignment
-                            if employee_id == "EMPID4563" and days_from_start <= 5:
-                                print(
-                                    f"  - Initial is_week_off: {is_week_off} (shift_code == 'WO')"
-                                )
-                                print(
-                                    f"  - Initial is_holiday: {is_holiday} (shift_code == 'Holiday')"
-                                )
+                            is_holiday = shift_code in ["Holiday", "PH", "GH"]
 
                             # DISABLED: Week-off config validation - data stored as-is
                             # Special case: if no explicit shift is assigned but it's a configured week-off day,
                             # only then mark as week-off (this handles empty cells on weekends)
                             # if not shift_code or shift_code.strip() == '':
                             #     is_week_off = self._is_week_off_day(current_date, request_data.week_off_config)
-                            #     if employee_id == 'EMPID4563' and days_from_start <= 5:
-                            #         print(f"  - Empty shift detected, checking week-off config")
-                            #         print(f"  - Updated is_week_off: {is_week_off}")
                             # else:
-                            #     if employee_id == 'EMPID4563' and days_from_start <= 5:
-                            #         print(f"  - Explicit shift found: '{shift_code}', preserving is_week_off: {is_week_off}")
-
-                            # Data stored exactly as provided in Excel/frontend
-                            if employee_id == "EMPID4563" and days_from_start <= 5:
-                                print(
-                                    f"  - Storing data as-is: '{shift_code}', is_week_off: {is_week_off}"
-                                )
 
                             # Create roster entry
                             entry_data = {
@@ -374,16 +392,6 @@ class RosterService(BaseService[RosterSubmission]):
                                 "is_holiday": is_holiday,
                                 "is_processed": True,
                             }
-
-                            # DEBUG: Log final entry data for Aarav
-                            if employee_id == "EMPID4563" and days_from_start <= 5:
-                                print("  - FINAL ENTRY DATA:")
-                                print(f"    - shift_code: '{entry_data['shift_code']}'")
-                                print(f"    - is_week_off: {entry_data['is_week_off']}")
-                                print(f"    - is_holiday: {entry_data['is_holiday']}")
-                                print(f"    - roster_date: {entry_data['roster_date']}")
-                                print("  - Will be stored in database with these values")
-                                print("=" * 50)
 
                             entries_to_create.append(entry_data)
                             successful_entries += 1
@@ -403,8 +411,6 @@ class RosterService(BaseService[RosterSubmission]):
 
             # Process entries: Update existing ones or create new ones
             if entries_to_create:
-                print(f"🔄 Processing {len(entries_to_create)} roster entries...")
-
                 created_count = 0
                 updated_count = 0
 
@@ -419,9 +425,6 @@ class RosterService(BaseService[RosterSubmission]):
                             # Latest change wins - always update existing entry regardless of source
                             # Check if the new entry has the same shift as existing entry - skip if identical
                             if existing_entry.shift_code == entry_data["shift_code"]:
-                                print(
-                                    f"⏭️  Skipping roster upload for employee {entry_data['employee_id']} on {entry_data['roster_date']} - identical shift already exists"
-                                )
                                 # Don't create duplicate entries with same shift
                                 failed_entries += 1
                                 successful_entries -= 1  # Adjust count since we added it earlier
@@ -429,9 +432,6 @@ class RosterService(BaseService[RosterSubmission]):
 
                             # Different shift - update existing entry instead of creating new one
                             # This implements "latest change wins" regardless of whether it was manual or roster upload
-                            print(
-                                f"🔄 Updating existing entry for employee {entry_data['employee_id']} on {entry_data['roster_date']}: {existing_entry.shift_code} → {entry_data['shift_code']} (latest change wins)"
-                            )
 
                             # Store original shift info in original_data
                             if existing_entry.original_data:
@@ -479,8 +479,6 @@ class RosterService(BaseService[RosterSubmission]):
                         )
 
                         if is_manual_override:
-                            print(f"🔄 Manual override detected for {entry_data['employee_id']} on {entry_data['roster_date']}: {original_shift_for_date} -> {entry_data['shift_code']}")
-
                             # Create ONLY the override entry, but store original planned shift info
                             entry_data["is_manual_override"] = True
 
@@ -492,30 +490,24 @@ class RosterService(BaseService[RosterSubmission]):
                                 entry_data["original_data"]["override_reason"] = "Manual adjustment during roster processing"
                                 entry_data["original_data"]["override_detected_at"] = datetime.now(timezone.utc).isoformat()
 
-                            print(f"➕ Creating manual override entry: {original_shift_for_date} -> {entry_data['shift_code']}")
                             override_entry = RosterEntry(**entry_data)
                             self.db.add(override_entry)
                             created_count += 1
 
                         else:
                             # Regular entry, no override detected
-                            print(f"➕ Creating regular entry for employee {entry_data['employee_id']} on {entry_data['roster_date']}")
                             entry_data["is_manual_override"] = False
                             new_entry = RosterEntry(**entry_data)
                             self.db.add(new_entry)
                             created_count += 1
 
                     except Exception as e:
-                        print(f"❌ Error creating entry {i+1} for employee {entry_data.get('employee_id')} on {entry_data.get('roster_date')}: {str(e)}")
                         failed_entries += 1
                         successful_entries -= 1  # Adjust count since we added it earlier
                         # Continue processing other entries
                         continue
 
                 await self.db.commit()
-                print(
-                    f"✅ Roster processing complete: {created_count} created, {updated_count} updated"
-                )
 
             # Update submission statistics
             submission.successful_entries = successful_entries
@@ -539,20 +531,10 @@ class RosterService(BaseService[RosterSubmission]):
             )
 
             # Send notifications to affected employees
-            print("🔔 ===== ROSTER NOTIFICATION DEBUG START =====")
-            print(f"🔔 Submission ID: {submission.id}")
-            print(f"🔔 Submission Title: {submission.title}")
-            print(f"🔔 Successful Entries: {successful_entries}")
-            print(f"🔔 Submitted By ID: {submitted_by_id}")
-
             try:
-                print("🔔 Step 1: Importing RosterNotificationService...")
                 from src.services.roster_notification_service import RosterNotificationService
 
-                print("🔔 Step 1: ✅ Import successful")
-
                 # Get submitter name
-                print("🔔 Step 2: Getting submitter name...")
                 submitter_result = await self.db.execute(
                     select(Employee.first_name, Employee.last_name).where(
                         Employee.id == submitted_by_id
@@ -564,25 +546,14 @@ class RosterService(BaseService[RosterSubmission]):
                     if submitter
                     else "HR Team"
                 )
-                print(f"🔔 Step 2: ✅ Submitter name: {submitter_name}")
 
                 # Initialize notification service
-                print("🔔 Step 3: Initializing RosterNotificationService...")
                 notification_service = RosterNotificationService(self.db)
-                print("🔔 Step 3: ✅ Notification service initialized")
 
                 # Send notifications
-                print("🔔 Step 4: Calling send_roster_submission_notifications...")
-                print("🔔 Parameters:")
-                print(f"   - submission: {submission}")
-                print(f"   - submitted_by_name: {submitter_name}")
-
                 notification_ids = await notification_service.send_roster_submission_notifications(
                     submission=submission, submitted_by_name=submitter_name
                 )
-
-                print(f"🔔 Step 4: ✅ Notifications sent, IDs: {notification_ids}")
-                print(f"🔔 Step 4: ✅ Total notifications: {len(notification_ids)}")
 
                 await self._log_processing_step(
                     submission.id,
@@ -596,16 +567,7 @@ class RosterService(BaseService[RosterSubmission]):
                     },
                 )
 
-                print("🔔 Step 5: ✅ Notification step logged successfully")
-
             except Exception as notification_error:
-                print(f"🔔 ❌ NOTIFICATION ERROR: {str(notification_error)}")
-                print(f"🔔 ❌ Error type: {type(notification_error).__name__}")
-                import traceback
-
-                print("🔔 ❌ Full traceback:")
-                traceback.print_exc()
-
                 # Log notification failure but don't fail the entire process
                 await self._log_processing_step(
                     submission.id,
@@ -620,9 +582,6 @@ class RosterService(BaseService[RosterSubmission]):
                         ),
                     },
                 )
-
-            print("🔔 ===== ROSTER NOTIFICATION DEBUG END =====")
-            print()
 
         except Exception as e:
             # Mark submission as failed
@@ -1206,8 +1165,6 @@ class RosterService(BaseService[RosterSubmission]):
         # Send notifications if there were successful changes
         if successful_changes > 0:
             try:
-                print(f"🔔 Sending notifications for {successful_changes} roster updates...")
-
                 # Import notification service
                 from src.services.roster_notification_service import RosterNotificationService
 
@@ -1250,8 +1207,6 @@ class RosterService(BaseService[RosterSubmission]):
                         affected_employee_changes=affected_employee_changes,
                     )
 
-                    print(f"✅ Sent {len(notification_ids)} notifications for roster updates")
-
                     # Log notification step
                     await self._log_processing_step(
                         submission_id,
@@ -1267,7 +1222,6 @@ class RosterService(BaseService[RosterSubmission]):
                     await self.db.commit()  # Commit the log entry
 
             except Exception as notification_error:
-                print(f"❌ Failed to send update notifications: {str(notification_error)}")
                 # Log failure but don't fail the update
                 await self._log_processing_step(
                     submission_id,
@@ -1745,10 +1699,52 @@ class RosterService(BaseService[RosterSubmission]):
         start_date = date(prev_year, prev_month, 21)
         end_date = date(year, month, 20)
 
+        # Get employee's state for holiday filtering
+        emp_state_query = (
+            select(Location.state)
+            .select_from(Employee)
+            .join(Location, Employee.work_location_id == Location.id)
+            .where(Employee.id == employee_id)
+        )
+        emp_state_result = await self.db.execute(emp_state_query)
+        employee_state = emp_state_result.scalar_one_or_none()
+
+        # Fetch all active holidays for this period
+        holidays_query = select(Holiday).where(
+            and_(
+                Holiday.holiday_date >= start_date,
+                Holiday.holiday_date <= end_date,
+                Holiday.is_active == True
+            )
+        )
+        holidays_result = await self.db.execute(holidays_query)
+        period_holidays = holidays_result.scalars().all()
+
+        # Build holiday lookup {date: info}
+        holiday_lookup = {}
+        for h in period_holidays:
+            # Skip Optional holidays as requested
+            if h.type == HolidayType.OPTIONAL:
+                continue
+
+            # National if no state specified or empty list
+            is_national = not h.state or len(h.state) == 0 or "All States" in h.state
+            is_state_match = employee_state and h.state and employee_state in h.state
+            
+            if is_national or is_state_match:
+                # Use type directly
+                h_type_str = h.type.value if hasattr(h.type, "value") else str(h.type)
+                
+                holiday_lookup[h.holiday_date] = {
+                    "name": h.name,
+                    "type": h_type_str
+                }
+
         # Get all roster entries for this period
         result = await self.db.execute(
-            select(RosterEntry, Shift)
+            select(RosterEntry, Shift, Location)
             .outerjoin(Shift, RosterEntry.shift_id == Shift.id)
+            .outerjoin(Location, RosterEntry.location_id == Location.id)
             .where(
                 and_(
                     RosterEntry.employee_id == employee_id,
@@ -1764,11 +1760,11 @@ class RosterService(BaseService[RosterSubmission]):
 
         # Group entries by date and apply precedence logic
         entries_by_date = {}
-        for entry, shift in all_entries:
+        for entry, shift, location in all_entries:
             roster_date = entry.roster_date
             if roster_date not in entries_by_date:
                 entries_by_date[roster_date] = []
-            entries_by_date[roster_date].append((entry, shift))
+            entries_by_date[roster_date].append((entry, shift, location))
 
         # Build schedule using precedence logic
         schedule = []
@@ -1785,41 +1781,76 @@ class RosterService(BaseService[RosterSubmission]):
                     reverse=True
                 )
 
-                active_entry, active_shift = date_entries[0]
+                active_entry, active_shift, active_location = date_entries[0]
 
                 shift_timings = None
                 if active_shift:
                     shift_timings = f"{active_shift.start_time.strftime('%I:%M %p')} – {active_shift.calculated_end_time.strftime('%I:%M %p')}"
 
+                is_holiday = active_entry.is_holiday or current_date in holiday_lookup
+                shift_code = active_entry.shift_code
+                shift_name = active_shift.name if active_shift else active_entry.shift_code
+                
+                if current_date in holiday_lookup:
+                    h_info = holiday_lookup[current_date]
+                    shift_code = h_info["type"]
+                    shift_name = h_info["name"]
+                    shift_timings = None # Clear timings for holidays
+                    
                 schedule.append({
                     "date": current_date,
                     "day_name": current_date.strftime("%a"),
                     "day_number": current_date.day,
                     "month_name": current_date.strftime("%B"),
                     "shift_id": str(active_entry.shift_id) if active_entry.shift_id else None,
-                    "shift_code": active_entry.shift_code,
-                    "shift_name": active_shift.name if active_shift else active_entry.shift_code,
+                    "shift_code": shift_code,
+                    "shift_name": shift_name,
                     "shift_timings": shift_timings,
-                    "is_week_off": active_entry.is_week_off,
-                    "is_holiday": active_entry.is_holiday,
-                    "is_working_day": not (active_entry.is_week_off or active_entry.is_holiday),
+                    "is_week_off": active_entry.is_week_off and not is_holiday,
+                    "is_holiday": is_holiday,
+                    "is_working_day": not (active_entry.is_week_off or is_holiday),
                     "can_edit": current_date >= date.today(),
                     "assigned_by": None,
                     "assigned_at": active_entry.created_at,
                     "notes": None,
+                    "location": active_location.name if active_location else None,
+                    "has_roster_entry": True,
                 })
             else:
+                # No roster entry - Still check for holidays
+                is_holiday = current_date in holiday_lookup
+                is_week_off = current_date.weekday() in [5, 6]  # Sat, Sun as default WO if no roster
+                
+                shift_code = None
+                shift_name = "No Schedule"
+                
+                if is_holiday:
+                    h_info = holiday_lookup[current_date]
+                    shift_code = h_info["type"]
+                    shift_name = h_info["name"]
+                elif is_week_off:
+                    shift_code = "WO"
+                    shift_name = "Weekly Off"
+
                 # No roster entry
                 schedule.append({
                     "date": current_date,
                     "day_name": current_date.strftime("%a"),
                     "day_number": current_date.day,
                     "month_name": current_date.strftime("%B"),
-                    "shift_code": None,
-                    "shift_name": "No Schedule",
-                    "is_week_off": False,
-                    "is_working_day": False,
+                    "shift_id": None,
+                    "shift_code": shift_code,
+                    "shift_name": shift_name,
+                    "shift_timings": None,
+                    "is_week_off": is_week_off,
+                    "is_holiday": is_holiday,
+                    "is_working_day": not (is_week_off or is_holiday),
                     "can_edit": current_date >= date.today(),
+                    "assigned_by": None,
+                    "assigned_at": None,
+                    "notes": None,
+                    "location": None,
+                    "has_roster_entry": False,
                 })
 
             current_date += timedelta(days=1)
@@ -2396,8 +2427,7 @@ class RosterService(BaseService[RosterSubmission]):
             return len(notification_ids)
 
         except Exception as e:
-            print(f"Failed to send override notifications: {str(e)}")
-            return 0
+           return 0
 
     async def get_shift_history(
         self, employee_id: UUID, target_date: date
@@ -2494,7 +2524,6 @@ class RosterService(BaseService[RosterSubmission]):
                     }
 
                     history_entries.append(synthetic_original)
-                    print(f"📜 Added synthetic original entry: {original_planned_shift} -> {entry.shift_code}")
 
             # Extract replacement info from original_data
             replaced_by_submission = None

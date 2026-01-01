@@ -261,7 +261,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
             # start_date = max(lookback_start, cycle_start)
             start_date = lookback_start
             end_date = min(current_date - timedelta(days=1), GRACE_PERIOD_END)  # Don't go beyond grace period end
-            print(f"📋 ELIGIBILITY_DEBUG: Grace period ACTIVE - Extended eligibility till {GRACE_PERIOD_END}")
         else:
             # After grace period: 60-day lookback window
             lookback_start = current_date - timedelta(
@@ -271,12 +270,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
             # COMMENTED OUT: Payroll cycle restriction - Allow full 60-day lookback
             # start_date = max(lookback_start, cycle_start)
             start_date = lookback_start
-            print(f"📋 ELIGIBILITY_DEBUG: Grace period ENDED - 60-day lookback window applies")
-
-        print(f"📋 ELIGIBILITY_DEBUG: Current date: {current_date}")
-        print(f"📋 ELIGIBILITY_DEBUG: Payroll cycle: {cycle_year}-{cycle_month} ({cycle_start} to {cycle_end})")
-        print(f"📋 ELIGIBILITY_DEBUG: Lookback range: {lookback_start} to {end_date}")
-        print(f"📋 ELIGIBILITY_DEBUG: Constrained range: {start_date} to {end_date}")
 
         # Get eligible days (ALL shifts EXCEPT PH and approved leaves) in the constrained range
         eligible_days = await self.get_working_days_in_range(employee_id, start_date, end_date)
@@ -284,10 +277,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
         # Show ALL eligible days from the lookback period (no 15-day limit)
         if grace_period_active:
             eligible_working_days = eligible_days  # No limit during grace period
-            print(f"📋 ELIGIBILITY_DEBUG: Grace period - Showing all {len(eligible_days)} eligible days (all shifts except PH)")
         else:
             eligible_working_days = eligible_days  # Show all days within 60-day lookback
-            print(f"📋 ELIGIBILITY_DEBUG: Normal period - Showing all {len(eligible_working_days)} eligible days from 60-day lookback (all shifts except PH)")
 
         eligible_dates = []
 
@@ -426,16 +417,12 @@ class RegularizationService(BaseService[RegularizationRequest]):
         # Validate inputs
         employee_id = validate.validate_uuid(employee_id, "Employee ID")
 
-        print(f"📋 QUOTA_DEBUG: Getting/creating quota for employee {employee_id}")
         if target_date is None:
             target_date = RegularizationService.get_current_app_date()
-        print(f"📋 QUOTA_DEBUG: Target date: {target_date}")
 
         cycle_year, cycle_month = RegularizationService.get_payroll_cycle(target_date)
-        print(f"📋 QUOTA_DEBUG: Payroll cycle: {cycle_year}-{cycle_month}")
 
         # Try to get existing quota
-        print("📋 QUOTA_DEBUG: Checking for existing quota...")
         result = await self.db.execute(
             select(RegularizationQuota).where(
                 and_(
@@ -448,10 +435,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
         # Use first() to handle potential legacy duplicates gracefully
         quota = result.scalars().first()
-        print(f"📋 QUOTA_DEBUG: Existing quota found: {quota is not None}")
 
         if quota is None:
-            print("📋 QUOTA_DEBUG: Creating new quota...")
             # Create new quota for this cycle
             quota = RegularizationQuota(
                 employee_id=employee_id,
@@ -461,15 +446,9 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 regularizations_limit=7,
             )
             self.db.add(quota)
-            print("📋 QUOTA_DEBUG: New quota added to session, committing...")
             await self.db.commit()
-            print("📋 QUOTA_DEBUG: Quota committed, refreshing...")
             await self.db.refresh(quota)
-            print(f"📋 QUOTA_DEBUG: New quota created successfully with ID: {quota.id}")
 
-        print(
-            f"📋 QUOTA_DEBUG: Returning quota: {quota.regularizations_used}/{quota.regularizations_limit}"
-        )
         return quota
 
     async def get_actual_quota_usage(self, employee_id: UUID, target_date: date = None) -> int:
@@ -542,11 +521,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         # Validate inputs
         employee_id = validate.validate_uuid(employee_id, "Employee ID")
 
-        print(
-            f"🔍 VALIDATE_DEBUG: Starting validation for employee {employee_id}, date {regularization_date}"
-        )
         current_date = RegularizationService.get_current_app_date(client_timezone)
-        print(f"🔍 VALIDATE_DEBUG: Current date calculated: {current_date}")
 
         # 1. Check if date is not today or future
         if regularization_date >= current_date:
@@ -557,11 +532,9 @@ class RegularizationService(BaseService[RegularizationRequest]):
             )
 
         # 2. Check if date is within the last 60 days with mapped shifts
-        print("🔍 VALIDATE_DEBUG: Fetching eligible dates...")
         eligible_dates = await self.get_eligible_dates_for_regularization(
             employee_id, current_date, client_timezone
         )
-        print(f"🔍 VALIDATE_DEBUG: Found {len(eligible_dates)} eligible dates")
 
         eligible_date_list = [ed["date"] for ed in eligible_dates]
         if regularization_date not in eligible_date_list:
@@ -575,9 +548,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
             )
 
         # 3. Check if there's an incomplete punch for this date
-        print("🔍 VALIDATE_DEBUG: Checking for incomplete punches...")
         incomplete_punch = await self.get_incomplete_punches(employee_id, regularization_date)
-        print(f"🔍 VALIDATE_DEBUG: Incomplete punch result: {incomplete_punch is not None}")
 
         # Allow submission for incomplete punch records OR days with insufficient working hours
         target_date_info = next(
@@ -591,7 +562,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
             )
 
         # 4. Check for duplicate active regularization requests
-        print("🔍 VALIDATE_DEBUG: Checking for duplicate requests...")
         existing_request = await self.db.execute(
             select(RegularizationRequest).where(
                 and_(
@@ -601,7 +571,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 )
             )
         )
-        print("🔍 VALIDATE_DEBUG: Duplicate request check completed")
 
         # Use first() to handle legacy duplicates gracefully - if duplicates exist, we just need to know one exists
         existing = existing_request.scalars().first()
@@ -618,11 +587,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
         is_grace_period = RegularizationService.is_grace_period_active(regularization_date)
 
         if reason_code != RegularizationReason.CLIENT_HOLIDAY and not is_grace_period:
-            print("🔍 VALIDATE_DEBUG: Checking quota (grace period ended)...")
             quota = await self.get_or_create_quota(employee_id, regularization_date)
-            print(
-                f"🔍 VALIDATE_DEBUG: Quota check completed: {quota.regularizations_used}/{quota.regularizations_limit}"
-            )
             if quota.is_quota_exhausted:
                 cycle_start, cycle_end = RegularizationService.get_payroll_cycle_dates(
                     quota.payroll_cycle_year, quota.payroll_cycle_month
@@ -639,16 +604,12 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 )
         else:
             if reason_code == RegularizationReason.CLIENT_HOLIDAY:
-                print("🔍 VALIDATE_DEBUG: Skipping quota check for CLIENT_HOLIDAY request")
+                pass # Skipping quota check for CLIENT_HOLIDAY request
             else:
-                print("🔍 VALIDATE_DEBUG: Skipping quota check - Grace period active until Oct 20, 2025")
+                pass # Skipping quota check - Grace period active until Oct 20, 2025
 
         # 6. Validate proposed times if provided
-        print("🔍 VALIDATE_DEBUG: Validating proposed times...")
         if proposed_punch_in and proposed_punch_out:
-            print(
-                f"🔍 VALIDATE_DEBUG: Punch in: {proposed_punch_in}, Punch out: {proposed_punch_out}"
-            )
             # Check if punch out is after punch in
             punch_in_datetime = datetime.combine(regularization_date, proposed_punch_in)
             punch_out_datetime = datetime.combine(regularization_date, proposed_punch_out)
@@ -663,7 +624,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
             # CLIENT_HOLIDAY exemption: Allow 0 hours (00:00-00:00) for holidays
             if reason_code == RegularizationReason.CLIENT_HOLIDAY:
-                print("🔍 VALIDATE_DEBUG: CLIENT_HOLIDAY detected - Allowing 0 hours duration")
                 # For CLIENT_HOLIDAY, we allow 0 hours (00:00-00:00) since it's a non-working holiday
                 # Still validate maximum hours for safety (though unlikely for holiday)
                 if total_hours > 24:
@@ -712,13 +672,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 employee_comment, max_length=500, field_name="Employee Comment"
             )
 
-        print("🚨🚨🚨 REGULARIZATION SUBMISSION STARTED 🚨🚨🚨")
-        print(f"🔍 SUBMIT_DEBUG: Starting regularization submission for employee {employee_id}")
-        print(f"🔍 SUBMIT_DEBUG: Date: {regularization_date}, Reason: {reason_code}")
-        print("🚨🚨🚨 SQL DEBUG DISABLED - SHOULD SEE EMAIL DEBUG LOGS 🚨🚨🚨")
-
         # Get employee details with manager info preloaded
-        print("🔍 SUBMIT_DEBUG: Fetching employee details...")
         from sqlalchemy.orm import selectinload
 
         employee_result = await self.db.execute(
@@ -731,32 +685,22 @@ class RegularizationService(BaseService[RegularizationRequest]):
         if not employee:
             raise RegularizationError("ERR_EMPLOYEE_NOT_FOUND", f"Employee {employee_id} not found")
 
-        print(f"🔍 SUBMIT_DEBUG: Employee found: {employee.employee_id}")
-
         # Validate the request
-        print("🔍 SUBMIT_DEBUG: Starting validation...")
         await self.validate_regularization_request(
             employee_id, regularization_date, proposed_punch_in, proposed_punch_out, client_timezone, reason_code
         )
-        print("🔍 SUBMIT_DEBUG: Validation completed successfully")
 
         # Get manager for approval
-        print("🔍 SUBMIT_DEBUG: Checking manager assignment...")
         if not employee.manager_l1_id:
-            print("🔍 SUBMIT_DEBUG: ERROR - No manager found for employee")
             raise RegularizationError(
                 "ERR_NO_MANAGER",
                 f"No manager (manager_l1_id) found for employee {employee.employee_id}. Cannot route approval request.",
             )
-        print(f"🔍 SUBMIT_DEBUG: Manager found: {employee.manager_l1_id}")
 
         # Get payroll cycle
-        print("🔍 SUBMIT_DEBUG: Calculating payroll cycle...")
         cycle_year, cycle_month = RegularizationService.get_payroll_cycle(regularization_date)
-        print(f"🔍 SUBMIT_DEBUG: Payroll cycle: {cycle_year}-{cycle_month}")
 
         # Create approval request first
-        print("🔍 SUBMIT_DEBUG: Creating approval request...")
         approval_request = ApprovalRequest(
             workflow_id=1,  # Assuming workflow ID 1 for regularization
             requester_id=employee_id,
@@ -766,12 +710,9 @@ class RegularizationService(BaseService[RegularizationRequest]):
             request_data='{"type": "regularization"}',
         )
         self.db.add(approval_request)
-        print("🔍 SUBMIT_DEBUG: Approval request added to session, flushing...")
         await self.db.flush()  # Get the ID
-        print(f"🔍 SUBMIT_DEBUG: Approval request flushed successfully, ID: {approval_request.id}")
 
         # Create regularization request
-        print("🔍 SUBMIT_DEBUG: Creating regularization request...")
         regularization_request = RegularizationRequest(
             employee_id=employee_id,
             approver_id=employee.manager_l1_id,
@@ -786,29 +727,19 @@ class RegularizationService(BaseService[RegularizationRequest]):
             payroll_cycle_month=cycle_month,
         )
         self.db.add(regularization_request)
-        print("🔍 SUBMIT_DEBUG: Regularization request added to session, flushing...")
         await self.db.flush()
-        print(
-            f"🔍 SUBMIT_DEBUG: Regularization request flushed successfully, ID: {regularization_request.id}"
-        )
 
         # Update approval request with regularization entity_id
         # Convert UUID to integer hash since entity_id expects integer
-        print("🔍 SUBMIT_DEBUG: Updating approval request entity_id...")
         approval_request.entity_id = (
             abs(hash(str(regularization_request.id))) % 2147483647
         )  # Ensure it fits in Integer range
-        print(f"🔍 SUBMIT_DEBUG: Entity ID set to: {approval_request.entity_id}")
 
         # Send notifications but don't commit yet - let the caller handle commit
-        print("🔍 SUBMIT_DEBUG: Starting notification process...")
         await self._send_submission_notifications(regularization_request)
-        print("🔍 SUBMIT_DEBUG: Notifications sent, flushing session...")
         await self.db.flush()  # Ensure ID is generated but don't commit
-        print("🔍 SUBMIT_DEBUG: Session flushed after notifications")
 
         # Before returning, refresh the request with preloaded relationships
-        print("🔍 SUBMIT_DEBUG: Refreshing request with relationships...")
         refreshed_result = await self.db.execute(
             select(RegularizationRequest)
             .options(
@@ -818,8 +749,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
             .where(RegularizationRequest.id == regularization_request.id)
         )
         final_request = refreshed_result.scalar_one()
-        print("🔍 SUBMIT_DEBUG: Request refreshed with relationships loaded")
-        print("🔍 SUBMIT_DEBUG: Regularization submission completed successfully!")
         return final_request
 
     async def approve_regularization_request(
@@ -900,12 +829,11 @@ class RegularizationService(BaseService[RegularizationRequest]):
             quota = await self.get_or_create_quota(request.employee_id, request.regularization_date)
             quota.regularizations_used += 1
             quota.updated_at = datetime.utcnow()
-            print(f"📊 QUOTA_INCREMENT: Quota incremented for non-grace period request")
         else:
             if request.reason_code == RegularizationReason.CLIENT_HOLIDAY:
-                print(f"📊 QUOTA_INCREMENT: Skipping quota increment for CLIENT_HOLIDAY")
+                pass # Skipping quota increment for CLIENT_HOLIDAY
             else:
-                print(f"📊 QUOTA_INCREMENT: Skipping quota increment - Grace period active")
+                pass # Skipping quota increment - Grace period active
 
         # Try to generate comp-off credit request if applicable (WO/PH shifts)
         await self._try_generate_compoff_for_regularization(
@@ -1127,22 +1055,17 @@ class RegularizationService(BaseService[RegularizationRequest]):
             shift_code, shift_type = await self._get_shift_info_for_date(employee_id, work_date)
 
             if not shift_type:
-                print(f"🔍 COMPOFF_REGULARIZATION: No shift type found for employee {employee_id} on {work_date}")
                 return
 
             # Check if shift qualifies for comp-off (WO or PH)
             compoff_eligible_types = ["WO", "PH", "Work On", "Public Holiday"]
 
             if shift_type not in compoff_eligible_types and shift_code not in compoff_eligible_types:
-                print(f"🔍 COMPOFF_REGULARIZATION: Shift type '{shift_type}' (code: '{shift_code}') does not qualify for comp-off on {work_date}")
                 return
 
             # Check if punch record has both in and out times
             if not punch_record.punch_in or not punch_record.punch_out:
-                print(f"⚠️ COMPOFF_REGULARIZATION: Cannot generate comp-off - incomplete punch record for {work_date}")
                 return
-
-            print(f"✅ COMPOFF_REGULARIZATION: Date {work_date} qualifies for comp-off (shift_type: {shift_type}, shift_code: {shift_code})")
 
             # Determine work_type for comp-off request
             if shift_type in ["PH", "Public Holiday"] or shift_code in ["PH", "Public Holiday"]:
@@ -1163,83 +1086,50 @@ class RegularizationService(BaseService[RegularizationRequest]):
             )
 
             if compoff_request:
-                print(f"✅ COMPOFF_REGULARIZATION: Successfully created comp-off credit request {compoff_request.id} for regularization on {work_date}")
+                pass # Successfully created comp-off credit request
             else:
-                print(f"ℹ️ COMPOFF_REGULARIZATION: Comp-off credit request not created (employee may not be eligible due to grade or hours worked)")
+                pass # Comp-off credit request not created (employee may not be eligible due to grade or hours worked)
 
         except Exception as e:
             # Log error but don't fail the regularization approval
-            print(f"❌ COMPOFF_REGULARIZATION_ERROR: Failed to generate comp-off for {work_date}: {str(e)}")
             import traceback
             traceback.print_exc()
 
     async def _send_submission_notifications(self, request: RegularizationRequest):
         """Send notifications when regularization is submitted"""
-        print(f"📨 NOTIFY_DEBUG: Starting submission notifications for request {request.id}")
 
         # Get employee and manager details
-        print(f"📨 NOTIFY_DEBUG: Fetching employee details for ID: {request.employee_id}")
         employee_result = await self.db.execute(
             select(Employee).where(Employee.id == request.employee_id)
         )
         employee = employee_result.scalar_one()
-        print(f"📨 NOTIFY_DEBUG: Employee found: {employee.first_name} {employee.last_name}")
 
-        print(f"📨 NOTIFY_DEBUG: Fetching manager details for ID: {request.approver_id}")
         manager_result = await self.db.execute(
             select(Employee).where(Employee.id == request.approver_id)
         )
         manager = manager_result.scalar_one()
-        print(f"📨 NOTIFY_DEBUG: Manager found: {manager.first_name} {manager.last_name}")
 
         employee_name = f"{employee.first_name} {employee.last_name}"
         manager_name = f"{manager.first_name} {manager.last_name}"
-        print(
-            f"📨 NOTIFY_DEBUG: Names prepared - Employee: {employee_name}, Manager: {manager_name}"
-        )
 
         # Send email notification to manager
-        print("📨 NOTIFY_DEBUG: ==================== EMAIL WORKFLOW START ====================")
-        print(f"📨 NOTIFY_DEBUG: Attempting to send email notification to manager...")
-        print(f"📨 NOTIFY_DEBUG: Employee: {employee.first_name} {employee.last_name} ({employee.email})")
-        print(f"📨 NOTIFY_DEBUG: Manager: {manager.first_name} {manager.last_name} ({manager.email})")
-        print(f"📨 NOTIFY_DEBUG: Request ID: {request.id}")
-        print(f"📨 NOTIFY_DEBUG: Request Date: {request.regularization_date}")
-        print(f"📨 NOTIFY_DEBUG: Request Reason: {request.reason_code}")
-
         try:
-            print("📨 NOTIFY_DEBUG: Importing WorkflowEmailService...")
             from src.services.workflow_email_service import WorkflowEmailService
 
-            print("📨 NOTIFY_DEBUG: Creating WorkflowEmailService instance...")
             email_service = WorkflowEmailService(self.db)
 
-            print("📨 NOTIFY_DEBUG: Calling send_regularization_request_submitted...")
             # Pass client_timezone to email service if available
             client_tz = getattr(self, 'client_timezone', None)
             email_result = await email_service.send_regularization_request_submitted(
                 regularization_request=request, employee=employee, manager=manager, client_timezone=client_tz
             )
 
-            print(f"📨 NOTIFY_DEBUG: Email service returned: {email_result}")
-
-            if email_result:
-                print("📨 NOTIFY_DEBUG: ✅ Email notification sent to manager successfully!")
-            else:
-                print("📨 NOTIFY_DEBUG: ❌ Email service returned False - email failed")
-
         except Exception as e:
-            print(f"📨 NOTIFY_DEBUG: ❌ CRITICAL ERROR - Failed to send email notification: {str(e)}")
-            print(f"📨 NOTIFY_DEBUG: Exception type: {type(e).__name__}")
-            import traceback
-            print(f"📨 NOTIFY_DEBUG: Full traceback: {traceback.format_exc()}")
             # Continue with in-app notifications even if email fails
-
-        print("📨 NOTIFY_DEBUG: ==================== EMAIL WORKFLOW END ====================")
+            pass
 
 
         # Notification to employee (Information tab)
-        print("📨 NOTIFY_DEBUG: Creating employee notification...")
         await create_async_notification(
             session=self.db,
             recipient_id=request.employee_id,
@@ -1250,10 +1140,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
             reference_type="regularization_request",
             reference_id=request.id,
         )
-        print("📨 NOTIFY_DEBUG: Employee notification created successfully")
 
         # Notification to manager (Action tab) - simplified to avoid property access issues
-        print("📨 NOTIFY_DEBUG: Creating manager notification...")
         # Format reason code properly
         reason_code = request.reason_code
         if hasattr(reason_code, 'value'):
@@ -1262,7 +1150,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
             reason_text = reason_code.name.replace("_", " ").title()
         else:
             reason_text = str(reason_code).split('.')[-1].replace("_", " ").title()
-        print(f"📨 NOTIFY_DEBUG: Reason text: {reason_text}")
         await create_async_notification(
             session=self.db,
             recipient_id=request.approver_id,
@@ -1276,14 +1163,9 @@ class RegularizationService(BaseService[RegularizationRequest]):
             reference_id=request.id,
             approval_request_id=request.approval_request_id,
         )
-        print("📨 NOTIFY_DEBUG: Manager notification created successfully")
-        print("📨 NOTIFY_DEBUG: All submission notifications completed!")
 
     async def _send_approval_notifications(self, request: RegularizationRequest):
         """Send notifications when regularization is approved"""
-        print("🎉 APPROVAL_DEBUG: ==================== APPROVAL NOTIFICATION START ====================")
-        print(f"🎉 APPROVAL_DEBUG: Sending approval notifications for request {request.id}")
-
         # Get employee and manager details with relationships preloaded
         from sqlalchemy.orm import selectinload
 
@@ -1298,9 +1180,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
         manager = manager_result.scalar_one()
         manager_name = f"{manager.first_name} {manager.last_name}"
 
-        print(f"🎉 APPROVAL_DEBUG: Employee: {employee.first_name} {employee.last_name} ({employee.email})")
-        print(f"🎉 APPROVAL_DEBUG: Manager: {manager.first_name} {manager.last_name} ({manager.email})")
-
         # Notification to employee (Information tab)
         await create_async_notification(
             session=self.db,
@@ -1314,7 +1193,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
         )
 
         # Send email notification to employee
-        print("🎉 APPROVAL_DEBUG: Sending email notification to employee...")
         try:
             from src.services.workflow_email_service import WorkflowEmailService
             from src.core.config import get_settings
@@ -1348,10 +1226,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 ),
             }
 
-            print("🎉 APPROVAL_DEBUG: Template data prepared for approval email:")
-            for key, value in template_data.items():
-                print(f"🎉 APPROVAL_DEBUG:   {key}: {value}")
-
             # Send approval email to employee
             email_success = await email_service.send_regularization_approved(
                 regularization_request=request,
@@ -1360,20 +1234,11 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 template_data=template_data
             )
 
-            print(f"🎉 APPROVAL_DEBUG: Approval email sent: {email_success}")
-
         except Exception as e:
-            print(f"🎉 APPROVAL_DEBUG: ❌ Failed to send approval email: {str(e)}")
-            import traceback
-            print(f"🎉 APPROVAL_DEBUG: Full traceback: {traceback.format_exc()}")
-
-        print("🎉 APPROVAL_DEBUG: ==================== APPROVAL NOTIFICATION END ====================")
+            pass
 
     async def _send_rejection_notifications(self, request: RegularizationRequest):
         """Send notifications when regularization is rejected"""
-        print("❌ REJECTION_DEBUG: ==================== REJECTION NOTIFICATION START ====================")
-        print(f"❌ REJECTION_DEBUG: Sending rejection notifications for request {request.id}")
-
         # Get employee and manager details with relationships preloaded
         from sqlalchemy.orm import selectinload
 
@@ -1388,9 +1253,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
         manager = manager_result.scalar_one()
         manager_name = f"{manager.first_name} {manager.last_name}"
 
-        print(f"❌ REJECTION_DEBUG: Employee: {employee.first_name} {employee.last_name} ({employee.email})")
-        print(f"❌ REJECTION_DEBUG: Manager: {manager.first_name} {manager.last_name} ({manager.email})")
-
         # Notification to employee (Information tab)
         await create_async_notification(
             session=self.db,
@@ -1404,7 +1266,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
         )
 
         # Send email notification to employee
-        print("❌ REJECTION_DEBUG: Sending email notification to employee...")
         try:
             from src.services.workflow_email_service import WorkflowEmailService
             from src.core.config import get_settings
@@ -1438,10 +1299,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 ),
             }
 
-            print("❌ REJECTION_DEBUG: Template data prepared for rejection email:")
-            for key, value in template_data.items():
-                print(f"❌ REJECTION_DEBUG:   {key}: {value}")
-
             # Send rejection email to employee
             email_success = await email_service.send_regularization_rejected(
                 regularization_request=request,
@@ -1450,14 +1307,9 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 template_data=template_data
             )
 
-            print(f"❌ REJECTION_DEBUG: Rejection email sent: {email_success}")
-
         except Exception as e:
-            print(f"❌ REJECTION_DEBUG: ❌ Failed to send rejection email: {str(e)}")
             import traceback
-            print(f"❌ REJECTION_DEBUG: Full traceback: {traceback.format_exc()}")
-
-        print("❌ REJECTION_DEBUG: ==================== REJECTION NOTIFICATION END ====================")
+            traceback.print_exc()
 
     async def get_regularization_history(
         self, employee_id: UUID, limit: int = 20, offset: int = 0
@@ -1696,12 +1548,11 @@ class RegularizationService(BaseService[RegularizationRequest]):
             quota = await self.get_or_create_quota(request.employee_id, request.regularization_date)
             quota.regularizations_used += 1
             quota.updated_at = datetime.utcnow()
-            print(f"📊 QUOTA_INCREMENT: Quota incremented for non-grace period request")
         else:
             if request.reason_code == RegularizationReason.CLIENT_HOLIDAY:
-                print(f"📊 QUOTA_INCREMENT: Skipping quota increment for CLIENT_HOLIDAY")
+                pass
             else:
-                print(f"📊 QUOTA_INCREMENT: Skipping quota increment - Grace period active")
+                pass
 
         # Try to generate comp-off credit request if applicable (WO/PH shifts)
         await self._try_generate_compoff_for_regularization(
@@ -1780,9 +1631,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
     async def _send_hr_approval_notifications(self, request: RegularizationRequest, hr_user_id: UUID):
         """Send notifications when regularization is approved by HR"""
-        print("🎉 HR_APPROVAL_DEBUG: ==================== HR APPROVAL NOTIFICATION START ====================")
-        print(f"🎉 HR_APPROVAL_DEBUG: Sending HR approval notifications for request {request.id}")
-
         # Get employee, HR user, original approver, and all HR managers
         employee_result = await self.db.execute(
             select(Employee).where(Employee.id == request.employee_id)
@@ -1803,13 +1651,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
             )
             original_approver = approver_result.scalar_one_or_none()
 
-        print(f"🎉 HR_APPROVAL_DEBUG: Employee: {employee.first_name} {employee.last_name} ({employee.email})")
-        print(f"🎉 HR_APPROVAL_DEBUG: HR User: {hr_user_name} ({hr_user.email})")
-        print(f"🎉 HR_APPROVAL_DEBUG: Original Approver: {original_approver.first_name if original_approver else 'None'}")
-
         # Get all HR managers for email notification
         hr_managers = await self.get_all_hr_managers()
-        print(f"🎉 HR_APPROVAL_DEBUG: Found {len(hr_managers)} HR managers to notify")
 
         # In-app notification to employee
         await create_async_notification(
@@ -1824,7 +1667,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
         )
 
         # Send email notification to employee
-        print("🎉 HR_APPROVAL_DEBUG: Sending email notification to employee...")
         try:
             from src.services.workflow_email_service import WorkflowEmailService
             from src.core.config import get_settings
@@ -1875,8 +1717,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
             if original_approver and original_approver.email and original_approver.id != hr_user_id:
                 cc_employees.append(original_approver)
 
-            print(f"🎉 HR_APPROVAL_DEBUG: CC list: {[e.email for e in cc_employees]}")
-
             # Send approval email to employee with CC to HR and original approver
             email_success = await email_service.email_service.send_workflow_email(
                 template_name="regularization_approved",
@@ -1885,10 +1725,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 cc_employees=cc_employees,
                 manager=hr_user,
             )
-            print(f"🎉 HR_APPROVAL_DEBUG: Employee email sent: {email_success}")
 
             # Send notification emails to all HR managers
-            print(f"🎉 HR_APPROVAL_DEBUG: Sending notification emails to {len(hr_managers)} HR managers...")
             for hr_manager in hr_managers:
                 if not hr_manager.email:
                     continue
@@ -1918,23 +1756,14 @@ class RegularizationService(BaseService[RegularizationRequest]):
                         template_name="hr_regularization_approved_notification.html",
                         template_data=hr_template_data
                     )
-                    print(f"🎉 HR_APPROVAL_DEBUG: Notification email sent to HR manager: {hr_manager.email}")
                 except Exception as e:
-                    print(f"🎉 HR_APPROVAL_DEBUG: Failed to send email to HR manager {hr_manager.email}: {str(e)}")
+                    pass
 
         except Exception as e:
-            print(f"🎉 HR_APPROVAL_DEBUG: ❌ Failed to send approval emails: {str(e)}")
-            import traceback
-            print(f"🎉 HR_APPROVAL_DEBUG: Full traceback: {traceback.format_exc()}")
-
-        print("🎉 HR_APPROVAL_DEBUG: ==================== HR APPROVAL NOTIFICATION END ====================")
+            pass
 
     async def _send_hr_rejection_notifications(self, request: RegularizationRequest, hr_user_id: UUID):
         """Send notifications when regularization is rejected by HR"""
-        print("❌ HR_REJECTION_DEBUG: ==================== HR REJECTION NOTIFICATION START ====================")
-        print(f"❌ HR_REJECTION_DEBUG: Sending HR rejection notifications for request {request.id}")
-
-        # Get employee, HR user, original approver, and all HR managers
         employee_result = await self.db.execute(
             select(Employee).where(Employee.id == request.employee_id)
         )
@@ -1954,13 +1783,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
             )
             original_approver = approver_result.scalar_one_or_none()
 
-        print(f"❌ HR_REJECTION_DEBUG: Employee: {employee.first_name} {employee.last_name} ({employee.email})")
-        print(f"❌ HR_REJECTION_DEBUG: HR User: {hr_user_name} ({hr_user.email})")
-        print(f"❌ HR_REJECTION_DEBUG: Original Approver: {original_approver.first_name if original_approver else 'None'}")
-
         # Get all HR managers for email notification
         hr_managers = await self.get_all_hr_managers()
-        print(f"❌ HR_REJECTION_DEBUG: Found {len(hr_managers)} HR managers to notify")
 
         # In-app notification to employee
         await create_async_notification(
@@ -1975,7 +1799,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
         )
 
         # Send email notification to employee
-        print("❌ HR_REJECTION_DEBUG: Sending email notification to employee...")
         try:
             from src.services.workflow_email_service import WorkflowEmailService
             from src.core.config import get_settings
@@ -2026,8 +1849,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
             if original_approver and original_approver.email and original_approver.id != hr_user_id:
                 cc_employees.append(original_approver)
 
-            print(f"❌ HR_REJECTION_DEBUG: CC list: {[e.email for e in cc_employees]}")
-
             # Send rejection email to employee with CC to HR and original approver
             email_success = await email_service.email_service.send_workflow_email(
                 template_name="regularization_rejected",
@@ -2036,10 +1857,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 cc_employees=cc_employees,
                 manager=hr_user,
             )
-            print(f"❌ HR_REJECTION_DEBUG: Employee email sent: {email_success}")
 
             # Send notification emails to all HR managers
-            print(f"❌ HR_REJECTION_DEBUG: Sending notification emails to {len(hr_managers)} HR managers...")
             for hr_manager in hr_managers:
                 if not hr_manager.email:
                     continue
@@ -2069,16 +1888,11 @@ class RegularizationService(BaseService[RegularizationRequest]):
                         template_name="hr_regularization_rejected_notification.html",
                         template_data=hr_template_data
                     )
-                    print(f"❌ HR_REJECTION_DEBUG: Notification email sent to HR manager: {hr_manager.email}")
                 except Exception as e:
-                    print(f"❌ HR_REJECTION_DEBUG: Failed to send email to HR manager {hr_manager.email}: {str(e)}")
+                    pass
 
         except Exception as e:
-            print(f"❌ HR_REJECTION_DEBUG: ❌ Failed to send rejection emails: {str(e)}")
-            import traceback
-            print(f"❌ HR_REJECTION_DEBUG: Full traceback: {traceback.format_exc()}")
-
-        print("❌ HR_REJECTION_DEBUG: ==================== HR REJECTION NOTIFICATION END ====================")
+            pass
 
 
 # Compatibility function for approval router integration

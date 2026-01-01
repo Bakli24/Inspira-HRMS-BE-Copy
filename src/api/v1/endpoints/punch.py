@@ -17,7 +17,7 @@ from src.core.enums import AuditActionEnum, ModuleEnum
 from src.core.timezone_service import TimezoneService
 from src.db.database import get_async_read_session, get_async_session
 from src.models.employee import Employee
-from src.models.leave import Holiday, LeaveApplication, LeaveStatus, LeaveType
+from src.models.leave import Holiday, HolidayType, LeaveApplication, LeaveStatus, LeaveType
 from src.models.location import Location
 from src.models.notification import NotificationCategory, NotificationPriority, NotificationType
 from src.models.punch import PunchRecord
@@ -60,6 +60,43 @@ async def build_shift_info(
     """Build comprehensive shift information from roster and shift data"""
 
     try:
+        # Check for holiday first - Holiday takes precedence over rostered shifts
+        is_h, h_name = await is_week_off_or_holiday(employee_id, target_date, session)
+        if is_h and h_name and h_name.startswith("Holiday"):
+            # Determine the holiday type (GH or PH) if possible, default to GH
+            actual_name = h_name.replace("Holiday: ", "") if "Holiday: " in h_name else h_name
+            
+            # Fetch the holiday object to get its actual type for branding
+            holiday_res = await session.execute(
+                select(Holiday).where(and_(Holiday.holiday_date == target_date, Holiday.is_active == True))
+            )
+            holiday_obj = holiday_res.scalar_one_or_none()
+            h_type_code = "GH"
+            if holiday_obj:
+                if hasattr(holiday_obj.type, "name"):
+                    h_type_code = holiday_obj.type.name
+                else:
+                    h_type_code = str(holiday_obj.type).split('.')[-1]
+
+            return ShiftInfoResponse(
+                shift_id=None,
+                shift_name=actual_name,
+                shift_code=h_type_code,
+                start_time="00:00",
+                end_time="23:59",
+                duration_hours=0.0,
+                total_work_hours=0.0,
+                is_overnight=False,
+                shift_type=h_type_code,
+                color_code="#e74c3c" if h_type_code == "PH" else "#f39c12", 
+                assigned_from_roster=True,
+                roster_date=target_date,
+                is_week_off=False,
+                is_holiday=True,
+                holiday_name=actual_name,
+                roster_location=None,
+            )
+
         # First, get roster entry for the specific date
         roster_result = await session.execute(
             select(RosterEntry, Shift, Location)
@@ -174,29 +211,33 @@ async def is_week_off_or_holiday(
 
     # Check if it's a holiday
     employee_result = await session.execute(
-        select(Employee, Location)
-        .join(Location, Employee.base_location_id == Location.id, isouter=True)
+        select(Employee)
         .where(Employee.id == employee_id)
     )
-    employee_data = employee_result.first()
+    employee = employee_result.scalar_one_or_none()
 
-    if employee_data:
-        employee, location = employee_data
-        employee_state = location.state if location else None
+    if employee:
+        # Prioritize work_location_id for state detection
+        loc_id = employee.work_location_id or employee.base_location_id
+        employee_state = None
+        if loc_id:
+            loc_res = await session.execute(select(Location.state).where(Location.id == loc_id))
+            employee_state = loc_res.scalar_one_or_none()
 
         # Check for holidays: company-wide (empty state array) or state-specific
         if employee_state:
             # Check for holidays that apply to this state or are company-wide
-            from sqlalchemy.dialects.postgresql import ARRAY
             holiday_query = select(Holiday).where(
                 and_(
                     Holiday.holiday_date == target_date,
                     Holiday.is_active == True,
                     or_(
                         # Company-wide holiday (empty state array)
-                        func.array_length(Holiday.state, 1).is_(None),
-                        # State-specific holiday (employee's state in holiday's state array)
-                        Holiday.state.contains([employee_state])
+                        func.cardinality(Holiday.state) == 0,
+                        # State-specific holiday
+                        Holiday.state.any(employee_state),
+                        # All States tag in array
+                        Holiday.state.any("All States")
                     )
                 )
             )
@@ -206,7 +247,10 @@ async def is_week_off_or_holiday(
                 and_(
                     Holiday.holiday_date == target_date,
                     Holiday.is_active == True,
-                    func.array_length(Holiday.state, 1).is_(None)  # Empty array
+                    or_(
+                        func.cardinality(Holiday.state) == 0,
+                        Holiday.state.any("All States")
+                    )
                 )
             )
 
@@ -545,6 +589,47 @@ async def get_punch_status(
             shift = None
             shift_mapping_id = None
             debug_source = f"fallback to current date due to error: {e}"
+ 
+    # Holiday Override Logic for Punch Status
+    # Check if the calculated shift_date is a holiday
+    is_h, h_name = await is_week_off_or_holiday(current_user.id, shift_date, session)
+    is_actual_holiday = is_h and h_name and h_name.startswith("Holiday")
+    
+    # Pre-emptively fetch shift_info if it's a holiday
+    holiday_shift_info = None
+    if is_actual_holiday:
+        actual_name = h_name.replace("Holiday: ", "") if "Holiday: " in h_name else h_name
+        
+        # Fetch the holiday object to get its actual type for branding
+        holiday_res = await session.execute(
+            select(Holiday).where(and_(Holiday.holiday_date == shift_date, Holiday.is_active == True))
+        )
+        holiday_obj = holiday_res.scalar_one_or_none()
+        h_type_code = "GH"
+        if holiday_obj:
+            if hasattr(holiday_obj.type, "name"):
+                h_type_code = holiday_obj.type.name
+            else:
+                h_type_code = str(holiday_obj.type).split('.')[-1]
+
+        holiday_shift_info = ShiftInfoResponse(
+            shift_id=None,
+            shift_name=actual_name,
+            shift_code=h_type_code,
+            start_time="00:00",
+            end_time="23:59",
+            duration_hours=0.0,
+            total_work_hours=0.0,
+            is_overnight=False,
+            shift_type=h_type_code,
+            color_code="#e74c3c" if h_type_code == "PH" else "#f39c12", 
+            assigned_from_roster=True,
+            roster_date=shift_date,
+            is_week_off=False,
+            is_holiday=True,
+            holiday_name=actual_name,
+            roster_location=None,
+        )
 
     # # print(f"🐛 STATUS DEBUG - Employee: {current_user.employee_id}")
     # # print(f"🐛 Server UTC time: {current_time}")
@@ -553,8 +638,9 @@ async def get_punch_status(
 
     # FIXED: Use the shift object already found by ShiftDateService instead of re-querying
     # This ensures we use the correct shift with proper rollover logic
-    shift_info = None
-    if shift:
+    shift_info = holiday_shift_info # Use holiday info if found
+    
+    if not shift_info and shift:
         # Convert the shift object to ShiftInfoResponse format
         try:
             shift_info = ShiftInfoResponse(
@@ -1558,11 +1644,11 @@ async def punch_out(
                 get_work_type,
             )
 
-            # Check if this qualifies for comp-off (WO and GH shifts from roster, NOT PH)
+            # Check if this qualifies for comp-off (WO shifts or any Holiday)
             is_wo_shift = False
-            is_gh_shift = False  # GH (Gazetted Holiday) eligible for comp-off
+            is_holiday_work = False
 
-            # # print("🚫 COMP_OFF_DEBUG: Checking roster entry for WO/GH shift...")
+            # 1. Roster-based check (primarily for WO shifts)
             roster_result = await session.execute(
                 select(RosterEntry)
                 .where(
@@ -1577,29 +1663,30 @@ async def punch_out(
             roster_entry = roster_result.scalar_one_or_none()
 
             if roster_entry:
-                # Check for WO shift code in roster
                 is_wo_shift = roster_entry.shift_code == "WO"
-                # CHANGED: Only GH (Gazetted Holiday) eligible for comp-off, NOT PH (Public Holiday)
-                is_gh_shift = roster_entry.shift_code in ["GH", "Gazetted Holiday"]
-                # # print(
-                # #     f"🚫 COMP_OFF_DEBUG: Roster found - shift_code: '{roster_entry.shift_code}', is_wo_shift: {is_wo_shift}, is_gh_shift: {is_gh_shift}"
-                # # )
-            # else:
-                # # print(
-                # #     f"🚫 COMP_OFF_DEBUG: ❌ No roster entry found for employee {current_user.employee_id} on {shift_date}"
-                # # )
+                # Check if roster explicitly says it's a holiday (GH/PH)
+                if roster_entry.shift_code in ["GH", "PH", "Gazetted Holiday", "Public Holiday"]:
+                    is_holiday_work = True
 
-            # Determine work type and create comp-off approval request if eligible
-            # print("🚫 COMP_OFF_DEBUG: Final eligibility check:")
-            # print(f"  🚫 is_wo_shift: {is_wo_shift}, is_gh_shift: {is_gh_shift}")
+            # 2. Dynamic holiday check (Backup in case roster has a regular shift on a holiday)
+            if not is_holiday_work:
+                is_h, h_name = await is_week_off_or_holiday(current_user.id, shift_date, session)
+                if is_h and h_name and h_name.startswith("Holiday"):
+                    # Check if it's a mandatory holiday (GH/PH) vs OPTIONAL
+                    h_res = await session.execute(
+                        select(Holiday).where(and_(Holiday.holiday_date == shift_date, Holiday.is_active == True))
+                    )
+                    h_obj = h_res.scalar_one_or_none()
+                    # Only mandatory holidays (not OPTIONAL) qualify for auto-comp-off
+                    if h_obj and h_obj.type != HolidayType.OPTIONAL:
+                        is_holiday_work = True
 
-            # REQUIREMENT: Comp-off ONLY for WO and GH shifts mapped in roster (NOT PH)
+            # REQUIREMENT: Comp-off for WO shifts and ALL holidays (GH/PH)
             if is_wo_shift:
                 work_type = "WO_SHIFT"
                 should_create_compoff = True
-            # CHANGED: Only GH (Gazetted Holiday) eligible for comp-off, NOT PH
-            elif is_gh_shift:
-                work_type = "HOLIDAY"  # GH shift is treated as holiday work type
+            elif is_holiday_work:
+                work_type = "HOLIDAY"
                 should_create_compoff = True
             else:
                 work_type = "REGULAR"
@@ -1639,10 +1726,9 @@ async def punch_out(
 
                     # Add to audit log with specific work type
                     if work_type == "WO_SHIFT":
-                        comp_off_type = "WO shift"
-                    # CHANGED: Only GH eligible for comp-off, not PH
-                    elif work_type == "HOLIDAY":  # This means GH shift was mapped
-                        comp_off_type = "GH shift"
+                        comp_off_type = "week-off shift"
+                    elif work_type == "HOLIDAY":
+                        comp_off_type = "holiday"
                     else:
                         comp_off_type = work_type.lower().replace("_", " ")
 
@@ -1656,10 +1742,9 @@ async def punch_out(
                     # print(f"  🚫 Result ID: {result.id}")
                 else:
                     if work_type == "WO_SHIFT":
-                        comp_off_type = "WO shift"
-                    # CHANGED: Only GH eligible for comp-off, not PH
-                    elif work_type == "HOLIDAY":  # This means GH shift was mapped
-                        comp_off_type = "GH shift"
+                        comp_off_type = "week-off shift"
+                    elif work_type == "HOLIDAY":
+                        comp_off_type = "holiday"
                     else:
                         comp_off_type = work_type.lower().replace("_", " ")
 
@@ -2098,6 +2183,60 @@ async def get_detailed_shift_info(
         shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
             current_user.id, reference_time, session, effective_timezone
         )
+
+    # Calculate timezone-aware shift date using effective timezone
+    effective_tz_obj = TimezoneService.get_timezone_by_name(effective_timezone)
+    employee_local_time = TimezoneService.convert_utc_to_employee_timezone(reference_time, effective_tz_obj)
+    timezone_aware_shift_date = TimezoneService.calculate_timezone_aware_shift_date(
+        reference_time, effective_tz_obj, is_night_shift=shift.is_overnight if shift else False
+    )
+
+    # Holiday Override Logic for Shift Info
+    # Check if the calculated shift_date is a holiday
+    is_h, h_name = await is_week_off_or_holiday(current_user.id, shift_date, session)
+    if is_h and h_name and h_name.startswith("Holiday"):
+        actual_name = h_name.replace("Holiday: ", "") if "Holiday: " in h_name else h_name
+        
+        # Fetch the holiday object to get its actual type for branding
+        holiday_res = await session.execute(
+            select(Holiday).where(and_(Holiday.holiday_date == shift_date, Holiday.is_active == True))
+        )
+        holiday_obj = holiday_res.scalar_one_or_none()
+        h_type_code = "GH"
+        if holiday_obj:
+            if hasattr(holiday_obj.type, "name"):
+                h_type_code = holiday_obj.type.name
+            else:
+                h_type_code = str(holiday_obj.type).split('.')[-1]
+
+        return {
+            "shift_id": None,
+            "shift_name": actual_name,
+            "shift_code": h_type_code,
+            "original_start_time": "00:00",
+            "original_end_time": "23:59",
+            "has_time_restrictions": False,
+            "grace_period_applied": False,
+            "is_non_working_day": True,
+            "is_holiday": True,
+            "holiday_name": actual_name,
+            "message": f"Today is {actual_name} ({h_type_code}). No shift timing restrictions apply.",
+            "source": "holiday",
+            "target_date": target_date.isoformat() if target_date else None,
+            "calculated_shift_date": shift_date.isoformat(),
+            "timezone_aware_shift_date": timezone_aware_shift_date.isoformat(),
+            "timezone_info": {
+                "effective_timezone": effective_timezone,
+                "timezone_name": effective_timezone,
+                "client_timezone": validated_timezone,
+                "employee_timezone": str(employee_timezone),
+            },
+            "debug_info": {
+                "query_type": "holiday_override",
+                "holiday_name": actual_name,
+                "holiday_type": h_type_code
+            }
+        }
 
     # Calculate timezone-aware shift date using effective timezone
     effective_tz_obj = TimezoneService.get_timezone_by_name(effective_timezone)
