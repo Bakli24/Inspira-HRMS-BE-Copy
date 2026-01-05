@@ -25,7 +25,9 @@ from .shift import EmployeeShiftMapping, Shift
 from .workflow_system import ApprovalStep, WorkflowDefinition, WorkflowInstance
 
 from .group_term_insurance import GroupTermInsurance
+from .group_mediclaim_policy import GroupMediclaimPolicy
 from .employee_benefit import EmployeeBenefit
+from .emergency_contact import EmergencyContact
 # Workflow models removed - using lightweight approval.py system instead
 
 __all__ = [
@@ -78,5 +80,7 @@ __all__ = [
     "WorkflowInstance",
     "ApprovalStep",
     "GroupTermInsurance",
+    "GroupMediclaimPolicy",
     "EmployeeBenefit",
+    "EmergencyContact",
 ]

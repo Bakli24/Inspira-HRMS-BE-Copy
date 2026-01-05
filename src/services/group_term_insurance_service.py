@@ -314,6 +314,6 @@ class GroupTermInsuranceService(BaseService[GroupTermInsurance]):
             nominee.active = False
             nominee.updated_at = datetime.utcnow()
             count += 1
-
+            
         await self.db.flush()
         return count

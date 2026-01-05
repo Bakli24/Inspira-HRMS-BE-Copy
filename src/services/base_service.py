@@ -95,9 +95,9 @@ class BaseService(Generic[T]):
 
         # Add timestamps if the model supports them
         if hasattr(self.model_class, "created_at"):
-            filtered_data["created_at"] = datetime.now(timezone.utc)
+            filtered_data["created_at"] = datetime.utcnow()
         if hasattr(self.model_class, "updated_at"):
-            filtered_data["updated_at"] = datetime.now(timezone.utc)
+            filtered_data["updated_at"] = datetime.utcnow()
 
         entity = self.model_class(**filtered_data)
         self.db.add(entity)
@@ -124,7 +124,7 @@ class BaseService(Generic[T]):
 
         # Update timestamp
         if hasattr(entity, "updated_at"):
-            entity.updated_at = datetime.now(timezone.utc)
+            entity.updated_at = datetime.utcnow()
 
         await self.db.flush()
         await self.db.refresh(entity)
@@ -142,7 +142,7 @@ class BaseService(Generic[T]):
 
         # Add updated_at timestamp
         if hasattr(self.model_class, "updated_at"):
-            update_data["updated_at"] = datetime.now(timezone.utc)
+            update_data["updated_at"] = datetime.utcnow()
 
         result = await self.db.execute(
             update(self.model_class).where(and_(*conditions)).values(**update_data)
@@ -232,9 +232,9 @@ class BaseService(Generic[T]):
         if hasattr(entity, "is_active"):
             entity.is_active = False
         if hasattr(entity, "archived_at"):
-            entity.archived_at = datetime.now(timezone.utc)
+            entity.archived_at = datetime.utcnow()
         if hasattr(entity, "updated_at"):
-            entity.updated_at = datetime.now(timezone.utc)
+            entity.updated_at = datetime.utcnow()
 
         await self.db.flush()
         return True

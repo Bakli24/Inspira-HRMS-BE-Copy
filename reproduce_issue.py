@@ -1,27 +1,38 @@
-import sys
-import os
-import asyncio
-from fastapi.openapi.utils import get_openapi
+import requests
+import json
 
-# Add the current directory to sys.path
-sys.path.append(os.getcwd())
+def test_emergency_contact_creation():
+    url = 'http://localhost:8000/api/v1/emergency-contacts/employee/67ff24dd-302a-4cf6-84de-51629645992f'
+    headers = {
+        'accept': 'application/json',
+        'Content-Type': 'application/json'
+    }
+    data = {
+        "emergency_contact_name": "Hariyappa Poojari",
+        "emergency_contact_phone": "+919987233867",
+        "emergency_contact_relation": "Father"
+    }
 
-from src.main import app
-
-def generate_schema():
+    print(f"Sending request to {url}...")
     try:
-        schema = get_openapi(
-            title=app.title,
-            version=app.version,
-            openapi_version=app.openapi_version,
-            description=app.description,
-            routes=app.routes,
-        )
-        print("Schema generated successfully")
+        response = requests.post(url, headers=headers, data=json.dumps(data))
+        print(f"Status Code: {response.status_code}")
+        print("Response Body:")
+        print(json.dumps(response.json(), indent=2))
+        
+        if response.status_code in [200, 201]:
+            resp_json = response.json()
+            if (resp_json.get('contact_name') == "Hariyappa Poojari" and 
+                resp_json.get('mobile_number') == "+919987233867" and
+                resp_json.get('relation') == "Father"):
+                print("\nSUCCESS: All fields mapped correctly!")
+            else:
+                print("\nFAILURE: Fields did NOT map correctly.")
+        else:
+            print(f"\nFAILURE: Received unexpected status code {response.status_code}")
+            
     except Exception as e:
-        print(f"Error generating schema: {e}")
-        import traceback
-        traceback.print_exc()
+        print(f"An error occurred: {e}")
 
 if __name__ == "__main__":
-    generate_schema()
+    test_emergency_contact_creation()

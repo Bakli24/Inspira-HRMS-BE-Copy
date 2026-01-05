@@ -130,6 +130,28 @@
                 </div>
 
                 <div class="nav-group">
+                    <div class="nav-group-title" role="heading" aria-level="2">Employee Benefit</div>
+                    <a href="/admin/group-term-insurance"
+                        class="nav-item {% if active_page == 'group-term-insurance' %}active{% endif %}" {% if
+                        active_page=='group-term-insurance' %}aria-current="page" {% endif %}>
+                        <i class="fas fa-shield-alt" aria-hidden="true"></i>
+                        <span>Employee Group Term Insurance</span>
+                    </a>
+                    <a href="/admin/group-mediclaim-policy"
+                        class="nav-item {% if active_page == 'group-mediclaim-policy' %}active{% endif %}" {% if
+                        active_page=='group-mediclaim-policy' %}aria-current="page" {% endif %}>
+                        <i class="fas fa-notes-medical" aria-hidden="true"></i>
+                        <span>Group Mediclaim Policy</span>
+                    </a>
+                    <a href="/admin/employee-benefits"
+                        class="nav-item {% if active_page == 'employee-benefits' %}active{% endif %}" {% if
+                        active_page=='employee-benefits' %}aria-current="page" {% endif %}>
+                        <i class="fas fa-sliders-h" aria-hidden="true"></i>
+                        <span>Benefits Configuration</span>
+                    </a>
+                </div>
+
+                <div class="nav-group">
                     <div class="nav-group-title" role="heading" aria-level="2">Organization</div>
                     <a href="/admin/departments" class="nav-item {% if active_page == 'departments' %}active{% endif %}"
                         {% if active_page=='departments' %}aria-current="page" {% endif %}>

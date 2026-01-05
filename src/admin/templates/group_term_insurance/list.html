@@ -6,47 +6,391 @@
 {% block extra_head %}
 <link rel="stylesheet" href="/admin/static/css/components/pagination.css">
 <style>
-    .nominee-row {
-        background-color: var(--bg-subtle);
-        display: none;
+    /* Page Header */
+    .page-header {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 2rem;
+        align-items: start;
+        margin-bottom: 2rem;
+        padding-bottom: 1.5rem;
+        border-bottom: 1px solid var(--border-default);
     }
-    .nominee-row.expanded {
-        display: table-row;
+
+    .header-content {
+        min-width: 0;
     }
-    .nominee-details-container {
-        padding: 1rem 2rem;
+
+    .page-title {
+        font-size: 1.875rem;
+        font-weight: 700;
+        margin: 0 0 0.5rem 0;
+        color: var(--text-primary);
     }
-    .nominee-card {
+
+    .page-subtitle {
+        color: var(--text-secondary);
+        margin: 0;
+        font-size: 0.875rem;
+    }
+
+    /* List Card */
+    .list-card {
         background: var(--bg-surface);
         border: 1px solid var(--border-default);
         border-radius: 8px;
-        padding: 0.75rem 1rem;
-        margin-bottom: 0.5rem;
+        overflow: hidden;
+    }
+
+    .list-header {
+        background: var(--bg-subtle);
+        border-bottom: 1px solid var(--border-default);
+        padding: 1.5rem;
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 2rem;
+        align-items: start;
+    }
+
+    .header-info {
+        min-width: 0;
+    }
+
+    .list-title {
+        font-size: 1.25rem;
+        font-weight: 600;
+        margin: 0 0 0.25rem 0;
+        color: var(--text-primary);
+    }
+
+    .list-subtitle {
+        margin: 0;
+        font-size: 0.875rem;
+        color: var(--text-secondary);
+    }
+
+    .header-controls {
         display: flex;
+        gap: 0.75rem;
+        flex-shrink: 0;
+    }
+
+    .search-form {
+        display: flex;
+        gap: 0.75rem;
         align-items: center;
-        gap: 1rem;
+    }
+
+    .search-input,
+    .filter-select {
+        padding: 0.5rem 0.75rem;
+        border: 1px solid var(--border-default);
+        border-radius: 6px;
+        background: var(--bg-surface);
+        color: var(--text-primary);
         font-size: 0.875rem;
     }
-    .nominee-card:last-child {
-        margin-bottom: 0;
+
+    .search-input {
+        width: 250px;
     }
-    .expand-btn {
-        background: none;
-        border: none;
+
+    .filter-select {
+        width: 150px;
+    }
+
+    .search-input:focus,
+    .filter-select:focus {
+        outline: none;
+        border-color: var(--color-primary);
+        box-shadow: 0 0 0 3px var(--color-primary-alpha);
+    }
+
+    /* Data Table */
+    .table-container {
+        overflow-x: auto;
+    }
+
+    .data-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.875rem;
+    }
+
+    .data-table th {
+        background: var(--bg-subtle);
+        color: var(--text-secondary);
+        font-weight: 600;
+        padding: 0.75rem 1rem;
+        text-align: left;
+        border-bottom: 1px solid var(--border-default);
+        font-size: 0.8125rem;
+        text-transform: uppercase;
+        letter-spacing: 0.025em;
+        white-space: nowrap;
+    }
+
+    .data-table td {
+        padding: 1rem;
+        border-bottom: 1px solid var(--border-default);
+        color: var(--text-primary);
+        vertical-align: middle;
+    }
+
+    .data-table tr:hover {
+        background: var(--bg-subtle);
+    }
+
+    /* User Info */
+    .user-info {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+    }
+
+    .user-avatar {
+        width: 32px;
+        height: 32px;
+        background: var(--color-primary);
+        color: white;
+        border-radius: 6px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.8rem;
+        font-weight: bold;
+        flex-shrink: 0;
+    }
+
+    .user-details {
+        min-width: 0;
+    }
+
+    .user-name {
+        font-weight: 500;
+        color: var(--text-primary);
+        margin-bottom: 0.125rem;
+    }
+
+    .user-email {
+        font-size: 0.8125rem;
+        color: var(--text-secondary);
+        margin-bottom: 0.25rem;
+    }
+
+    /* Badges */
+    .code-badge {
+        background: var(--bg-subtle);
+        color: var(--color-primary);
+        padding: 0.25rem 0.5rem;
+        border-radius: 4px;
+        font-family: var(--font-mono);
+        font-size: 0.8125rem;
+        border: 1px solid var(--border-default);
+    }
+
+    .status-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.25rem 0.75rem;
+        border-radius: 12px;
+        font-size: 0.75rem;
+        font-weight: 500;
+        background: var(--info-bg);
+        color: var(--info-text);
+    }
+
+    .text-muted {
+        color: var(--text-secondary);
+        font-style: italic;
+    }
+
+    .align-middle {
+        vertical-align: middle !important;
+    }
+
+    /* Empty State */
+    .empty-state {
+        text-align: center;
+        color: var(--text-secondary);
+    }
+
+    .empty-content {
+        padding: 3rem 2rem;
+    }
+
+    .empty-icon {
+        font-size: 3rem;
+        margin-bottom: 1rem;
+        opacity: 0.5;
+    }
+
+    .empty-title {
+        font-size: 1.25rem;
+        font-weight: 600;
+        margin: 0 0 0.5rem 0;
+        color: var(--text-primary);
+    }
+
+    /* Modal Styles */
+    .custom-modal {
+        display: none;
+        position: fixed;
+        z-index: 9999;
+        /* High z-index to cover everything including sidebar */
+        left: 0;
+        top: 0;
+        width: 100vw;
+        /* Use viewport width */
+        height: 100vh;
+        /* Use viewport height */
+        background-color: rgba(0, 0, 0, 0.5);
+        backdrop-filter: blur(5px);
+        /* Add blur effect */
+        align-items: center;
+        justify-content: center;
+    }
+
+    .custom-modal.show {
+        display: flex !important;
+        /* Force flex display for centering */
+    }
+
+    .custom-modal-content {
+        background-color: var(--bg-surface);
+        border-radius: 8px;
+        width: 100%;
+        max-width: 500px;
+        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        border: 1px solid var(--border-default);
+    }
+
+    .custom-modal-header {
+        padding: 1.5rem;
+        border-bottom: 1px solid var(--border-default);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+
+    .custom-modal-header h3 {
+        margin: 0;
+        font-size: 1.25rem;
+        color: var(--text-primary);
+    }
+
+    .close-modal {
+        font-size: 1.5rem;
         cursor: pointer;
         color: var(--text-secondary);
-        transition: transform 0.2s;
     }
-    .expand-btn.rotated {
-        transform: rotate(180deg);
+
+    .custom-modal-body {
+        padding: 1.5rem;
     }
-    .nominee-info-item {
+
+    .form-group {
+        margin-bottom: 1.5rem;
+    }
+
+    .form-group label {
+        display: block;
+        margin-bottom: 0.5rem;
+        font-weight: 500;
+        color: var(--text-primary);
+    }
+
+    .date-range-inputs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1rem;
+    }
+
+    .input-group label {
+        font-size: 0.875rem;
+        color: var(--text-secondary);
+        margin-bottom: 0.25rem;
+    }
+
+    .form-control {
+        width: 100%;
+        padding: 0.5rem;
+        border: 1px solid var(--border-default);
+        border-radius: 4px;
+        background: var(--bg-surface);
+        color: var(--text-primary);
+    }
+
+    .radio-group {
+        display: flex;
+        gap: 1.5rem;
+    }
+
+    .radio-label {
         display: flex;
         align-items: center;
         gap: 0.5rem;
+        cursor: pointer;
+        font-weight: normal !important;
     }
-    .nominee-info-separator {
-        color: var(--border-default);
+
+    .modal-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 1rem;
+        margin-top: 2rem;
+    }
+
+    .btn-primary,
+    .btn-secondary {
+        padding: 0.5rem 1rem;
+        border-radius: 4px;
+        cursor: pointer;
+        font-weight: 500;
+        border: none;
+    }
+
+    .btn-primary {
+        background: var(--color-primary);
+        color: white;
+    }
+
+    .btn-secondary {
+        background: var(--bg-subtle);
+        color: var(--text-primary);
+        border: 1px solid var(--border-default);
+    }
+
+    .header-actions {
+        display: flex;
+        gap: 0.75rem;
+        flex-shrink: 0;
+    }
+
+    .action-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.5rem 1rem;
+        border-radius: 6px;
+        text-decoration: none;
+        font-size: 0.875rem;
+        font-weight: 500;
+        transition: all 0.2s ease;
+        border: none;
+        cursor: pointer;
+    }
+
+    .action-btn.primary {
+        background: var(--color-primary);
+        color: white;
+        border: 1px solid var(--color-primary);
+    }
+
+    .action-btn.primary:hover {
+        background: var(--color-primary-dark);
+        border-color: var(--color-primary-dark);
     }
 </style>
 {% endblock %}
@@ -56,6 +400,59 @@
     <div class="header-content">
         <h2 class="page-title">Group Term Insurance</h2>
         <p class="page-subtitle">Manage employee insurance and nominee details</p>
+    </div>
+    <div class="header-actions">
+        <button type="button" class="action-btn primary" onclick="openExportModal()">
+            <i class="fas fa-file-excel"></i>
+            Export to Excel
+        </button>
+    </div>
+</div>
+
+<!-- Export Modal -->
+<div id="exportModal" class="custom-modal">
+    <div class="custom-modal-content">
+        <div class="custom-modal-header">
+            <h3>Export to Excel</h3>
+            <span class="close-modal" onclick="closeExportModal()">&times;</span>
+        </div>
+        <div class="custom-modal-body">
+            <form id="exportForm">
+                <div class="form-group">
+                    <label>Date Range (Optional)</label>
+                    <div class="date-range-inputs">
+                        <div class="input-group">
+                            <label for="fromDate">From</label>
+                            <input type="date" id="fromDate" name="from_date" class="form-control">
+                        </div>
+                        <div class="input-group">
+                            <label for="toDate">To</label>
+                            <input type="date" id="toDate" name="to_date" class="form-control">
+                        </div>
+                    </div>
+                    <small class="text-muted">Filters by insurance record creation date</small>
+                </div>
+
+                <div class="form-group">
+                    <label>Status</label>
+                    <div class="radio-group">
+                        <label class="radio-label">
+                            <input type="radio" name="status" value="active" checked>
+                            Active Only
+                        </label>
+                        <label class="radio-label">
+                            <input type="radio" name="status" value="all">
+                            All (Active & Inactive)
+                        </label>
+                    </div>
+                </div>
+
+                <div class="modal-actions">
+                    <button type="button" class="btn-secondary" onclick="closeExportModal()">Cancel</button>
+                    <button type="button" class="btn-primary" onclick="submitExport()">Export</button>
+                </div>
+            </form>
+        </div>
     </div>
 </div>
 
@@ -67,18 +464,14 @@
         </div>
         <div class="header-controls">
             <form method="get" class="search-form" id="filter-form">
-                <input type="text"
-                       class="search-input"
-                       name="search"
-                       value="{{ current_search }}"
-                       placeholder="Search employees..."
-                       id="search-input">
+                <input type="text" class="search-input" name="search" value="{{ current_search }}"
+                    placeholder="Search employees..." id="search-input">
                 <select class="filter-select" name="department_id" onchange="this.form.submit()">
                     <option value="">All Departments</option>
                     {% for dept in departments %}
-                        <option value="{{ dept.id }}" {% if current_department_id == dept.id|string %}selected{% endif %}>
-                            {{ dept.name }}
-                        </option>
+                    <option value="{{ dept.id }}" {% if current_department_id==dept.id|string %}selected{% endif %}>
+                        {{ dept.name }}
+                    </option>
                     {% endfor %}
                 </select>
                 <input type="hidden" name="page" value="1">
@@ -90,93 +483,117 @@
         <table class="data-table" id="gti-table">
             <thead>
                 <tr>
+                    <th>Employee</th>
                     <th>Emp ID</th>
-                    <th>Name</th>
-                    <th>Dept</th>
-                    <th>Nominees</th>
-                    <th>Status</th>
-                    <th>Updated</th>
-                    <th>Actions</th>
+                    <th>Nominee Details</th>
+                    <th>Nominee %</th>
+                    <th style="min-width: 120px;">DOB</th>
+                    <th>Age</th>
+                    <th>Sex</th>
+                    <th>DOJ</th>
+                    <th>Grade</th>
+                    <th>Type</th>
+                    <th>Sum Assured</th>
+                    <th>Contact</th>
                 </tr>
             </thead>
             <tbody>
                 {% for item in employees_with_gti %}
                 {% set employee = item.employee %}
                 {% set nominees = item.nominees %}
+                {% set row_count = nominees|length if nominees else 1 %}
+
+                {# First row for this employee #}
                 <tr>
-                    <td>
-                        <span class="code-badge">{{ employee.employee_id }}</span>
-                    </td>
-                    <td>
+                    <td rowspan="{{ row_count }}" class="align-middle">
                         <div class="user-info">
-                            <div class="user-avatar">
-                                {{ employee.first_name[0] }}{{ employee.last_name[0] }}
-                            </div>
+
                             <div class="user-details">
                                 <div class="user-name">{{ employee.full_name }}</div>
+                                <div class="user-email">{{ employee.email }}</div>
                             </div>
                         </div>
                     </td>
+                    <td rowspan="{{ row_count }}" class="align-middle">
+                        <span class="code-badge">{{ employee.employee_id }}</span>
+                    </td>
+
+                    {# If nominees exist, show first nominee details #}
+                    {% if nominees %}
+                    {% set first_nominee = nominees[0] %}
                     <td>
-                        {% if employee.department %}
-                            <span class="department-name">{{ employee.department.name }}</span>
+                        <div class="user-details">
+                            <div class="user-name">{{ first_nominee.dependant_name }}</div>
+                            <div class="user-email">{{ first_nominee.relation }}</div>
+                        </div>
+                    </td>
+                    <td><span class="status-badge">{{ first_nominee.nominee_percentage }}%</span></td>
+                    <td>{{ first_nominee.date_of_birth.strftime('%d-%m-%Y') }}</td>
+                    <td>{{ first_nominee.age }}</td>
+                    <td>{{ first_nominee.gender }}</td>
+                    {% else %}
+                    {# Empty cells if no nominees #}
+                    <td class="text-muted">-</td>
+                    <td class="text-muted">-</td>
+                    <td class="text-muted">-</td>
+                    <td class="text-muted">-</td>
+                    <td class="text-muted">-</td>
+                    {% endif %}
+
+                    <td rowspan="{{ row_count }}" class="align-middle">
+                        {{ employee.date_joined.strftime('%d/%m/%Y') }}
+                    </td>
+                    <td rowspan="{{ row_count }}" class="align-middle">
+                        {% if employee.grade %}
+                        <span class="code-badge">{{ employee.grade.code }}</span>
                         {% else %}
-                            <span class="text-muted">-</span>
+                        -
                         {% endif %}
                     </td>
-                    <td>{{ item.nominee_count }}</td>
-                    <td>
-                        {% if item.status == 'Active' %}
-                            <span class="status-badge active">Active</span>
-                        {% else %}
-                            <span class="status-badge inactive">Pending</span>
-                        {% endif %}
+                    <td rowspan="{{ row_count }}" class="align-middle">GTL</td>
+                    <td rowspan="{{ row_count }}" class="align-middle">
+                        <strong>{{ "{:,.0f}".format(item.sum_assured) }}</strong>
                     </td>
+
+                    {% if nominees %}
                     <td>
-                        {% if item.updated_at %}
-                            {{ item.updated_at.strftime('%d-%m-%Y') }}
-                        {% else %}
-                            -
-                        {% endif %}
+                        <div class="user-details">
+                            <div class="user-name">{{ first_nominee.mobile_no or '-' }}</div>
+                            <div class="user-email">{{ first_nominee.email_id or '-' }}</div>
+                        </div>
                     </td>
-                    <td>
-                        <button class="expand-btn" onclick="toggleNominees('{{ employee.id }}', this)">
-                            <i class="fas fa-chevron-down"></i>
-                        </button>
-                    </td>
+                    {% else %}
+                    <td class="text-muted">-</td>
+                    {% endif %}
                 </tr>
-                <!-- Expandable Row -->
-                <tr id="nominees-{{ employee.id }}" class="nominee-row">
-                    <td colspan="7">
-                        <div class="nominee-details-container">
-                            <h4 style="margin-top: 0; margin-bottom: 0.5rem; font-size: 0.9rem; color: var(--text-secondary);">Nominee Details</h4>
-                            {% if nominees %}
-                                {% for nominee in nominees %}
-                                <div class="nominee-card">
-                                    <span style="font-weight: 500;">{{ nominee.dependant_name }} ({{ nominee.relation }})</span>
-                                    <span class="nominee-info-separator">|</span>
-                                    <span>{{ nominee.nominee_percentage }}%</span>
-                                    <span class="nominee-info-separator">|</span>
-                                    <span>DOB: {{ nominee.date_of_birth.strftime('%d-%m-%Y') }}</span>
-                                    <span class="nominee-info-separator">|</span>
-                                    <span>Age: {{ nominee.age }}</span>
-                                    <span class="nominee-info-separator">|</span>
-                                    <span>{{ nominee.gender }}</span>
-                                    {% if nominee.mobile_no %}
-                                    <span class="nominee-info-separator">|</span>
-                                    <span class="nominee-info-item"><i class="fas fa-phone-alt" style="color: var(--color-danger);"></i> {{ nominee.mobile_no }}</span>
-                                    {% endif %}
-                                </div>
-                                {% endfor %}
-                            {% else %}
-                                <div class="text-muted">No nominees added.</div>
-                            {% endif %}
+
+                {# Remaining nominees rows #}
+                {% if nominees and nominees|length > 1 %}
+                {% for nominee in nominees[1:] %}
+                <tr>
+                    <td>
+                        <div class="user-details">
+                            <div class="user-name">{{ nominee.dependant_name }}</div>
+                            <div class="user-email">{{ nominee.relation }}</div>
+                        </div>
+                    </td>
+                    <td><span class="status-badge">{{ nominee.nominee_percentage }}%</span></td>
+                    <td>{{ nominee.date_of_birth.strftime('%d-%m-%Y') }}</td>
+                    <td>{{ nominee.age }}</td>
+                    <td>{{ nominee.gender }}</td>
+                    <td>
+                        <div class="user-details">
+                            <div class="user-name">{{ nominee.mobile_no or '-' }}</div>
+                            <div class="user-email">{{ nominee.email_id or '-' }}</div>
                         </div>
                     </td>
                 </tr>
+                {% endfor %}
+                {% endif %}
+
                 {% else %}
                 <tr>
-                    <td colspan="7" class="empty-state">
+                    <td colspan="12" class="empty-state">
                         <div class="empty-content">
                             <i class="fas fa-users empty-icon"></i>
                             <h4 class="empty-title">No Employees Found</h4>
@@ -194,37 +611,55 @@
 </div>
 
 <script>
-function toggleNominees(empId, btn) {
-    const row = document.getElementById(`nominees-${empId}`);
-    row.classList.toggle('expanded');
-    btn.classList.toggle('rotated');
-    
-    // Change icon
-    const icon = btn.querySelector('i');
-    if (row.classList.contains('expanded')) {
-        icon.classList.remove('fa-chevron-down');
-        icon.classList.add('fa-chevron-up');
-    } else {
-        icon.classList.remove('fa-chevron-up');
-        icon.classList.add('fa-chevron-down');
+    // Search functionality
+    document.addEventListener('DOMContentLoaded', function () {
+        const searchInput = document.querySelector('input[name="search"]');
+        const searchForm = document.querySelector('.search-form');
+
+        if (searchInput && searchForm) {
+            let searchTimeout;
+
+            searchInput.addEventListener('input', function () {
+                clearTimeout(searchTimeout);
+                searchTimeout = setTimeout(() => {
+                    searchForm.submit();
+                }, 500);
+            });
+        }
+    });
+
+    // Export Modal functionality
+    const exportModal = document.getElementById('exportModal');
+
+    function openExportModal() {
+        exportModal.classList.add('show');
     }
-}
 
-// Search functionality
-document.addEventListener('DOMContentLoaded', function() {
-    const searchInput = document.querySelector('input[name="search"]');
-    const searchForm = document.querySelector('.search-form');
-
-    if (searchInput && searchForm) {
-        let searchTimeout;
-
-        searchInput.addEventListener('input', function() {
-            clearTimeout(searchTimeout);
-            searchTimeout = setTimeout(() => {
-                searchForm.submit();
-            }, 500);
-        });
+    function closeExportModal() {
+        exportModal.classList.remove('show');
     }
-});
+
+    // Close modal when clicking outside
+    window.onclick = function (event) {
+        if (event.target == exportModal) {
+            closeExportModal();
+        }
+    }
+
+    function submitExport() {
+        const form = document.getElementById('exportForm');
+        const formData = new FormData(form);
+        const params = new URLSearchParams();
+
+        for (const [key, value] of formData.entries()) {
+            if (value) {
+                params.append(key, value);
+            }
+        }
+
+        // Trigger download
+        window.location.href = `/admin/group-term-insurance/export?${params.toString()}`;
+        closeExportModal();
+    }
 </script>
 {% endblock %}

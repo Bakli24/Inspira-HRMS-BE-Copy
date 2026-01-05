@@ -16,3 +16,5 @@ Examples:
   alembic upgrade head → python -m alembic upgrade head
 
 Always ensure environment activation happens first.
+
+If you are unable to run any Terminal command ask the user to run after 1 try 
