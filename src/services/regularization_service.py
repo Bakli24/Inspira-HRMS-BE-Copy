@@ -139,7 +139,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
                     RosterEntry.employee_id == employee_id,
                     RosterEntry.roster_date >= start_date,
                     RosterEntry.roster_date <= end_date,
-                    RosterEntry.is_processed,
                 )
             )
             .order_by(RosterEntry.roster_date)
@@ -173,29 +172,14 @@ class RegularizationService(BaseService[RegularizationRequest]):
                     leave_dates.add(current_date)
                 current_date += timedelta(days=1)
 
+        # Generate all dates in the range
         eligible_days = []
-
-        # Process each roster entry to determine eligible days for regularization
-        # ALL shifts are eligible EXCEPT PH (Public Holiday) and approved leaves
-        for entry in roster_entries:
+        current_date_iter = start_date
+        while current_date_iter <= end_date:
             # Skip if this date has an approved leave
-            if entry.roster_date in leave_dates:
-                continue
-
-            # CHANGED: Exclude ONLY PH (Public Holiday) shifts
-            # All other shifts (WO, GH, regular working shifts, etc.) are eligible for regularization
-            excluded_shift_codes = ["PH", "Public Holiday"]
-
-            # Check if shift is excluded (PH only)
-            is_excluded = False
-            if entry.shift_code and entry.shift_code in excluded_shift_codes:
-                is_excluded = True
-            elif entry.shift and entry.shift.shift_type in ["PH", "Public Holiday"]:
-                is_excluded = True
-
-            # Add to eligible days if not excluded
-            if not is_excluded:
-                eligible_days.append(entry.roster_date)
+            if current_date_iter not in leave_dates:
+                eligible_days.append(current_date_iter)
+            current_date_iter += timedelta(days=1)
 
         return eligible_days
 
@@ -285,8 +269,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
         for work_date in eligible_working_days:
 
             # Check if there's already a pending or approved regularization for this date
-            # For CLIENT_HOLIDAY: Skip if approved (already regularized, shouldn't appear again)
-            # For other types: Skip if pending (can resubmit after rejection)
             existing_request = await self.db.execute(
                 select(RegularizationRequest).where(
                     and_(
@@ -300,14 +282,12 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 )
             )
 
-            # Use first() to handle potential legacy duplicates gracefully
             existing_req = existing_request.scalars().first()
-            if existing_req:
-                # Skip if there's already a pending or approved request
-                # Approved CLIENT_HOLIDAY should not appear in eligible dates
-                continue
+            # Do NOT skip if request exists. We want the frontend to see this date as "rostered"
+            # to avoid the misleading "roster not updated" warning.
+            # We will mark it as already having a request.
 
-            # Check for incomplete punches (order by latest created to get most recent record)
+            # Check for incomplete punches
             result = await self.db.execute(
                 select(PunchRecord).where(
                     and_(PunchRecord.employee_id == employee_id, PunchRecord.date == work_date)
@@ -336,34 +316,32 @@ class RegularizationService(BaseService[RegularizationRequest]):
                         is_low_hours = True
                         missing_fields.append("insufficient_hours")
 
-            if missing_fields or is_low_hours:
-                # Get shift information for this date (order by latest created to get most recent entry)
-                # Use same filters as shift-details endpoint to ensure consistency
-                shift_info = await self.db.execute(
-                    select(RosterEntry)
-                    .options(selectinload(RosterEntry.shift))
-                    .where(
-                        and_(
-                            RosterEntry.employee_id == employee_id,
-                            RosterEntry.roster_date == work_date,
-                            RosterEntry.effective_from <= work_date,
-                            or_(
-                                RosterEntry.effective_to.is_(None),
-                                RosterEntry.effective_to >= work_date,
-                            ),
-                            RosterEntry.is_processed == True,
-                        )
-                    )
-                    .order_by(
-                        RosterEntry.is_manual_override.desc(),
-                        RosterEntry.created_at.desc()
+            # Get shift information for this date
+            shift_info = await self.db.execute(
+                select(RosterEntry)
+                .options(selectinload(RosterEntry.shift))
+                .where(
+                    and_(
+                        RosterEntry.employee_id == employee_id,
+                        RosterEntry.roster_date == work_date,
+                        RosterEntry.effective_from <= work_date,
+                        or_(
+                            RosterEntry.effective_to.is_(None),
+                            RosterEntry.effective_to >= work_date,
+                        ),
                     )
                 )
+                .order_by(
+                    RosterEntry.is_manual_override.desc(),
+                    RosterEntry.created_at.desc()
+                )
+            )
 
-                roster_entry = shift_info.scalars().first()
-                shift_details = None
+            roster_entry = shift_info.scalars().first()
+            shift_details = None
 
-                if roster_entry and roster_entry.shift:
+            if roster_entry:
+                if roster_entry.shift:
                     shift = roster_entry.shift
                     # Calculate end time for overnight shifts
                     if shift.is_overnight:
@@ -392,21 +370,50 @@ class RegularizationService(BaseService[RegularizationRequest]):
                         "is_overnight": shift.is_overnight,
                         "is_end_next_day": is_end_next_day,
                     }
+                else:
+                    # Roster entry exists but no shift object (e.g. WO)
+                    shift_details = {
+                        "shift_name": roster_entry.shift_code or "No Shift",
+                        "shift_code": roster_entry.shift_code or "NA",
+                        "shift_type": "OFF" if roster_entry.is_week_off else "REGULAR",
+                        "start_time": None,
+                        "end_time": None,
+                        "duration_hours": 0,
+                        "is_overnight": False,
+                        "is_end_next_day": False,
+                    }
+            else:
+                # No roster entry for this date (unassigned day)
+                # We still include it as an eligible date for regularization
+                shift_details = {
+                    "shift_name": "No Schedule",
+                    "shift_code": "NA",
+                    "shift_type": "REGULAR",
+                    "start_time": None,
+                    "end_time": None,
+                    "duration_hours": 0,
+                    "is_overnight": False,
+                    "is_end_next_day": False,
+                }
 
-                # Only add to eligible dates if shift information is available
-                # This ensures consistency with shift-details endpoint
-                if shift_details:
-                    eligible_dates.append(
-                        {
-                            "date": work_date,
-                            "missing_fields": missing_fields,
-                            "existing_punch_in": punch_record.punch_in.time() if punch_record and punch_record.punch_in else None,
-                            "existing_punch_out": punch_record.punch_out.time() if punch_record and punch_record.punch_out else None,
-                            "total_working_hours": total_working_hours if punch_record and punch_record.punch_in and punch_record.punch_out else None,
-                            "is_low_hours": is_low_hours,
-                            "shift_info": shift_details,
-                        }
-                    )
+            # Determine if regularization is actually needed
+            needs_reg = len(missing_fields) > 0 or is_low_hours
+
+            # We include ALL rostered dates to prevent the "Roster not updated" warning in frontend
+            eligible_dates.append(
+                {
+                    "date": work_date,
+                    "missing_fields": missing_fields,
+                    "existing_punch_in": punch_record.punch_in.time() if punch_record and punch_record.punch_in else None,
+                    "existing_punch_out": punch_record.punch_out.time() if punch_record and punch_record.punch_out else None,
+                    "total_working_hours": total_working_hours if punch_record and punch_record.punch_in and punch_record.punch_out else None,
+                    "is_low_hours": is_low_hours,
+                    "shift_info": shift_details,
+                    "needs_regularization": needs_reg,
+                    "is_roster_updated": True,
+                    "has_existing_request": bool(existing_req)
+                }
+            )
 
         return eligible_dates
 
@@ -531,33 +538,18 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 {"date": regularization_date.isoformat()},
             )
 
-        # 2. Check if date is within the last 60 days with mapped shifts
+        # 2. Check if date is within the allowed window (60 days, excluding leaves)
         eligible_dates = await self.get_eligible_dates_for_regularization(
             employee_id, current_date, client_timezone
         )
 
-        eligible_date_list = [ed["date"] for ed in eligible_dates]
-        if regularization_date not in eligible_date_list:
-            raise RegularizationError(
-                "ERR_NOT_ELIGIBLE_DATE",
-                f"Date {regularization_date} is not eligible for regularization. All shifts from the last 60 days can be regularized except PH (Public Holiday) shifts and days with approved leaves.",
-                {
-                    "date": regularization_date.isoformat(),
-                    "eligible_dates": [d.isoformat() for d in eligible_date_list],
-                },
-            )
-
-        # 3. Check if there's an incomplete punch for this date
-        incomplete_punch = await self.get_incomplete_punches(employee_id, regularization_date)
-
-        # Allow submission for incomplete punch records OR days with insufficient working hours
         target_date_info = next(
             (ed for ed in eligible_dates if ed["date"] == regularization_date), None
         )
-        if not target_date_info or (not target_date_info["missing_fields"] and not target_date_info.get("is_low_hours", False)):
+        if not target_date_info:
             raise RegularizationError(
-                "ERR_NO_INCOMPLETE_PUNCH",
-                f"No incomplete punch or insufficient working hours found for {regularization_date}. Regularization is only allowed for dates within the last 60 days with mapped shifts (excluding PH) that have incomplete punch records or less than 8 working hours.",
+                "ERR_NOT_ELIGIBLE_DATE",
+                f"Date {regularization_date} is not eligible for regularization. Attendance cannot be regularized for dates with approved leaves or dates beyond the 60-day lookback period.",
                 {"date": regularization_date.isoformat()},
             )
 

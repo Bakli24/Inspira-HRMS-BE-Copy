@@ -1043,7 +1043,8 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                     is_state_match = employee_state and h.state and employee_state in h.state
                     if is_national or is_state_match:
                         is_holiday_for_emp = True
-                        h_type_found = h.type
+                        # Use category (NH/PH) for the label instead of type (FIXED)
+                        h_type_found = h.category
                         break
 
             # NEW LOGIC: Check for special shifts (PH/GH/WO) and if worked
@@ -1082,14 +1083,16 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                     else:
                         attendance_data_map[day_key] = "PH"
                         total_week_off += 1  # PH counts as payable (like week off)
-                elif shift_type == "GH":
-                    # GH: >=4 hours = GW (General Holiday Worked), <4 hours = GH
+                elif shift_type == "GH" or shift_type == "NH":
+                    # GH/NH: >=4 hours = GW/NW (worked), <4 hours = GH/NH
+                    # For NH, we'll use NW (National Holiday Worked)
+                    worked_code = "NW" if shift_type == "NH" else "GW"
                     if hours_worked >= 4.0:
-                        attendance_data_map[day_key] = "GW"
-                        total_present += 1  # GW counts as present
+                        attendance_data_map[day_key] = worked_code
+                        total_present += 1
                     else:
-                        attendance_data_map[day_key] = "GH"
-                        total_week_off += 1  # GH counts as payable (like week off)
+                        attendance_data_map[day_key] = shift_type
+                        total_week_off += 1  # NH/GH counts as payable
                 elif shift_type == "WO":
                     # WO: >=4 hours = WW (Week Off Worked), <4 hours = WO
                     if hours_worked >= 4.0:
@@ -1133,17 +1136,15 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 current_date += timedelta(days=1)
                 continue
 
-            # No punch record found and no roster WO - check if weekend or future date
-            if current_date.weekday() in [5, 6]:  # Saturday=5, Sunday=6
-                attendance_data_map[day_key] = "WO"
-                total_week_off += 1
-            elif current_date > date.today():
-                pass  # Future date - no data yet
-            # No punch record found and no roster - check if future date or mark as absent
+            # No punch record found and no roster WO - check if future date or mark as absent
             if current_date > date.today():  # Future date - no data yet
                 attendance_data_map[day_key] = None  # Use null for future dates (industry standard)
                 # Don't increment absent counter for future dates
-            else:  # Past date with no punch/roster - actual absence (including weekends without roster)
+            else:  # Past date with no punch/roster
+                # If no roster entry exists, we don't assume WO anymore.
+                # It will be marked as "A" (Absent) because there's no proof of WO or Work.
+                # Alternatively, we could use a different code like "NA" or "Empty", 
+                # but "A" is consistent with other past dates without rosters.
                 attendance_data_map[day_key] = "A"
                 total_absent += 1
 

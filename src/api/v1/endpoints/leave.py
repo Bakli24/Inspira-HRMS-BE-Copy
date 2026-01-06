@@ -60,9 +60,12 @@ async def resolve_employee_id(employee_id: str, db: AsyncSession) -> UUID:
 def _format_holiday_response(h: Holiday) -> HolidayResponse:
     """Helper to format a Holiday model to HolidayResponse with robust type mapping"""
     h_type_obj = h.type
-    type_str = ""
+    h_cat_obj = h.category
     
-    # Standardize type string from Enum or DB value
+    type_str = ""
+    cat_str = ""
+    
+    # Standardize string from Enum or DB value
     if hasattr(h_type_obj, "name"):
         type_str = h_type_obj.name.upper()
     elif hasattr(h_type_obj, "value"):
@@ -70,20 +73,28 @@ def _format_holiday_response(h: Holiday) -> HolidayResponse:
     else:
         type_str = str(h_type_obj).split('.')[-1].upper()
 
-    # Derived flags - treat everything except OPTIONAL as mandatory by default
-    is_mandatory = type_str != "OPTIONAL"
+    if hasattr(h_cat_obj, "name"):
+        cat_str = h_cat_obj.name.upper()
+    elif hasattr(h_cat_obj, "value"):
+        cat_str = str(h_cat_obj.value).upper()
+    else:
+        cat_str = str(h_cat_obj).split('.')[-1].upper()
+
+    # Derived flags
+    is_mandatory = type_str == "FIXED"
     is_optional = type_str == "OPTIONAL"
     is_company_wide = not h.state or len(h.state) == 0
     
-    # Frontend normalization: Map mandatory variations to 'ALL' for UI badges
-    display_type = "ALL" if is_mandatory else "OPTIONAL"
+    # Frontend normalization: Map to UI-friendly values
+    display_type = type_str
 
     return HolidayResponse(
         holiday_id=str(h.holiday_id),
         name=h.name,
         description=h.description,
         holiday_date=h.holiday_date,
-        type=display_type,
+        type=h.type,
+        category=h.category,
         state=h.state,
         is_active=h.is_active,
         is_recurring=h.is_recurring,
@@ -96,7 +107,7 @@ def _format_holiday_response(h: Holiday) -> HolidayResponse:
         is_mandatory=is_mandatory,
         is_optional=is_optional,
         is_company_wide=is_company_wide,
-        holiday_type=type_str
+        holiday_type=cat_str # Use category for the 'type' label if needed, or stick to cat_str
     )
 
 
@@ -320,25 +331,7 @@ async def bulk_upload_holidays(
     service = LeaveService(db)
     holidays = await service.bulk_create_holidays(holiday_data, current_user.id)
 
-    return [
-        HolidayResponse(
-            holiday_id=str(holiday.holiday_id),
-            name=holiday.name,
-            description=holiday.description,
-            holiday_date=holiday.holiday_date,
-            type=holiday.type,
-            state=holiday.state,
-            is_active=holiday.is_active,
-            is_recurring=holiday.is_recurring,
-            created_at=holiday.created_at,
-            updated_at=holiday.updated_at,
-            created_by_id=str(holiday.created_by_id) if holiday.created_by_id else None,
-            updated_by_id=str(holiday.updated_by_id) if holiday.updated_by_id else None,
-            state_names=holiday.state,
-            created_by_name=(current_user.full_name if holiday.created_by_id == current_user.id else None),
-        )
-        for holiday in holidays
-    ]
+    return [_format_holiday_response(h) for h in holidays]
 
 
 # Leave Application Endpoints
