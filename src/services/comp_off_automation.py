@@ -93,8 +93,8 @@ class CompOffAutomationService:
                     # Check if employee has WO shift for this date
                     is_wo_shift = self._is_wo_shift(punch_record.employee_id, target_date)
 
-                    # Only process if it's WO shift (comp-off eligibility changed)
-                    if not is_wo_shift:
+                    # Only process if it's a holiday or a WO shift
+                    if not is_holiday and not is_wo_shift:
                         continue
 
                     # Calculate comp-off credits
@@ -410,7 +410,8 @@ class CompOffAutomationService:
                 is_weekend = self._is_weekend(work_date)
                 is_wo_shift = self._is_wo_shift(employee_id, work_date)
 
-                if not is_wo_shift:
+                # Only process if it's a holiday or a WO shift
+                if not is_holiday and not is_wo_shift:
                     continue
 
                 try:

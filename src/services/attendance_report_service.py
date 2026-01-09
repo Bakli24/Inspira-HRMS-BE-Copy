@@ -1074,30 +1074,27 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 punch_record = employee_punches[current_date]
                 hours_worked = float(punch_record.total_hours or 0) if punch_record.punch_in and punch_record.punch_out else 0
 
-                if shift_type == "PH":
-                    # PH: >=4 hours = PW (Public Holiday Worked), <4 hours = PH
-                    # CHANGED: 4 hours is the standard for comp-off and worked status consistency
+                if shift_type in ["PH", "GH"]:
+                    # PH/GH: >=4 hours = PW (Public Holiday Worked), <4 hours = PH/GH
                     if hours_worked >= 4.0:
                         attendance_data_map[day_key] = "PW"
                         total_present += 1  # PW counts as present
                     else:
-                        attendance_data_map[day_key] = "PH"
-                        total_week_off += 1  # PH counts as payable (like week off)
-                elif shift_type == "GH" or shift_type == "NH":
-                    # GH/NH: >=4 hours = GW/NW (worked), <4 hours = GH/NH
-                    # For NH, we'll use NW (National Holiday Worked)
-                    worked_code = "NW" if shift_type == "NH" else "GW"
+                        attendance_data_map[day_key] = shift_type
+                        total_week_off += 1  # PH/GH counts as payable (like week off)
+                elif shift_type == "NH":
+                    # NH: >=4 hours = NW (National Holiday Worked), <4 hours = NH
                     if hours_worked >= 4.0:
-                        attendance_data_map[day_key] = worked_code
+                        attendance_data_map[day_key] = "NW"
                         total_present += 1
                     else:
-                        attendance_data_map[day_key] = shift_type
-                        total_week_off += 1  # NH/GH counts as payable
+                        attendance_data_map[day_key] = "NH"
+                        total_week_off += 1  # NH counts as payable
                 elif shift_type == "WO":
-                    # WO: >=4 hours = WW (Week Off Worked), <4 hours = WO
+                    # WO: >=4 hours = WF (Week Off Worked), <4 hours = WO
                     if hours_worked >= 4.0:
-                        attendance_data_map[day_key] = "WW"
-                        total_present += 1  # WW counts as present
+                        attendance_data_map[day_key] = "WF"
+                        total_present += 1  # WF counts as present
                     else:
                         attendance_data_map[day_key] = "WO"
                         total_week_off += 1

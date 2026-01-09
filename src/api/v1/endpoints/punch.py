@@ -422,6 +422,12 @@ def calculate_attendance_status(
     is_holiday_override = punch_record.is_holiday or (punch_record.punch_in and punch_record.punch_in == punch_record.punch_out)
     
     if is_holiday_override and punch_record.punch_status == "REGULARIZED":
+        if roster_shift_code in ["PH", "GH"]:
+            return "PW"
+        elif roster_shift_code == "NH":
+            return "NW"
+        elif roster_shift_code == "WO":
+            return "WF"
         return "PRESENT"
 
     if hasattr(punch_record, 'regularization_request') and punch_record.regularization_request:
@@ -465,15 +471,27 @@ def calculate_attendance_status(
     if has_complete_punch and punch_record.total_hours is not None:
         total_hours = float(punch_record.total_hours)
 
+        # Check for non-working day work (PW, NW, WF)
+        if total_hours >= 4.0:
+            if roster_shift_code in ["PH", "GH"]:
+                return "PW"
+            elif roster_shift_code == "NH":
+                return "NW"
+            elif roster_shift_code == "WO":
+                return "WF"
+
+        # Regular status
         if total_hours >= 7.0:
             return "PRESENT"
         elif 4.0 <= total_hours < 7.0:
             return "HALF_DAY"
         else:  # < 4 hours
             # If working on WO/PH/GH with <4 hours, keep the day type status
-            if roster_shift_code in ["WO", "PH", "GH"]:
+            if roster_shift_code in ["WO", "PH", "GH", "NH"]:
                 if roster_shift_code == "WO":
                     return "WEEK_OFF"
+                elif roster_shift_code == "NH":
+                    return "NATIONAL_HOLIDAY"
                 elif roster_shift_code == "PH":
                     return "PUBLIC_HOLIDAY"
                 elif roster_shift_code == "GH":
@@ -1894,11 +1912,42 @@ async def get_attendance_history(
     # Create a set of dates with approved leaves
     leave_dates = set()
     for leave_app in approved_leaves:
-        current_date = leave_app.start_date
-        while current_date <= leave_app.end_date:
-            if start_date <= current_date <= end_date:
-                leave_dates.add(current_date)
-            current_date += timedelta(days=1)
+        curr_d = leave_app.start_date
+        while curr_d <= leave_app.end_date:
+            if start_date <= curr_d <= end_date:
+                leave_dates.add(curr_d)
+            curr_d += timedelta(days=1)
+
+    # NEW: Fetch holidays for the date range and employee's location
+    # Get employee state
+    loc_id = current_user.work_location_id or current_user.base_location_id
+    emp_state = None
+    if loc_id:
+        loc_res = await session.execute(select(Location.state).where(Location.id == loc_id))
+        emp_state = loc_res.scalar_one_or_none()
+
+    # Fetch holidays
+    holiday_filters = [
+        and_(
+            Holiday.holiday_date >= start_date,
+            Holiday.holiday_date <= end_date,
+            Holiday.is_active == True
+        )
+    ]
+    if emp_state:
+        holiday_filters.append(
+            or_(
+                func.cardinality(Holiday.state) == 0,
+                Holiday.state.any(emp_state),
+                Holiday.state.any("All States")
+            )
+        )
+    else:
+        holiday_filters.append(func.cardinality(Holiday.state) == 0)
+
+    holiday_query = select(Holiday).where(and_(*holiday_filters))
+    holiday_result = await session.execute(holiday_query)
+    holidays_dict = {h.holiday_date: h for h in holiday_result.scalars().all()}
 
     # Get all unique dates from BOTH roster entries AND punch records
     all_dates = set(roster_entries.keys()) | set(punch_records_dict.keys())
@@ -1917,7 +1966,14 @@ async def get_attendance_history(
         # Get roster entry and punch record for this date
         roster_entry = roster_entries.get(attendance_date)
         punch_record = punch_records_dict.get(attendance_date)
+        # Determine shift code: Roster -> Holiday -> None
         roster_shift_code = roster_entry.shift_code if roster_entry else None
+        
+        # Check if it's a holiday dynamically
+        holiday_obj = holidays_dict.get(attendance_date)
+        if holiday_obj and (not roster_shift_code or roster_shift_code in ["GENERAL", "MORNING", "NOON", "EVENING", "NIGHT"]):
+            # Use holiday category if roster is generic or missing
+            roster_shift_code = holiday_obj.category.value if hasattr(holiday_obj.category, "value") else str(holiday_obj.category)
 
         # Check if user has approved leave for this date
         has_approved_leave = attendance_date in leave_dates
@@ -2220,7 +2276,7 @@ async def get_detailed_shift_info(
             "is_non_working_day": True,
             "is_holiday": True,
             "holiday_name": actual_name,
-            "message": f"Today is {actual_name} ({h_type_code}). No shift timing restrictions apply.",
+            "message": f"Today is {actual_name}. Comp-off credits: ≥ 4h = 0.5, ≥ 8h = 1.0.",
             "source": "holiday",
             "target_date": target_date.isoformat() if target_date else None,
             "calculated_shift_date": shift_date.isoformat(),
@@ -2653,11 +2709,42 @@ async def get_employee_attendance_history(
     # Create a set of dates with approved leaves
     leave_dates = set()
     for leave_app in approved_leaves:
-        current_date = leave_app.start_date
-        while current_date <= leave_app.end_date:
-            if start_date_final <= current_date <= end_date_final:
-                leave_dates.add(current_date)
-            current_date += timedelta(days=1)
+        curr_d = leave_app.start_date
+        while curr_d <= leave_app.end_date:
+            if start_date_final <= curr_d <= end_date_final:
+                leave_dates.add(curr_d)
+            curr_d += timedelta(days=1)
+
+    # NEW: Fetch holidays for the date range and employee's location
+    # Get employee state
+    loc_id = employee.work_location_id or employee.base_location_id
+    emp_state = None
+    if loc_id:
+        loc_res = await session.execute(select(Location.state).where(Location.id == loc_id))
+        emp_state = loc_res.scalar_one_or_none()
+
+    # Fetch holidays
+    holiday_filters = [
+        and_(
+            Holiday.holiday_date >= start_date_final,
+            Holiday.holiday_date <= end_date_final,
+            Holiday.is_active == True
+        )
+    ]
+    if emp_state:
+        holiday_filters.append(
+            or_(
+                func.cardinality(Holiday.state) == 0,
+                Holiday.state.any(emp_state),
+                Holiday.state.any("All States")
+            )
+        )
+    else:
+        holiday_filters.append(func.cardinality(Holiday.state) == 0)
+
+    holiday_query = select(Holiday).where(and_(*holiday_filters))
+    holiday_result = await session.execute(holiday_query)
+    holidays_dict = {h.holiday_date: h for h in holiday_result.scalars().all()}
 
     # Get all unique dates from BOTH roster entries AND punch records
     all_dates = set(roster_entries.keys()) | set(punch_records_dict.keys())
@@ -2675,7 +2762,15 @@ async def get_employee_attendance_history(
         # Get roster entry and punch record for this date
         roster_entry = roster_entries.get(attendance_date)
         punch_record = punch_records_dict.get(attendance_date)
+        
+        # Determine shift code: Roster -> Holiday -> None
         roster_shift_code = roster_entry.shift_code if roster_entry else None
+        
+        # Check if it's a holiday dynamically
+        holiday_obj = holidays_dict.get(attendance_date)
+        if holiday_obj and (not roster_shift_code or roster_shift_code in ["GENERAL", "MORNING", "NOON", "EVENING", "NIGHT"]):
+            # Use holiday category if roster is generic or missing
+            roster_shift_code = holiday_obj.category.value if hasattr(holiday_obj.category, "value") else str(holiday_obj.category)
 
         # Check if user has approved leave for this date
         has_approved_leave = attendance_date in leave_dates
