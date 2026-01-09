@@ -56,6 +56,11 @@ class EligibleDateInfo(BaseModel):
         None, description="Existing punch out time if available"
     )
     shift_info: Optional[ShiftInfo] = Field(None, description="Shift information for this date")
+    needs_regularization: bool = Field(False, description="True if regularization is actually needed")
+    has_existing_request: bool = Field(False, description="True if a request already exists for this date")
+    is_roster_updated: bool = Field(True, description="True if roster is updated for this date")
+    total_working_hours: Optional[float] = Field(None, description="Total working hours for the day")
+    is_low_hours: bool = Field(False, description="True if worked hours are less than 8")
 
 
 class RegularizationQuotaInfo(BaseModel):

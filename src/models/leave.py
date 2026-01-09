@@ -21,11 +21,15 @@ if TYPE_CHECKING:
 class HolidayType(enum.Enum):
     """Holiday type enumeration"""
 
-    ALL = "ALL"  # Mandatory for all employees
-    MANDATORY = "MANDATORY"  # Synonym for ALL/GH
-    OPTIONAL = "OPTIONAL"  # Optional/Floating holiday
+    FIXED = "FIXED"  # Compulsory holiday
+    OPTIONAL = "OPTIONAL"  # Floating/Optional holiday
+
+
+class HolidayCategory(enum.Enum):
+    """Holiday category enumeration"""
+
+    NH = "NH"  # National Holiday
     PH = "PH"  # Public Holiday
-    GH = "GH"  # General Holiday
 
 
 class LeaveStatus(enum.Enum):
@@ -86,9 +90,14 @@ class Holiday(Base):
     # Holiday date
     holiday_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
 
-    # Holiday type
+    # Holiday type (Fixed/Optional)
     type: Mapped[HolidayType] = mapped_column(
-        SQLEnum(HolidayType), nullable=False, default=HolidayType.GH, index=True
+        SQLEnum(HolidayType), nullable=False, default=HolidayType.FIXED, index=True
+    )
+
+    # Holiday category (NH/PH)
+    category: Mapped[HolidayCategory] = mapped_column(
+        SQLEnum(HolidayCategory), nullable=False, default=HolidayCategory.PH, index=True
     )
 
     # State association (list of varchar)

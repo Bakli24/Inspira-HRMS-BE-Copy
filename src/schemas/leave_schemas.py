@@ -3,7 +3,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, validator
 
-from src.models.leave import HolidayType, LeaveStatus
+from src.models.leave import HolidayCategory, HolidayType, LeaveStatus
 
 
 # Base schemas for common fields
@@ -13,27 +13,32 @@ class HolidayBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=100, description="Holiday name")
     description: str | None = Field(None, description="Holiday description")
     holiday_date: date = Field(..., description="Holiday date")
-    type: HolidayType = Field(default=HolidayType.GH, description="Holiday type (GH/PH/OPTIONAL)")
+    type: HolidayType = Field(default=HolidayType.FIXED, description="Holiday type (FIXED/OPTIONAL)")
+    category: HolidayCategory = Field(default=HolidayCategory.PH, description="Holiday category (NH/PH)")
 
     @validator("type", pre=True)
     def validate_holiday_type(cls, v):
         if isinstance(v, str):
             v = v.strip().upper()
-            # Map variations to explicit GH/PH/OPTIONAL
-            mapping = {
-                "MANDATORY": HolidayType.GH,      # Default mandatory to General Holiday
-                "ALL": HolidayType.GH,            # Default all to General Holiday
-                "GH": HolidayType.GH,
-                "PH": HolidayType.PH,
-                "OPTIONAL": HolidayType.OPTIONAL,
-                "PUBLIC": HolidayType.PH,
-                "GAZETTED": HolidayType.GH,
-                "GENERAL": HolidayType.GH,
-                "COMPULSORY": HolidayType.GH,
-                "COMPANY-WIDE": HolidayType.GH
-            }
-            if v in mapping:
-                return mapping[v]
+            if "FIXED" in v or "COMPULSORY" in v:
+                return HolidayType.FIXED
+            if "OPTIONAL" in v or "FLOATING" in v:
+                return HolidayType.OPTIONAL
+            # Default mapping for old values
+            if v in ["GH", "PH", "MANDATORY", "ALL"]:
+                return HolidayType.FIXED
+        return v
+
+    @validator("category", pre=True)
+    def validate_holiday_category(cls, v):
+        if isinstance(v, str):
+            v = v.strip().upper()
+            if "NH" in v or "NATIONAL" in v:
+                return HolidayCategory.NH
+            if "PH" in v or "PUBLIC" in v:
+                return HolidayCategory.PH
+            # Default to PH if unclear
+            return HolidayCategory.PH
         return v
     state: list[str] = Field(default=[], description="State list (empty for company-wide)")
     location_id: str | None = Field(None, description="Optional location ID to derive state from")
@@ -83,6 +88,7 @@ class HolidayUpdate(BaseModel):
     description: str | None = Field(None)
     holiday_date: date | None = Field(None)
     type: HolidayType | None = Field(None)
+    category: HolidayCategory | None = Field(None)
     state: list[str] | None = Field(None)
     is_active: bool | None = Field(None)
     is_recurring: bool | None = Field(None)

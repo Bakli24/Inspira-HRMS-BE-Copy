@@ -79,10 +79,7 @@ async def check_regularization_eligibility(
         # Convert to schema format
         eligible_dates = [
             EligibleDateInfo(
-                date=ed["date"],
-                missing_fields=ed["missing_fields"],
-                existing_punch_in=ed["existing_punch_in"],
-                existing_punch_out=ed["existing_punch_out"],
+                **{k: v for k, v in ed.items() if k != "shift_info"},
                 shift_info=ShiftInfo(**ed["shift_info"]) if ed.get("shift_info") else None,
             )
             for ed in eligible_dates_raw

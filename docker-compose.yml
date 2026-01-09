@@ -17,14 +17,9 @@ services:
     networks:
       - oneinspira-prod
     command: >
-      postgres
-      -c ssl=off
-      -c log_connections=on
-      -c log_disconnections=on
-      -c log_statement='all'
-      -c shared_preload_libraries='pg_stat_statements'
+      postgres -c ssl=off -c log_connections=on -c log_disconnections=on -c log_statement='all' -c shared_preload_libraries='pg_stat_statements'
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER}" ]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -44,7 +39,7 @@ services:
     networks:
       - oneinspira-prod
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      test: [ "CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping" ]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -54,7 +49,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: oneinspira-backend:v25.12.21
+    image: oneinspira-backend:v26.01.07
     container_name: oneinspira-backend-prod
     restart: unless-stopped
     ports:
@@ -72,7 +67,7 @@ services:
       - LOG_LEVEL=info
 
       # Vault configuration for environment variables
-      - VAULT_ADDR=https://vault-server:8200/
+      - VAULT_ADDR=http://vault-server:8200/
       - VAULT_TOKEN=${VAULT_TOKEN}
       - VAULT_SECRET_PATH=secret/oneinspira/backend-UAT
 
@@ -85,12 +80,12 @@ services:
       - PYTHONPATH=/app
 
     volumes:
-      - /home/otlhrms/Project/logs/oneinspira/backend:/app/logs
-      - /home/otlhrms/Project/media:/app/media
+      - ./logs:/app/logs
+      - ./media:/app/media
     working_dir: /app
-    entrypoint: ["/app/entrypoint.sh"]
+    entrypoint: [ "/app/entrypoint.sh" ]
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: [ "CMD", "curl", "-f", "http://localhost:8000/health" ]
       interval: 30s
       timeout: 10s
       retries: 3

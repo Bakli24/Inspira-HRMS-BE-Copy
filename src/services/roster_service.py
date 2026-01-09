@@ -4,14 +4,14 @@ from uuid import UUID
 
 from sqlalchemy import and_, extract, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, aliased
 
 if TYPE_CHECKING:
     from src.models.employee import Employee
 else:
     from src.models.employee import Employee
 from src.models.location import Location
-from src.models.leave import Holiday, HolidayType
+from src.models.leave import Holiday, HolidayCategory, HolidayType
 from src.models.roster import RosterEntry, RosterProcessingLog, RosterStatus, RosterSubmission
 from src.models.shift import Shift
 from src.schemas.roster_schemas import (
@@ -268,19 +268,16 @@ class RosterService(BaseService[RosterSubmission]):
                 if h.type == HolidayType.OPTIONAL:
                     continue
 
-                # Use type directly as GH/PH/OPTIONAL
-                h_type = h.type.value if hasattr(h.type, "value") else str(h.type)
-                if h_type == "OPTIONAL":
-                    # Skip Optional holidays as requested
-                    continue
-
+                # Use category (NH/PH) or name
+                h_cat = h.category.value if hasattr(h.category, "value") else str(h.category)
+                
                 if not h.state or len(h.state) == 0 or "All States" in h.state:
-                    national_holidays[h.holiday_date] = h_type
+                    national_holidays[h.holiday_date] = h_cat
                 else:
                     if h.holiday_date not in regional_holidays:
                         regional_holidays[h.holiday_date] = {}
                     for s in h.state:
-                        regional_holidays[h.holiday_date][s] = h_type
+                        regional_holidays[h.holiday_date][s] = h_cat
 
             # 3. Fetch all employees in the roster to get their locations/states
             employee_ids_str = list(set(
@@ -341,11 +338,14 @@ class RosterService(BaseService[RosterSubmission]):
                         day_field = f"day_{days_from_start}"
                         shift_code = row_data.get(day_field, "").strip()
 
-                        # Check for holiday immutability
+                        # Check for holiday immutability with correct priority (Work > Base)
                         employee_state = None
                         target_emp = employees_map.get(employee_id)
-                        if target_emp and target_emp.work_location:
-                            employee_state = target_emp.work_location.state
+                        if target_emp:
+                            # Prioritize work_location (deputed) over base_location (registered)
+                            loc = target_emp.work_location or target_emp.base_location
+                            if loc:
+                                employee_state = loc.state
 
                         h_type_for_emp = None
                         if current_date in national_holidays:
@@ -369,7 +369,7 @@ class RosterService(BaseService[RosterSubmission]):
                             # Always set is_week_off = False - roster data is the source of truth
                             # Only shift_code determines the actual schedule, not automatic weekend detection
                             is_week_off = False  # Always False - roster data is authoritative
-                            is_holiday = shift_code in ["Holiday", "PH", "GH"]
+                            is_holiday = shift_code in ["Holiday", "PH", "GH", "NH"]
 
                             # DISABLED: Week-off config validation - data stored as-is
                             # Special case: if no explicit shift is assigned but it's a configured week-off day,
@@ -1700,10 +1700,14 @@ class RosterService(BaseService[RosterSubmission]):
         end_date = date(year, month, 20)
 
         # Get employee's state for holiday filtering
+        # Get employee state with priority: work_location -> base_location
+        LocationWork = aliased(Location)
+        LocationBase = aliased(Location)
         emp_state_query = (
-            select(Location.state)
+            select(func.coalesce(LocationWork.state, LocationBase.state))
             .select_from(Employee)
-            .join(Location, Employee.work_location_id == Location.id)
+            .outerjoin(LocationWork, Employee.work_location_id == LocationWork.id)
+            .outerjoin(LocationBase, Employee.base_location_id == LocationBase.id)
             .where(Employee.id == employee_id)
         )
         emp_state_result = await self.db.execute(emp_state_query)
@@ -1732,12 +1736,12 @@ class RosterService(BaseService[RosterSubmission]):
             is_state_match = employee_state and h.state and employee_state in h.state
             
             if is_national or is_state_match:
-                # Use type directly
-                h_type_str = h.type.value if hasattr(h.type, "value") else str(h.type)
+                # Use category NH/PH
+                h_cat_str = h.category.value if hasattr(h.category, "value") else str(h.category)
                 
                 holiday_lookup[h.holiday_date] = {
                     "name": h.name,
-                    "type": h_type_str
+                    "type": h_cat_str
                 }
 
         # Get all roster entries for this period
@@ -1819,7 +1823,7 @@ class RosterService(BaseService[RosterSubmission]):
             else:
                 # No roster entry - Still check for holidays
                 is_holiday = current_date in holiday_lookup
-                is_week_off = current_date.weekday() in [5, 6]  # Sat, Sun as default WO if no roster
+                is_week_off = False  # Removed default Sat/Sun WO logic
                 
                 shift_code = None
                 shift_name = "No Schedule"
@@ -1828,9 +1832,6 @@ class RosterService(BaseService[RosterSubmission]):
                     h_info = holiday_lookup[current_date]
                     shift_code = h_info["type"]
                     shift_name = h_info["name"]
-                elif is_week_off:
-                    shift_code = "WO"
-                    shift_name = "Weekly Off"
 
                 # No roster entry
                 schedule.append({
@@ -1844,7 +1845,7 @@ class RosterService(BaseService[RosterSubmission]):
                     "shift_timings": None,
                     "is_week_off": is_week_off,
                     "is_holiday": is_holiday,
-                    "is_working_day": not (is_week_off or is_holiday),
+                    "is_working_day": False, # Never a working day if not assigned and not holiday
                     "can_edit": current_date >= date.today(),
                     "assigned_by": None,
                     "assigned_at": None,

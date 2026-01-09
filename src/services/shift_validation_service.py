@@ -63,7 +63,7 @@ class ShiftValidationService:
         if shift.code in cls.NON_WORK_SHIFTS or shift.name in cls.NON_WORK_SHIFTS:
             return (
                 ShiftValidationResult.NON_WORKING_DAY_ALLOWED,
-                f"Working on {shift.code} (non-working day). Comp-off credits: 4-8 hours = 0.5 credit, 8+ hours = 1.0 credit.",
+                "Working on a non-working day. Comp-off credits: ≥ 4h = 0.5, ≥ 8h = 1.0.",
                 None,
                 None,
             )
@@ -120,7 +120,7 @@ class ShiftValidationService:
         if shift.code in cls.NON_WORK_SHIFTS or shift.name in cls.NON_WORK_SHIFTS:
             return (
                 ShiftValidationResult.NON_WORKING_DAY_ALLOWED,
-                f"Working on {shift.code} (non-working day). Comp-off credits: 4-8 hours = 0.5 credit, 8+ hours = 1.0 credit.",
+                "Working on a non-working day. Comp-off credits: ≥ 4h = 0.5, ≥ 8h = 1.0.",
                 None,
                 None,
             )
@@ -459,7 +459,7 @@ class ShiftValidationService:
                 "has_time_restrictions": False,
                 "grace_period_applied": False,
                 "is_non_working_day": True,
-                "message": f"This is a non-working day ({shift.code}). You can punch in/out to earn comp-off credits: 4-8 hours = 0.5 credit, 8+ hours = 1.0 credit.",
+                "message": "This is a non-working day. You can punch in/out to earn comp-off credits: ≥ 4h = 0.5, ≥ 8h = 1.0.",
                 "comp_off_info": {
                     "description": "Comp-off credit calculation",
                     "rules": [

@@ -246,7 +246,7 @@ async def validate_roster_data(
                     empty_shift_fields.append(field_name)
                 else:
                     shift_code = str(shift_value).strip()
-                    if shift_code and shift_code not in valid_shift_codes and shift_code not in ["WO", "Holiday", "PH", "GH"]:
+                    if shift_code and shift_code not in valid_shift_codes and shift_code not in ["WO", "Holiday", "PH", "GH", "NH"]:
                         shift_errors.append(f"Invalid shift code '{shift_code}' in {field_name}")
                         invalid_shifts.add(shift_code)
 
@@ -822,24 +822,32 @@ async def get_holidays_for_roster(
             next_month = date(year, month + 1, 1)
             conditions.append(Holiday.holiday_date < next_month)
 
-    # Automatic state filtering for non-admin users
+    # Determine filtering context
     query_state = None
-    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
-        # Determine user's state
-        loc_id = current_user.work_location_id or current_user.base_location_id
-        if loc_id:
-            loc_res = await db.execute(select(Location.state).where(Location.id == loc_id))
+
+    if location_id:
+        # Explicit location requested (usually by Admin/Manager)
+        loc_res = await db.execute(select(Location.state).where(Location.id == location_id))
+        query_state = loc_res.scalar_one_or_none()
+    elif not (current_user.is_hr or current_user.is_admin or current_user.is_manager):
+        # Regular user: Determine state from profile (Work > Base)
+        target_loc_id = current_user.work_location_id or current_user.base_location_id
+        if target_loc_id:
+            loc_res = await db.execute(select(Location.state).where(Location.id == target_loc_id))
             query_state = loc_res.scalar_one_or_none()
-    
+        else:
+            # NO profile location: Strictly limit to National holidays only
+            conditions.append(func.cardinality(Holiday.state) == 0)
+
+    # Apply state filter if determined (either via explicit param or user profile)
     if query_state:
-        # Show only national + matching state holidays
+        # Show matching state + National holidays
         conditions.append(or_(
             func.cardinality(Holiday.state) == 0,
             Holiday.state.any(query_state)
         ))
-    else:
-        # For HR/Admin/Manager without specific location context, show all active
-        conditions.append(Holiday.is_active == True)
+    # Note: If regular user had no location, we already added cardinality filter.
+    # If Admin/HR had no location_id param, they see everything (no state filter added).
 
     # Execute query
     query = select(Holiday).where(and_(*conditions)).order_by(Holiday.holiday_date)
@@ -881,6 +889,8 @@ async def get_holidays_for_roster(
                 "days_text": days_text,
                 "description": holiday.description,
                 "is_recurring": holiday.is_recurring,
+                "category": str(holiday.category.name if hasattr(holiday.category, "name") else holiday.category).upper(),
+                "state": holiday.state,
             }
         )
 
