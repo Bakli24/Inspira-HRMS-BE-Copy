@@ -247,47 +247,59 @@ async def export_group_mediclaim_policy(
                         break
         
         nominees = gmc_map.get(employee.id, [])
+        has_dependant = len(nominees) > 0
         
-        base_data = {
-            "Employee ID": employee.employee_id,
-            "Employee Name": employee.full_name,
-            "Employee Email": employee.email,
-            "DOJ": employee.date_joined,
-            "Grade": employee.grade.code if employee.grade else "-",
-            "Type": "GMC",
-            "Sum Assured": sum_assured,
-            "Employee Status": "InActive" if employee.status == EmployeeStatusEnum.TERMINATED else "Active",
-            "Last Working day": employee.termination_date,
-        }
+        # Calculate employee age for Self row
+        emp_age = "-"
+        if employee.date_of_birth:
+            today = date.today()
+            emp_age = today.year - employee.date_of_birth.year - ((today.month, today.day) < (employee.date_of_birth.month, employee.date_of_birth.day))
 
-        if nominees:
-            for nominee in nominees:
-                row = base_data.copy()
-                # Status column
-                
-                row.update({
-                    "Nominee Name": nominee.dependant_name,
-                    "Nominee Relation": nominee.relation,
-                    "Nominee DOB": nominee.date_of_birth,
-                    "Nominee Age": nominee.age,
-                    "Nominee Sex": nominee.gender,
-                    "Nominee Mobile": nominee.mobile_no,
-                    "Nominee Email": nominee.email_id,
-                })
-                export_data.append(row)
-        else:
-            row = base_data.copy()
-            
-            row.update({
-                "Nominee Name": "-",
-                "Nominee Relation": "-",
-                "Nominee DOB": "-",
-                "Nominee Age": "-",
-                "Nominee Sex": "-",
-                "Nominee Mobile": "-",
-                "Nominee Email": "-",
+        # Base attributes common to mapping
+        emp_status = "InActive" if employee.status == EmployeeStatusEnum.TERMINATED else "Active"
+        
+        # 1. Create Self Row
+        export_data.append({
+            "Employee ID": employee.employee_id,
+            "Employee name / Dependant name": employee.full_name,
+            "Employee/ Dependant": "Employee",
+            "Relation": "Self",
+            "Nominee DOB": employee.date_of_birth.strftime("%d-%m-%Y") if employee.date_of_birth else "-",
+            "Nominee Age": emp_age,
+            "Nominee Sex": employee.gender.value if employee.gender else "-",
+            "DOJ": employee.date_joined.strftime("%d-%m-%Y") if employee.date_joined else "-",
+            "Employee Email": employee.email,
+            "Nominee Email": employee.email,
+            "Grade": employee.grade.code if employee.grade else "-",
+            "Nominee Mobile": employee.mobile,
+            "Sum Assured": sum_assured,
+            "Added Dependant": has_dependant,
+            "Type": "GMC",
+            "Employee Status": emp_status,
+            "Last Working day": employee.termination_date.strftime("%d-%m-%Y") if employee.termination_date else "-",
+        })
+
+        # 2. Create Nominee Rows
+        for nominee in nominees:
+            export_data.append({
+                "Employee ID": employee.employee_id,
+                "Employee name / Dependant name": nominee.dependant_name,
+                "Employee/ Dependant": "Dependent",
+                "Relation": nominee.relation,
+                "Nominee DOB": nominee.date_of_birth.strftime("%d-%m-%Y") if nominee.date_of_birth else "-",
+                "Nominee Age": nominee.age,
+                "Nominee Sex": nominee.gender,
+                "DOJ": employee.date_joined.strftime("%d-%m-%Y") if employee.date_joined else "-",
+                "Employee Email": employee.email,
+                "Nominee Email": nominee.email_id,
+                "Grade": employee.grade.code if employee.grade else "-",
+                "Nominee Mobile": nominee.mobile_no,
+                "Sum Assured": 0,
+                "Added Dependant": True,
+                "Type": "GMC",
+                "Employee Status": emp_status,
+                "Last Working day": employee.termination_date.strftime("%d-%m-%Y") if employee.termination_date else "-",
             })
-            export_data.append(row)
 
     # 5. Create DataFrame and Export
     df = pd.DataFrame(export_data)

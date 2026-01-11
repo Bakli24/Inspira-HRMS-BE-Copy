@@ -168,8 +168,6 @@ class GroupTermInsuranceService(BaseService[GroupTermInsurance]):
         # 8. Count Validations
         if counts["Spouse"] > 1:
             errors.append("Maximum 1 spouse allowed.")
-        if counts["Child"] > 2:
-            errors.append("Maximum 2 children allowed.")
         if counts["Father"] > 1:
             errors.append("Maximum 1 Father allowed.")
         if counts["Mother"] > 1:
