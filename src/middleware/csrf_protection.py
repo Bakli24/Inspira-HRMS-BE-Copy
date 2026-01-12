@@ -119,8 +119,31 @@ class CSRFProtectionMiddleware(BaseHTTPMiddleware):
 
         # Get token from header
         header_token = request.headers.get(self.csrf_header_name)
+        
+        # If not in header, try to get from form data
         if not header_token:
-            raise HTTPException(status_code=403, detail="CSRF token missing from request header")
+            try:
+                # Read body and restore it immediately so form() can read it
+                body = await request.body()
+                
+                async def receive_body():
+                    return {"type": "http.request", "body": body, "more_body": False}
+                
+                request._receive = receive_body
+                
+                # Now parse form
+                form = await request.form()
+                header_token = form.get("csrf_token")
+                
+                # Restore body again for the next handler/endpoint
+                request._receive = receive_body
+                
+            except Exception:
+                # If content type is not form data or other error, ignore
+                pass
+
+        if not header_token:
+            raise HTTPException(status_code=403, detail="CSRF token missing from request header or form")
 
         # Get token from cookie
         cookie_token = request.cookies.get(self.csrf_cookie_name)

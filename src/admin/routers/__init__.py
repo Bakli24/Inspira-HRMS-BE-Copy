@@ -18,6 +18,9 @@ from .rosters import router as rosters_router
 from .shifts import router as shifts_router
 from .tasks import router as tasks_router
 from .workflows import router as workflows_router
+from .group_term_insurance import router as group_term_insurance_router
+from .group_mediclaim_policy import router as group_mediclaim_policy_router
+from .employee_benefits import router as employee_benefits_router
 
 # Create main admin router
 admin_router = APIRouter(prefix="/admin")
@@ -39,6 +42,21 @@ admin_router.include_router(shifts_router, prefix="/shifts", tags=["shifts"])
 admin_router.include_router(rosters_router, prefix="/rosters", tags=["rosters"])
 admin_router.include_router(leaves_router, prefix="/leaves", tags=["leaves"])
 admin_router.include_router(tasks_router, prefix="/tasks", tags=["tasks"])
+admin_router.include_router(
+    group_term_insurance_router,
+    prefix="/group-term-insurance",
+    tags=["group-term-insurance"],
+)
+admin_router.include_router(
+    group_mediclaim_policy_router,
+    prefix="/group-mediclaim-policy",
+    tags=["group-mediclaim-policy"],
+)
+admin_router.include_router(
+    employee_benefits_router,
+    prefix="/employee-benefits",
+    tags=["employee-benefits"],
+)
 admin_router.include_router(audit_router, tags=["audit"])
 admin_router.include_router(api_router, prefix="/api", tags=["api"])
 

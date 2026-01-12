@@ -299,6 +299,15 @@ class Employee(Base):
         passive_deletes=True,
     )
 
+    # Emergency Contact relationship
+    emergency_contacts = relationship(
+        "EmergencyContact",
+        back_populates="employee",
+        lazy="select",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
     # Leave relationships
     leave_balances = relationship(
         "LeaveBalance",

@@ -27,6 +27,7 @@ from src.models import (
     rbac,
     roster,
     shift,
+    group_term_insurance,
 )
 
 settings = get_settings()
