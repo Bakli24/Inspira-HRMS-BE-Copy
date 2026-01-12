@@ -20,8 +20,10 @@ class AttendanceType(str, Enum):
     HALF_DAY_PRESENT = "0.5P/0.5A"  # Half Day Present
     APPROVED_LEAVE = "L"  # Approved Leave
     PUBLIC_HOLIDAY = "PH"  # Public Holiday
+    GAZETTED_HOLIDAY = "GH"  # Gazetted Holiday
     WEEKLY_OFF = "WO"  # Weekly Off
     COMPENSATORY_OFF = "CO"  # Compensatory Off
+    NATIONAL_HOLIDAY = "NH"  # National Holiday
 
 
 class AttendanceTypeMaster(Base):
@@ -182,6 +184,16 @@ DEFAULT_ATTENDANCE_TYPES = [
         "display_order": 5,
     },
     {
+        "code": "GH",
+        "label": "General Holiday",
+        "description": "General holiday",
+        "is_payable": True,
+        "affects_present_count": False,
+        "fraction": Decimal("1.0"),
+        "color_code": "#e83e8c",
+        "display_order": 5,  # Same level as PH
+    },
+    {
         "code": "WO",
         "label": "Weekly Off",
         "description": "Weekly off day",
@@ -200,5 +212,15 @@ DEFAULT_ATTENDANCE_TYPES = [
         "fraction": Decimal("1.0"),
         "color_code": "#20c997",
         "display_order": 7,
+    },
+    {
+        "code": "NH",
+        "label": "National Holiday",
+        "description": "National holiday",
+        "is_payable": True,
+        "affects_present_count": False,
+        "fraction": Decimal("1.0"),
+        "color_code": "#007bff",
+        "display_order": 5,
     },
 ]

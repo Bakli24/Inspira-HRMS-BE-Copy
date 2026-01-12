@@ -1,19 +1,22 @@
 from datetime import date, datetime, timedelta
+import html
 from uuid import UUID
 
-from sqlalchemy import and_, extract, func, or_, select
+from sqlalchemy import and_, cast, extract, func, or_, select, String
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.models.employee import Employee
 from src.models.leave import (
     Holiday,
+    HolidayCategory,
     HolidayType,
     LeaveApplication,
     LeaveBalance,
     LeaveStatus,
     LeaveType,
 )
+from src.models.location import Location
 from src.schemas.leave_schemas import (
     HolidayCreate,
     HolidayUpdate,
@@ -21,6 +24,7 @@ from src.schemas.leave_schemas import (
     LeaveApplicationCreate,
     LeaveBalanceCreate,
     LeaveBalanceUpdate,
+    HolidayBulkCreate,
 )
 from src.services.base_service import BaseService
 from src.utils.validators import CommonValidators as validate
@@ -28,6 +32,67 @@ from src.utils.validators import CommonValidators as validate
 
 class LeaveService(BaseService[LeaveApplication]):
     """Service layer for leave management operations"""
+
+    # Mapping for Oracle Work Locations to States as per requirements
+    # These are used to resolve "location_id" field in bulk upload if provided as a city name
+    ORACLE_CITY_TO_STATES_MAP = {
+        "EAST SIANG": ["Arunachal Pradesh"],
+        "ITANAGAR": ["Arunachal Pradesh"],
+        "GANGTOK": ["Assam", "Sikkim"],
+        "GUWAHATI": ["Assam", "Sikkim"],
+        "GAYA": ["Bihar", "Jharkhand"],
+        "PATNA": ["Bihar", "Jharkhand"],
+        "RANCHI": ["Bihar", "Jharkhand"],
+        "DEHRADUN": ["Delhi", "Chandigarh", "Haryana", "Uttarakhand"],
+        "JHAJJAR": ["Delhi", "Chandigarh", "Haryana", "Uttarakhand"],
+        "NEW DELHI": ["Delhi", "Chandigarh", "Haryana", "Uttarakhand"],
+        "AHMEDABAD": ["Gujarat"],
+        "JAMMU": ["Jammu and Kashmir"],
+        "KARGIL": ["Jammu and Kashmir"],
+        "KASHMIR": ["Jammu and Kashmir"],
+        "LADAKH": ["Jammu and Kashmir"],
+        "LEH": ["Jammu and Kashmir"],
+        "SRINAGAR": ["Jammu and Kashmir"],
+        "BANGALORE": ["Karnataka"],
+        "KOCHI": ["Kerala"],
+        "TRIVANDRUM": ["Kerala"],
+        "ANDHERI": ["Maharashtra"],
+        "PUNE": ["Maharashtra"],
+        "VASHI": ["Maharashtra"],
+        "IMPHAL": ["Manipur", "Nagaland"],
+        "KOHIMA": ["Manipur", "Nagaland"],
+        "BHUBANESHWAR": ["Odisha"],
+        "JAIPUR": ["Rajasthan"],
+        "JODHPUR": ["Rajasthan"],
+        "CHENNAI": ["Tamil Nadu"],
+        "CHENNAI OFFICE LOCATION": ["Tamil Nadu"],
+        "COIMBATORE": ["Tamil Nadu"],
+        "HYDERABAD": ["Telangana"],
+        "AGRA": ["Uttar Pradesh"],
+        "GORAKHPUR": ["Uttar Pradesh"],
+        "LUCKNOW": ["Uttar Pradesh"],
+        "MEERUT": ["Uttar Pradesh"],
+        "KOLKATA": ["West Bengal"],
+    }
+
+    INDIAN_STATES = [
+        "Arunachal Pradesh", "Assam", "Bihar", "Delhi", "Gujarat",
+        "Jammu and Kashmir", "Karnataka", "Kerala", "Madhya Pradesh",
+        "Maharashtra", "Nagaland", "Manipur", "Odisha", "Punjab", "Rajasthan", 
+        "Tamil Nadu", "Telangana", "Uttar Pradesh", "West Bengal"
+    ]
+
+    STATE_GROUPS = {
+        "DELHI": ["Delhi", "Chandigarh", "Haryana", "Uttarakhand"],
+        "MANIPUR": ["Manipur", "Nagaland"],
+        "ASSAM": ["Assam", "Sikkim"],
+        "BIHAR": ["Bihar", "Jharkhand"],
+    }
+
+    STATE_ALIASES = {
+        "J&K": "Jammu and Kashmir",
+        "JAMMU & KASHMIR": "Jammu and Kashmir",
+    }
 
     def __init__(self, db: AsyncSession):
         super().__init__(db, LeaveApplication)
@@ -37,8 +102,8 @@ class LeaveService(BaseService[LeaveApplication]):
     async def create_holiday(self, holiday_data: HolidayCreate, created_by_id: UUID) -> Holiday:
         """Create a new holiday"""
         holiday = Holiday(
-            name=holiday_data.name,
-            description=holiday_data.description,
+            name=html.unescape(holiday_data.name),
+            description=html.unescape(holiday_data.description) if holiday_data.description else None,
             holiday_date=holiday_data.holiday_date,
             type=holiday_data.type,
             state=holiday_data.state,  # Use state array instead of location_id
@@ -51,6 +116,142 @@ class LeaveService(BaseService[LeaveApplication]):
         await self.db.commit()
         await self.db.refresh(holiday)
         return holiday
+
+    async def bulk_create_holidays(
+        self, holiday_data: HolidayBulkCreate, created_by_id: UUID
+    ) -> list[Holiday]:
+        """Bulk create or update holidays with city-to-state mapping and state merging"""
+        holidays_processed = []
+        current_year = date.today().year
+
+        # 0. Validate that all holidays are for the current year
+        for data in holiday_data.holidays:
+            # Unescape early
+            data.name = html.unescape(data.name)
+            if data.description:
+                data.description = html.unescape(data.description)
+                
+            if data.holiday_date.year != current_year:
+                raise ValueError(
+                    f"Holiday '{data.name}' date {data.holiday_date} is not in the current year ({current_year}). "
+                    "Holidays can only be uploaded for the present year."
+                )
+
+        # 1. Resolve and Expand States
+        for data in holiday_data.holidays:
+            resolved_states = set()
+            
+            # Combine location_id (if it's a state/city) and state field
+            raw_sources = []
+            if data.location_id:
+                raw_sources.append(data.location_id)
+            if data.state:
+                raw_sources.extend(data.state if isinstance(data.state, list) else [data.state])
+
+            if not raw_sources:
+                # Requirement: If no state mentioned, apply to all Indian states
+                resolved_states.update(self.INDIAN_STATES)
+            else:
+                for source in raw_sources:
+                    if not source: continue
+                    
+                    # Normalize HTML entities and split (handle multiple states in one string)
+                    source_str = str(source).replace('&amp;', '&').replace('&amp', '&')
+                    parts = [p.strip() for p in source_str.replace(',', ';').split(';')]
+                    for part in parts:
+                        p_upper = part.upper()
+                        
+                        # Check for "ALL" or "INDIA"
+                        if p_upper in ["ALL", "INDIA", "PAN INDIA"]:
+                            resolved_states.update(self.INDIAN_STATES)
+                            continue
+
+                        # Check City-to-State Map first
+                        if p_upper in self.ORACLE_CITY_TO_STATES_MAP:
+                            resolved_states.update(self.ORACLE_CITY_TO_STATES_MAP[p_upper])
+                            continue
+
+                        # Check Aliases (e.g., J&K)
+                        if p_upper in self.STATE_ALIASES:
+                            part = self.STATE_ALIASES[p_upper]
+                            p_upper = part.upper()
+                        
+                        # Check Groups
+                        if p_upper in self.STATE_GROUPS:
+                            resolved_states.update(self.STATE_GROUPS[p_upper])
+                        else:
+                            # Validate spelling against recognized Indian states
+                            # Case-insensitive lookup to find canonical name
+                            match = next((s for s in self.INDIAN_STATES if s.upper() == p_upper), None)
+                            if match:
+                                resolved_states.add(match)
+                            else:
+                                raise ValueError(
+                                    f"Unrecognized state or city name: '{part}'. "
+                                    "Please check spelling or use a recognized state name."
+                                )
+
+            # Store resolved/expanded states back
+            data.state = list(resolved_states)
+
+        # 2. Group by Name and Date to handle state merging
+        grouped_holidays = {}
+        for data in holiday_data.holidays:
+            key = (data.name, data.holiday_date)
+            if key not in grouped_holidays:
+                grouped_holidays[key] = data
+            else:
+                # Merge states for duplicates
+                existing = grouped_holidays[key]
+                combined_states = set(existing.state) | set(data.state)
+                existing.state = list(combined_states)
+                # Keep the most "strict" type/category if they differ? 
+                # (User said duplicates have different states, assuming other fields are same)
+
+        # 3. Apply to Database
+        for key, data in grouped_holidays.items():
+            name, h_date = key
+            
+            # Upsert check: name and date
+            existing_query = select(Holiday).where(
+                and_(
+                    Holiday.name == name,
+                    Holiday.holiday_date == h_date
+                )
+            )
+            existing_result = await self.db.execute(existing_query)
+            holiday = existing_result.scalar_one_or_none()
+
+            if holiday:
+                # Update existing
+                holiday.description = html.unescape(data.description) if data.description else None
+                holiday.type = data.type
+                holiday.category = data.category
+                holiday.state = list(set(holiday.state) | set(data.state))
+                holiday.is_active = data.is_active
+                holiday.is_recurring = data.is_recurring
+                holiday.updated_by_id = created_by_id
+            else:
+                # Create new
+                holiday = Holiday(
+                    name=name,
+                    description=data.description,
+                    holiday_date=h_date,
+                    type=data.type,
+                    category=data.category,
+                    state=data.state,
+                    is_active=data.is_active,
+                    is_recurring=data.is_recurring,
+                    created_by_id=created_by_id,
+                )
+                self.db.add(holiday)
+            
+            holidays_processed.append(holiday)
+
+        await self.db.commit()
+        for h in holidays_processed:
+            await self.db.refresh(h)
+        return holidays_processed
 
     async def get_holiday(self, holiday_id: UUID) -> Holiday | None:
         """Get holiday by ID"""
@@ -67,6 +268,7 @@ class LeaveService(BaseService[LeaveApplication]):
         month: int | None = None,
         holiday_type: HolidayType | None = None,
         location_id: UUID | None = None,
+        state: str | None = None,
         is_active: bool | None = None,
         skip: int = 0,
         limit: int = 100,
@@ -86,11 +288,28 @@ class LeaveService(BaseService[LeaveApplication]):
         if holiday_type:
             conditions.append(Holiday.type == holiday_type)
 
-        # Note: Holiday model uses 'state' array field, not location_id
-        # TODO: Implement proper state filtering based on location mapping
+        # Region-based filtering: check if state array contains the specified state
+        query_state = state
+        if not query_state and location_id:
+            # Fetch location state
+            loc_result = await self.db.execute(select(Location.state).where(Location.id == location_id))
+            query_state = loc_result.scalar_one_or_none()
+
+        if query_state:
+            conditions.append(
+                or_(
+                    func.cardinality(Holiday.state) == 0,
+                    Holiday.state.any(query_state)
+                )
+            )
 
         if is_active is not None:
             conditions.append(Holiday.is_active == is_active)
+
+        # Apply state filtering if state is provided
+        # Note: 'state' parameter is not in the method signature but used in get_holidays view
+        # We should use any() for ARRAY filtering in postgres
+        # (Actually Holiday.state.any() is the correct expression for ARRAY columns)
 
         if conditions:
             query = query.where(and_(*conditions))
@@ -109,6 +328,50 @@ class LeaveService(BaseService[LeaveApplication]):
         holidays = result.scalars().all()
 
         return list(holidays), total
+
+    async def get_holidays_for_employee(
+        self, employee_id: UUID, year: int | None = None
+    ) -> list[Holiday]:
+        """Get holidays relevant for a specific employee based on their location state"""
+        # Fetch employee and their locations
+        employee_result = await self.db.execute(
+            select(Employee)
+            .options(
+                selectinload(Employee.base_location),
+                selectinload(Employee.work_location)
+            )
+            .where(Employee.id == employee_id)
+        )
+        employee = employee_result.scalar_one_or_none()
+        if not employee:
+            return []
+
+        # Get state from work_location (Primary) or base_location (Fallback)
+        location = employee.work_location or employee.base_location
+        employee_state = location.state if location else None
+
+        # Build query for national (state is empty) or matching regional holidays
+        conditions = [Holiday.is_active == True]
+        if year:
+            conditions.append(extract("year", Holiday.holiday_date) == year)
+        else:
+            conditions.append(extract("year", Holiday.holiday_date) == date.today().year)
+
+        # Filter: Either state is empty (National) OR state contains employee's state
+        if employee_state:
+            conditions.append(
+                or_(
+                    func.cardinality(Holiday.state) == 0,
+                    Holiday.state.any(employee_state)
+                )
+            )
+        else:
+            # If no state known for employee, only return national holidays
+            conditions.append(func.cardinality(Holiday.state) == 0)
+
+        query = select(Holiday).where(and_(*conditions)).order_by(Holiday.holiday_date)
+        result = await self.db.execute(query)
+        return list(result.scalars().all())
 
     async def update_holiday(
         self, holiday_id: UUID, holiday_data: HolidayUpdate, updated_by_id: UUID
@@ -154,9 +417,20 @@ class LeaveService(BaseService[LeaveApplication]):
             )
         )
 
-        # Note: Holiday model uses 'state' array field for location filtering
-        # For now, return all active holidays
-        # TODO: Implement proper state-based filtering when location is provided
+        # Regional filtering based on employee or location state
+        if location_id:
+            # Fetch location state
+            location_result = await self.db.execute(
+                select(Location.state).where(Location.id == location_id)
+            )
+            loc_state = location_result.scalar_one_or_none()
+            if loc_state:
+                query = query.where(
+                    or_(
+                        func.cardinality(Holiday.state) == 0,
+                        Holiday.state.any(loc_state)
+                    )
+                )
 
         result = await self.db.execute(query.order_by(Holiday.holiday_date))
         return list(result.scalars().all())

@@ -304,6 +304,17 @@ async def update_approval_status(
 
         await handle_regularization(session, data.approval_request_id, new_status, current_user.id, data.comments)
 
+    elif entity_type == "hr_override":
+        from src.services.hr_punch_override_service import HrPunchOverrideService
+
+        override_service = HrPunchOverrideService(session)
+        await override_service.handle_approval_status_change(
+            approval_request_id=data.approval_request_id,
+            new_status=new_status,
+            approver_id=current_user.id,
+            decision_reason=data.comments,
+        )
+
     else:
         raise HTTPException(status_code=400, detail=f"Unknown entity_type: {entity_type}")
 
@@ -402,6 +413,17 @@ async def process_approval_action(
             )
 
             await handle_regularization(session, approval_id, new_status, current_user.id)
+
+        elif entity_type == "hr_override":
+            from src.services.hr_punch_override_service import HrPunchOverrideService
+
+            override_service = HrPunchOverrideService(session)
+            await override_service.handle_approval_status_change(
+                approval_request_id=approval_id,
+                new_status=new_status,
+                approver_id=current_user.id,
+                decision_reason=comments or "Approved via approval modal",
+            )
 
         else:
             # For other entity types, just update status for now

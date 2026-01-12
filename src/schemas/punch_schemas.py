@@ -2,10 +2,11 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, validator
+from src.schemas.regularization_schemas import RegularizationReasonEnum
 
 
 class ShiftInfoResponse(BaseModel):
@@ -27,6 +28,8 @@ class ShiftInfoResponse(BaseModel):
     roster_date: date | None
     is_week_off: bool | None
     roster_location: str | None
+    is_holiday: bool | None = False
+    holiday_name: str | None = None
 
     class Config:
         from_attributes = True
@@ -491,5 +494,120 @@ class UpdatePunchTimesResponse(BaseModel):
                     "reason": "System sync correction",
                     "timestamp": "2025-01-15T20:00:00Z"
                 }
+            }
+        }
+
+
+class HrPunchOverrideRequest(BaseModel):
+    """Schema for HR punch override request (requires manager approval)"""
+
+    proposed_punch_in: datetime | None = Field(
+        None,
+        description="Proposed punch in time (in client timezone or UTC)"
+    )
+    proposed_punch_out: datetime | None = Field(
+        None,
+        description="Proposed punch out time (in client timezone or UTC)"
+    )
+    override_reason: str = Field(
+        ...,
+        description="Reason for the override (required for approval flow)"
+    )
+    reason_code: Optional[RegularizationReasonEnum] = Field(
+        None,
+        description="Standardized reason code (e.g., CLIENT_HOLIDAY)"
+    )
+
+    @validator('override_reason')
+    def validate_reason(cls, v):
+        if not v or len(v.strip()) < 10:
+            raise ValueError('Override reason must be at least 10 characters long')
+        if len(v.strip()) > 500:
+            raise ValueError('Override reason must not exceed 500 characters')
+        return v.strip()
+
+    @validator('proposed_punch_out')
+    def validate_punch_times(cls, v, values):
+        """Validate that punch out is after punch in"""
+        if 'proposed_punch_in' in values and values['proposed_punch_in'] and v:
+            # Convert to naive datetime for comparison if needed
+            punch_in = values['proposed_punch_in']
+            punch_out = v
+
+            # Remove timezone info for comparison
+            if punch_in.tzinfo:
+                punch_in = punch_in.replace(tzinfo=None)
+            if punch_out.tzinfo:
+                punch_out = punch_out.replace(tzinfo=None)
+
+            if punch_out < punch_in:
+                raise ValueError('Proposed punch out time must be after or equal to proposed punch in time')
+        return v
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "proposed_punch_in": "2025-11-27T09:00:00",
+                "proposed_punch_out": "2025-11-27T18:00:00",
+                "override_reason": "Employee forgot to punch in/out. Verified with security logs and CCTV footage."
+            }
+        }
+
+
+class HrPunchOverrideResponse(BaseModel):
+    """Schema for HR punch override response"""
+
+    success: bool
+    message: str
+    approval_request_id: int
+    status: str  # PENDING, APPROVED, REJECTED
+    employee_code: str
+    employee_name: str
+    target_date: str  # ISO format date string
+    approver_id: UUID | None
+    approver_name: str | None
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "success": True,
+                "message": "Override request submitted successfully. Awaiting manager approval.",
+                "approval_request_id": 12345,
+                "status": "PENDING",
+                "employee_code": "IEIPL2416",
+                "employee_name": "John Doe",
+                "target_date": "2025-11-27",
+                "approver_id": "550e8400-e29b-41d4-a716-446655440000",
+                "approver_name": "Jane Smith"
+            }
+        }
+
+
+class HrPunchOverrideApprovalResponse(BaseModel):
+    """Schema for HR punch override approval/rejection response"""
+
+    success: bool
+    message: str
+    approval_request_id: int
+    status: str  # APPROVED or REJECTED
+    employee_code: str
+    target_date: str  # ISO format date string
+    decision_reason: str
+    punch_record_id: UUID | None = Field(
+        None,
+        description="Punch record ID if approved (null if rejected)"
+    )
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "success": True,
+                "message": "Override request approved successfully",
+                "approval_request_id": 12345,
+                "status": "APPROVED",
+                "employee_code": "IEIPL2416",
+                "target_date": "2025-11-27",
+                "decision_reason": "Request verified and approved",
+                "punch_record_id": "550e8400-e29b-41d4-a716-446655440000"
             }
         }

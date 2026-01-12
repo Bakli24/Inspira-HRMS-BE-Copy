@@ -11,9 +11,14 @@ from typing import List, Optional
 from uuid import UUID
 
 from sqlalchemy import and_, select
+from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.models.employee import Employee
+from src.models.location import Location
+from src.models.leave import Holiday, HolidayType
 from src.models.punch import AttendanceRecord, PunchRecord
+from src.models.regularization import RegularizationReason, RegularizationStatus
 from src.services.base_service import BaseService
 from src.utils.validators import CommonValidators as validate
 
@@ -45,6 +50,7 @@ class AttendanceProcessingService(BaseService[AttendanceRecord]):
         # Get all punch records for this employee and date
         query = (
             select(PunchRecord)
+            .options(selectinload(PunchRecord.regularization_request))
             .where(
                 and_(PunchRecord.employee_id == employee_id, PunchRecord.date == attendance_date)
             )
@@ -58,12 +64,36 @@ class AttendanceProcessingService(BaseService[AttendanceRecord]):
         punch_records = result.scalars().all()
 
         if not punch_records:
-            print(f"No punch records found for employee {employee_id} on {attendance_date}")
             return None
-
-        print(
-            f"Processing {len(punch_records)} punch records for {employee_id} on {attendance_date}"
+        # Check if it's a holiday for this employee
+        emp_state_query = (
+            select(Location.state)
+            .select_from(Employee)
+            .join(Location, Employee.work_location_id == Location.id)
+            .where(Employee.id == employee_id)
         )
+        emp_state_result = await self.db.execute(emp_state_query)
+        employee_state = emp_state_result.scalar_one_or_none()
+
+        holiday_query = select(Holiday).where(
+            and_(
+                Holiday.holiday_date == attendance_date,
+                Holiday.is_active == True
+            )
+        )
+        holiday_result = await self.db.execute(holiday_query)
+        day_holidays = holiday_result.scalars().all()
+
+        is_holiday = False
+        for h in day_holidays:
+            # Skip Optional holidays as requested
+            if h.type == HolidayType.OPTIONAL:
+                continue
+            is_national = not h.state or len(h.state) == 0 or "All States" in h.state
+            is_state_match = employee_state and h.state and employee_state in h.state
+            if is_national or is_state_match:
+                is_holiday = True
+                break
 
         # Calculate attendance data from punch records
         first_punch_in = None
@@ -100,11 +130,9 @@ class AttendanceProcessingService(BaseService[AttendanceRecord]):
             existing_record.last_punch_out = last_punch_out
             existing_record.total_hours_worked = total_hours
             existing_record.attendance_status = attendance_status
+            existing_record.is_holiday = is_holiday
             existing_record.updated_at = datetime.now(timezone.utc)
 
-            print(
-                f"Updated attendance record for {employee_id} on {attendance_date}: {attendance_status}"
-            )
             return existing_record
         else:
             # Create new attendance record
@@ -115,12 +143,10 @@ class AttendanceProcessingService(BaseService[AttendanceRecord]):
                 last_punch_out=last_punch_out,
                 total_hours_worked=total_hours,
                 attendance_status=attendance_status,
+                is_holiday=is_holiday,
             )
 
             self.db.add(attendance_record)
-            print(
-                f"Created new attendance record for {employee_id} on {attendance_date}: {attendance_status}"
-            )
             return attendance_record
 
     def _determine_attendance_status(
@@ -139,6 +165,23 @@ class AttendanceProcessingService(BaseService[AttendanceRecord]):
 
         if not punch_records:
             return "ABSENT"
+
+        # PRIORITY 0: CLIENT_HOLIDAY regularization - Always PRESENT regardless of hours
+        # Check if any punch record for this day is marked as a holiday and regularized
+        # OR check if it's linked to an approved CLIENT_HOLIDAY regularization
+        for punch in punch_records:
+            # Reverting to broader check: holiday OR identical in/out times (00:00 to 00:00)
+            is_holiday_override = punch.is_holiday or (punch.punch_in and punch.punch_in == punch.punch_out)
+            
+            if is_holiday_override and punch.punch_status == "REGULARIZED":
+                return "PRESENT"
+
+            if hasattr(punch, 'regularization_request') and punch.regularization_request:
+                reg_request = punch.regularization_request
+                # Check if it's an approved CLIENT_HOLIDAY regularization
+                if (reg_request.reason_code == RegularizationReason.CLIENT_HOLIDAY and
+                    reg_request.status == RegularizationStatus.APPROVED):
+                    return "PRESENT"
 
         # Check if employee punched in at all
         has_punch_in = any(record.punch_in for record in punch_records)
@@ -185,8 +228,6 @@ class AttendanceProcessingService(BaseService[AttendanceRecord]):
             List of processed attendance records
         """
 
-        print(f"Processing attendance for employee {employee_id} from {start_date} to {end_date}")
-
         processed_records = []
         current_date = start_date
 
@@ -205,7 +246,6 @@ class AttendanceProcessingService(BaseService[AttendanceRecord]):
 
             current_date = current_date + timedelta(days=1)
 
-        print(f"Processed {len(processed_records)} attendance records for employee {employee_id}")
         return processed_records
 
     async def _process_all_employees_for_date_internal(
@@ -228,8 +268,6 @@ class AttendanceProcessingService(BaseService[AttendanceRecord]):
         result = await self.db.execute(query)
         employee_ids = result.scalars().all()
 
-        print(f"Processing attendance for {len(employee_ids)} employees on {target_date}")
-
         processed_records = []
         for employee_id in employee_ids:
             attendance_record = await self.process_daily_attendance(employee_id, target_date)
@@ -239,9 +277,6 @@ class AttendanceProcessingService(BaseService[AttendanceRecord]):
 
         await self.db.commit()
 
-        print(
-            f"Successfully processed {len(processed_records)} attendance records for {target_date}"
-        )
         return processed_records
 
     @staticmethod

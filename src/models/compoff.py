@@ -43,7 +43,7 @@ class CompOffBalance(Base):
     This model tracks:
     - Comp-off credits earned from holiday/weekend/WO shift work
     - Credits redemption and balance
-    - Expiry tracking (45-day rule)
+    - Expiry tracking (90-day rule)
     - Automatic calculations
     """
 
@@ -77,7 +77,7 @@ class CompOffBalance(Base):
     # Expiry tracking
     expires_on: Mapped[date] = mapped_column(
         Date, nullable=False, index=True
-    )  # 45 days from earned_date
+    )  # 90 days from earned_date
     is_expired: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
 

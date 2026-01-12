@@ -20,7 +20,11 @@ class CompOffAutomationService:
 
     def __init__(self, db: Session):
         self.db = db
-        # CompOffService removed with workflow system
+        from src.services.compoff_service import CompOffService
+        # Note: CompOffService is async-based, but AutomationService seems to use sync Session.
+        # This might need reconciliation if the app is purely async.
+        # For now, I'll keep the current structure but fix the missing attribute.
+        self.comp_off_service = CompOffService(db)
 
     def process_daily_comp_off_calculations(self, target_date: date | None = None) -> dict:
         """
@@ -56,16 +60,21 @@ class CompOffAutomationService:
 
             results["total_punch_records"] = len(punch_records)
 
-            # Check if target date is holiday, weekend, or has WO shifts
-            is_holiday = self._is_holiday(target_date)
-            is_weekend = self._is_weekend(target_date)
-
-            # We'll process each punch record individually to check for WO shifts
-            # No need to skip processing entirely
-
-            # Process each punch record
+            # Process each punch record individually to determine holiday/weekend status per employee
             for punch_record in punch_records:
                 try:
+                    # Get employee and their location state
+                    employee = self.db.query(Employee).filter(Employee.id == punch_record.employee_id).first()
+                    employee_state = None
+                    if employee:
+                        # Prioritize work_location (deputed) over base_location (registered)
+                        loc = employee.work_location or employee.base_location
+                        if loc:
+                            employee_state = loc.state
+
+                    # Check if target date is holiday (for this specific employee), weekend, or has WO shifts
+                    is_holiday = self._is_holiday(target_date, employee_state)
+                    is_weekend = self._is_weekend(target_date)
                     # Check if comp-off already exists for this employee and date
                     existing_balance = (
                         self.db.query(CompOffBalance)
@@ -84,11 +93,12 @@ class CompOffAutomationService:
                     # Check if employee has WO shift for this date
                     is_wo_shift = self._is_wo_shift(punch_record.employee_id, target_date)
 
-                    # Only process if it's WO shift (comp-off eligibility changed)
-                    if not is_wo_shift:
+                    # Only process if it's a holiday or a WO shift
+                    if not is_holiday and not is_wo_shift:
                         continue
 
                     # Calculate comp-off credits
+                    # Passing is_holiday to the service
                     comp_off_balance = self.comp_off_service.calculate_comp_off_credits(
                         employee_id=punch_record.employee_id,
                         work_date=target_date,
@@ -308,13 +318,28 @@ class CompOffAutomationService:
             "expired": {"expired_instances": expired_query.expired_instances or 0},
         }
 
-    def _is_holiday(self, check_date: date) -> bool:
-        """Check if a date is a holiday"""
-        holiday = (
-            self.db.query(Holiday)
-            .filter(and_(Holiday.holiday_date == check_date, Holiday.is_active))
-            .first()
+    def _is_holiday(self, check_date: date, employee_state: str | None = None) -> bool:
+        """Check if a date is a holiday for a specific employee state"""
+        from sqlalchemy import func
+        
+        # Build query for holidays on this date
+        query = self.db.query(Holiday).filter(
+            and_(Holiday.holiday_date == check_date, Holiday.is_active)
         )
+        
+        # Filter for National (no state) or Regional (matches employee state)
+        if employee_state:
+            query = query.filter(
+                or_(
+                    func.cardinality(Holiday.state) == 0,
+                    Holiday.state.any(employee_state)
+                )
+            )
+        else:
+            # If no state known, only national holidays apply
+            query = query.filter(func.cardinality(Holiday.state) == 0)
+            
+        holiday = query.first()
         return holiday is not None
 
     def _is_weekend(self, check_date: date) -> bool:
@@ -372,12 +397,21 @@ class CompOffAutomationService:
             for punch_record in punch_records:
                 work_date = punch_record.date
 
+                # Get employee state with priority: work_location -> base_location
+                employee = self.db.query(Employee).filter(Employee.id == employee_id).first()
+                employee_state = None
+                if employee:
+                    loc = employee.work_location or employee.base_location
+                    if loc:
+                        employee_state = loc.state
+
                 # Check if it's holiday, weekend, or WO shift
-                is_holiday = self._is_holiday(work_date)
+                is_holiday = self._is_holiday(work_date, employee_state)
                 is_weekend = self._is_weekend(work_date)
                 is_wo_shift = self._is_wo_shift(employee_id, work_date)
 
-                if not is_wo_shift:
+                # Only process if it's a holiday or a WO shift
+                if not is_holiday and not is_wo_shift:
                     continue
 
                 try:

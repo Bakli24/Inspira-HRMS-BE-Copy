@@ -7,6 +7,15 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
+# Fix Debian Trixie repositories to use HTTPS (corporate firewall workaround)
+RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+        sed -i 's|URIs: http://deb.debian.org|URIs: https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources && \
+        sed -i 's|URIs: http://security.debian.org|URIs: https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources; \
+    elif [ -f /etc/apt/sources.list ]; then \
+        sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list && \
+        sed -i 's|http://security.debian.org|https://deb.debian.org|g' /etc/apt/sources.list; \
+    fi
+
 # Install system dependencies needed for building
 RUN apt-get update && apt-get install -y \
     gcc \
@@ -38,6 +47,15 @@ ENV PYTHONUNBUFFERED=1 \
     RELOAD=false \
     LOG_LEVEL=info \
     ENVIRONMENT=production
+
+# Fix Debian Trixie repositories to use HTTPS (corporate firewall workaround)
+RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+        sed -i 's|URIs: http://deb.debian.org|URIs: https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources && \
+        sed -i 's|URIs: http://security.debian.org|URIs: https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources; \
+    elif [ -f /etc/apt/sources.list ]; then \
+        sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list && \
+        sed -i 's|http://security.debian.org|https://deb.debian.org|g' /etc/apt/sources.list; \
+    fi
 
 # Install runtime system dependencies including PostgreSQL client tools
 RUN apt-get update && apt-get install -y \

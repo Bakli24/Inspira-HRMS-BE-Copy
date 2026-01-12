@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi import status as http_status
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.v1.dependencies.auth import (
@@ -13,12 +13,15 @@ from src.api.v1.dependencies.auth import (
 )
 from src.db.database import get_async_session
 from src.models.employee import Employee
-from src.models.leave import HolidayType, LeaveStatus
+from src.models.location import Location
+from src.models.leave import Holiday, HolidayType, LeaveStatus
 from src.schemas.leave_schemas import (  # Holiday schemas; Leave balance schemas
     HolidayCreate,
+    HolidayBulkCreate,
     HolidayListResponse,
     HolidayResponse,
     HolidayUpdate,
+    YearlyHolidaySummary,
     LeaveApplicationApproval,
     LeaveApplicationCreate,
     LeaveApplicationListResponse,
@@ -54,7 +57,61 @@ async def resolve_employee_id(employee_id: str, db: AsyncSession) -> UUID:
 
 
 # Holiday Management Endpoints
-@router.post("/holidays", response_model=HolidayResponse)
+def _format_holiday_response(h: Holiday) -> HolidayResponse:
+    """Helper to format a Holiday model to HolidayResponse with robust type mapping"""
+    h_type_obj = h.type
+    h_cat_obj = h.category
+    
+    type_str = ""
+    cat_str = ""
+    
+    # Standardize string from Enum or DB value
+    if hasattr(h_type_obj, "name"):
+        type_str = h_type_obj.name.upper()
+    elif hasattr(h_type_obj, "value"):
+        type_str = str(h_type_obj.value).upper()
+    else:
+        type_str = str(h_type_obj).split('.')[-1].upper()
+
+    if hasattr(h_cat_obj, "name"):
+        cat_str = h_cat_obj.name.upper()
+    elif hasattr(h_cat_obj, "value"):
+        cat_str = str(h_cat_obj.value).upper()
+    else:
+        cat_str = str(h_cat_obj).split('.')[-1].upper()
+
+    # Derived flags
+    is_mandatory = type_str == "FIXED"
+    is_optional = type_str == "OPTIONAL"
+    is_company_wide = not h.state or len(h.state) == 0
+    
+    # Frontend normalization: Map to UI-friendly values
+    display_type = type_str
+
+    return HolidayResponse(
+        holiday_id=str(h.holiday_id),
+        name=h.name,
+        description=h.description,
+        holiday_date=h.holiday_date,
+        type=h.type,
+        category=h.category,
+        state=h.state,
+        is_active=h.is_active,
+        is_recurring=h.is_recurring,
+        created_at=h.created_at,
+        updated_at=h.updated_at,
+        created_by_id=str(h.created_by_id) if h.created_by_id else None,
+        updated_by_id=str(h.updated_by_id) if h.updated_by_id else None,
+        state_names=h.state,
+        created_by_name=h.created_by.full_name if h.created_by else None,
+        is_mandatory=is_mandatory,
+        is_optional=is_optional,
+        is_company_wide=is_company_wide,
+        holiday_type=cat_str # Use category for the 'type' label if needed, or stick to cat_str
+    )
+
+
+@router.post("/holidays")
 @handle_db_transaction(commit_transaction=True, success_message="Holiday created successfully")
 async def create_holiday(
     holiday_data: HolidayCreate,
@@ -65,22 +122,7 @@ async def create_holiday(
     service = LeaveService(db)
     holiday = await service.create_holiday(holiday_data, current_user.id)
 
-    return HolidayResponse(
-        holiday_id=str(holiday.holiday_id),
-        name=holiday.name,
-        description=holiday.description,
-        holiday_date=holiday.holiday_date,
-        type=holiday.type,
-        state=holiday.state,
-        is_active=holiday.is_active,
-        is_recurring=holiday.is_recurring,
-        created_at=holiday.created_at,
-        updated_at=holiday.updated_at,
-        created_by_id=str(holiday.created_by_id) if holiday.created_by_id else None,
-        updated_by_id=str(holiday.updated_by_id) if holiday.updated_by_id else None,
-        state_names=holiday.state,
-        created_by_name=holiday.created_by.full_name if holiday.created_by else None,
-    )
+    return _format_holiday_response(holiday)
 
 
 @router.get("/holidays", response_model=HolidayListResponse)
@@ -89,6 +131,7 @@ async def get_holidays(
     month: int | None = Query(None, ge=1, le=12),
     type: HolidayType | None = Query(None),
     state: str | None = Query(None),
+    location_id: UUID | None = Query(None),
     is_active: bool | None = Query(None),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=1000),
@@ -98,38 +141,80 @@ async def get_holidays(
     """Get holidays with filtering"""
     service = LeaveService(db)
 
-    # No need to convert state to UUID anymore
+    # Default year to 2026 if not provided
+    year = year or 2026
+    
+    # Auto-filter by state for regular employees (non-HR/Manager/Admin)
+    query_state = state
+    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
+        # We need to get the state from the user's location
+        # Since work_location might not be eager-loaded, we look it up if needed
+        loc_id = current_user.work_location_id or current_user.base_location_id
+        if loc_id:
+            loc_res = await db.execute(select(Location.state).where(Location.id == loc_id))
+            query_state = loc_res.scalar_one_or_none()
+        
+        # Override the state filter for regular employees to show only theirs + national
+        state = query_state
+
     holidays, total = await service.get_holidays(
         year=year,
         month=month,
         holiday_type=type,
-        location_id=None,  # TODO: Convert state string to location_id if needed
+        location_id=location_id,
+        state=state,
         is_active=is_active,
         skip=skip,
         limit=limit,
     )
 
-    holiday_responses = [
-        HolidayResponse(
-            holiday_id=str(holiday.holiday_id),
-            name=holiday.name,
-            description=holiday.description,
-            holiday_date=holiday.holiday_date,
-            type=holiday.type,
-            state=holiday.state,
-            is_active=holiday.is_active,
-            is_recurring=holiday.is_recurring,
-            created_at=holiday.created_at,
-            updated_at=holiday.updated_at,
-            created_by_id=str(holiday.created_by_id) if holiday.created_by_id else None,
-            updated_by_id=str(holiday.updated_by_id) if holiday.updated_by_id else None,
-            state_names=holiday.state,
-            created_by_name=(holiday.created_by.full_name if holiday.created_by else None),
-        )
-        for holiday in holidays
-    ]
+    holiday_responses = [_format_holiday_response(h) for h in holidays]
 
-    return HolidayListResponse(holidays=holiday_responses, total=total, skip=skip, limit=limit)
+    # Calculate monthly grouped data and summary if requested
+    monthly_grouped = None
+    summary = None
+
+    if year:
+        monthly_grouped = {}
+        mandatory_count = 0
+        optional_count = 0
+        company_wide_count = 0
+
+        for idx, h in enumerate(holidays):
+            resp = holiday_responses[idx]
+            
+            # Grouping
+            month_name = h.holiday_date.strftime("%B")
+            if month_name not in monthly_grouped:
+                monthly_grouped[month_name] = []
+            monthly_grouped[month_name].append(resp)
+
+            # Counting
+            if resp.is_mandatory:
+                if resp.is_company_wide:
+                    company_wide_count += 1
+                else:
+                    mandatory_count += 1
+            elif resp.type == "OPTIONAL":
+                optional_count += 1
+
+        summary = YearlyHolidaySummary(
+            total=len(holiday_responses),
+            mandatory=mandatory_count + company_wide_count,
+            optional=optional_count,
+            year=year,
+            month=month,
+            location_context=str(location_id or current_user.work_location_id or current_user.base_location_id)
+        )
+ 
+    return HolidayListResponse(
+        holidays=holiday_responses,
+        total=total,
+        skip=skip,
+        limit=limit,
+        monthly_grouped=monthly_grouped,
+        summary=summary
+    )
 
 
 @router.get("/holidays/upcoming", response_model=list[HolidayResponse])
@@ -141,28 +226,10 @@ async def get_upcoming_holidays(
     """Get upcoming holidays"""
     service = LeaveService(db)
     holidays = await service.get_upcoming_holidays(
-        location_id=None, days_ahead=days_ahead  # TODO: Get user's location from employee profile
+        location_id=None, days_ahead=days_ahead
     )
 
-    return [
-        HolidayResponse(
-            holiday_id=str(holiday.holiday_id),
-            name=holiday.name,
-            description=holiday.description,
-            holiday_date=holiday.holiday_date,
-            type=holiday.type,
-            state=holiday.state,
-            is_active=holiday.is_active,
-            is_recurring=holiday.is_recurring,
-            created_at=holiday.created_at,
-            updated_at=holiday.updated_at,
-            created_by_id=str(holiday.created_by_id) if holiday.created_by_id else None,
-            updated_by_id=str(holiday.updated_by_id) if holiday.updated_by_id else None,
-            state_names=holiday.state,
-            created_by_name=(holiday.created_by.full_name if holiday.created_by else None),
-        )
-        for holiday in holidays
-    ]
+    return [_format_holiday_response(h) for h in holidays]
 
 
 @router.get("/holidays/{holiday_id}", response_model=HolidayResponse)
@@ -173,7 +240,6 @@ async def get_holiday(
 ):
     """Get holiday by ID"""
     service = LeaveService(db)
-
     try:
         holiday_uuid = UUID(holiday_id)
     except ValueError:
@@ -181,28 +247,11 @@ async def get_holiday(
             status_code=http_status.HTTP_400_BAD_REQUEST,
             detail="Invalid holiday_id format. Must be a valid UUID.",
         )
-
-    holiday = await service.get_holiday(holiday_uuid)
-
-    if not holiday:
+    h = await service.get_holiday(holiday_uuid)
+    if not h:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Holiday not found")
 
-    return HolidayResponse(
-        holiday_id=str(holiday.holiday_id),
-        name=holiday.name,
-        description=holiday.description,
-        holiday_date=holiday.holiday_date,
-        type=holiday.type,
-        state=holiday.state,
-        is_active=holiday.is_active,
-        is_recurring=holiday.is_recurring,
-        created_at=holiday.created_at,
-        updated_at=holiday.updated_at,
-        created_by_id=str(holiday.created_by_id) if holiday.created_by_id else None,
-        updated_by_id=str(holiday.updated_by_id) if holiday.updated_by_id else None,
-        state_names=holiday.state,
-        created_by_name=holiday.created_by.full_name if holiday.created_by else None,
-    )
+    return _format_holiday_response(h)
 
 
 @router.put("/holidays/{holiday_id}", response_model=HolidayResponse)
@@ -269,6 +318,20 @@ async def delete_holiday(
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Holiday not found")
 
     return {"message": "Holiday deleted successfully"}
+
+
+@router.post("/holidays/bulk-upload")
+@handle_db_transaction(commit_transaction=True, success_message="Holidays uploaded successfully")
+async def bulk_upload_holidays(
+    holiday_data: HolidayBulkCreate,
+    db: AsyncSession = Depends(get_async_session),
+    current_user: Employee = Depends(get_current_hr_user),
+):
+    """Bulk create holidays (HR only)"""
+    service = LeaveService(db)
+    holidays = await service.bulk_create_holidays(holiday_data, current_user.id)
+
+    return [_format_holiday_response(h) for h in holidays]
 
 
 # Leave Application Endpoints

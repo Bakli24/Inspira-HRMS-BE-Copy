@@ -1,6 +1,6 @@
 """JWT Authentication dependencies for API endpoints"""
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 from sqlalchemy import select
@@ -12,23 +12,38 @@ from src.db.database import get_async_session
 from src.models.employee import Employee
 
 settings = get_settings()
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
 
 
 async def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
     db: AsyncSession = Depends(get_async_session),
 ) -> Employee:
-    """Get current authenticated user from JWT token"""
+    """Get current authenticated user from JWT token (Header or Cookie)"""
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
+        detail="Authentication token not found. Please login again.",
         headers={"WWW-Authenticate": "Bearer"},
     )
 
+    token = None
+
+    # 1. Try to get token from Authorization header
+    if credentials:
+        token = credentials.credentials
+
+    # 2. If no header, try to get from "admin_token" cookie (for Admin Portal access)
+    if not token and request.cookies.get("admin_token"):
+        token = request.cookies.get("admin_token")
+
+    # 3. If still no token, raise exception
+    if not token:
+        raise credentials_exception
+
     try:
         # Verify the JWT token
-        payload = verify_token(credentials.credentials)
+        payload = verify_token(token)
         user_id: str = payload.get("sub")
         if user_id is None:
             raise credentials_exception
@@ -137,6 +152,35 @@ def require_employee_access(target_employee_id: str):
         return current_user
 
     return _check_access
+
+
+def require_roles(allowed_roles: list[str]):
+    """Dependency to require user to have one of the specified roles"""
+
+    async def _check_roles(current_user: Employee = Depends(get_current_user)):
+        user_roles = []
+
+        # Build list of user's roles
+        if current_user.is_admin:
+            user_roles.append("ADMIN")
+        if current_user.is_hr:
+            user_roles.append("HR")
+        if current_user.is_manager:
+            user_roles.append("MANAGER")
+        if current_user.is_hr and current_user.is_manager:
+            user_roles.append("HR_MANAGER")
+        if current_user.is_system_user:
+            user_roles.append("SYSTEM_USER")
+
+        # Check if user has any of the required roles
+        if not any(role in allowed_roles for role in user_roles):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Access denied. Required roles: {', '.join(allowed_roles)}",
+            )
+        return current_user
+
+    return _check_roles
 
 
 # Optional authentication (for endpoints that work with or without auth)

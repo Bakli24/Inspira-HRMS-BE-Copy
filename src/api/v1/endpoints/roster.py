@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.v1.dependencies.auth import get_current_user
@@ -246,7 +246,7 @@ async def validate_roster_data(
                     empty_shift_fields.append(field_name)
                 else:
                     shift_code = str(shift_value).strip()
-                    if shift_code not in valid_shift_codes:
+                    if shift_code and shift_code not in valid_shift_codes and shift_code not in ["WO", "Holiday", "PH", "GH", "NH"]:
                         shift_errors.append(f"Invalid shift code '{shift_code}' in {field_name}")
                         invalid_shifts.add(shift_code)
 
@@ -802,19 +802,14 @@ async def get_holidays_for_roster(
     Returns holidays based on the manager's location context if no location is specified.
     """
 
-    # Check user permissions (Manager or HR only)
-    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied. This feature requires Manager or HR permissions.",
-        )
+    # Authenticated employees can view holidays relevant to their location
 
     # Build query conditions
     conditions = [Holiday.is_active == True]
 
     # Default to current year if not specified
     if year is None:
-        year = date.today().year
+        year = 2026
     conditions.append(Holiday.holiday_date >= date(year, 1, 1))
     conditions.append(Holiday.holiday_date <= date(year, 12, 31))
 
@@ -827,10 +822,32 @@ async def get_holidays_for_roster(
             next_month = date(year, month + 1, 1)
             conditions.append(Holiday.holiday_date < next_month)
 
-    # Location filtering - temporarily disabled due to model mismatch
-    # The Holiday model uses 'state' field instead of 'location_id'
-    # For now, show all active holidays
-    conditions.append(Holiday.is_active == True)
+    # Determine filtering context
+    query_state = None
+
+    if location_id:
+        # Explicit location requested (usually by Admin/Manager)
+        loc_res = await db.execute(select(Location.state).where(Location.id == location_id))
+        query_state = loc_res.scalar_one_or_none()
+    elif not (current_user.is_hr or current_user.is_admin or current_user.is_manager):
+        # Regular user: Determine state from profile (Work > Base)
+        target_loc_id = current_user.work_location_id or current_user.base_location_id
+        if target_loc_id:
+            loc_res = await db.execute(select(Location.state).where(Location.id == target_loc_id))
+            query_state = loc_res.scalar_one_or_none()
+        else:
+            # NO profile location: Strictly limit to National holidays only
+            conditions.append(func.cardinality(Holiday.state) == 0)
+
+    # Apply state filter if determined (either via explicit param or user profile)
+    if query_state:
+        # Show matching state + National holidays
+        conditions.append(or_(
+            func.cardinality(Holiday.state) == 0,
+            Holiday.state.any(query_state)
+        ))
+    # Note: If regular user had no location, we already added cardinality filter.
+    # If Admin/HR had no location_id param, they see everything (no state filter added).
 
     # Execute query
     query = select(Holiday).where(and_(*conditions)).order_by(Holiday.holiday_date)
@@ -851,20 +868,29 @@ async def get_holidays_for_roster(
         else:
             days_text = f"{abs(days_diff)} days ago"
 
+        h_type = str(holiday.type.name if hasattr(holiday.type, "name") else holiday.type).upper()
+        # Use "ALL" for UI badge compatibility, but preserve granular type in holiday_type
+        is_mandatory = h_type != "OPTIONAL"
+        is_optional = h_type == "OPTIONAL"
+        display_type = "ALL" if is_mandatory else "OPTIONAL"
+        
         holiday_list.append(
             {
                 "holiday_id": str(holiday.holiday_id),
                 "name": holiday.name,
                 "date": holiday.holiday_date.isoformat(),
                 "formatted_date": holiday.holiday_date.strftime("%A, %B %d, %Y"),
-                "type": holiday.type.value,
-                "is_mandatory": holiday.type == HolidayType.ALL,
-                "is_optional": holiday.type == HolidayType.OPTIONAL,
+                "type": display_type,
+                "holiday_type": h_type,
+                "is_mandatory": is_mandatory,
+                "is_optional": is_optional,
                 "location_specific": len(holiday.state) > 0 and "All States" not in holiday.state,
                 "days_from_today": days_diff,
                 "days_text": days_text,
                 "description": holiday.description,
                 "is_recurring": holiday.is_recurring,
+                "category": str(holiday.category.name if hasattr(holiday.category, "name") else holiday.category).upper(),
+                "state": holiday.state,
             }
         )
 
@@ -882,11 +908,9 @@ async def get_holidays_for_roster(
         "holidays": holiday_list,
         "monthly_grouped": monthly_holidays,
         "summary": {
-            "total_holidays": len(holiday_list),
-            "mandatory_holidays": len([h for h in holiday_list if h["is_mandatory"]]),
-            "optional_holidays": len([h for h in holiday_list if h["is_optional"]]),
-            "company_wide": len([h for h in holiday_list if not h["location_specific"]]),
-            "location_specific": len([h for h in holiday_list if h["location_specific"]]),
+            "total": len(holiday_list),
+            "mandatory": len([h for h in holiday_list if h["is_mandatory"]]),
+            "optional": len([h for h in holiday_list if h["is_optional"]]),
             "year": year,
             "month": month,
             "location_context": (
@@ -1626,96 +1650,17 @@ async def get_employee_shift_schedule(
 
     end_date = date(year, month, 20)  # 20th of specified month
 
-    # Get roster entries for the employee in the date range
+    # Use RosterService to get the schedule data
     service = RosterService(db)
-    query_params = RosterEntryListQuery(
-        employee_id=str(current_user.id),
-        start_date=start_date,
-        end_date=end_date,
-        skip=0,
-        limit=1000,  # Large limit to get all entries in the range
-    )
+    schedule = await service.get_employee_schedule_data(current_user.id, month, year)
 
-    entries, total = await service.get_roster_entries(
-        query_params,
-        current_user_id=current_user.id,
-        is_hr_or_admin=False,  # Employee view
-    )
-
-    # Create a map of date to roster entry for easy lookup
-    # Handle duplicates: prioritize manual overrides first, then most recent entries
-    roster_map = {}
-    for entry in entries:
-        existing_entry = roster_map.get(entry.roster_date)
-        if not existing_entry:
-            # No existing entry for this date, add it
-            roster_map[entry.roster_date] = entry
-        else:
-            # There's already an entry for this date, decide which one to keep
-            if entry.is_manual_override and not existing_entry.is_manual_override:
-                # New entry is manual override, existing is not - prefer manual override
-                roster_map[entry.roster_date] = entry
-            elif not entry.is_manual_override and existing_entry.is_manual_override:
-                # Existing is manual override, new is not - keep existing
-                continue
-            elif entry.created_at > existing_entry.created_at:
-                # Both same type, prefer more recent
-                roster_map[entry.roster_date] = entry
-
-    # Generate complete schedule for the date range
-    schedule = []
-    current_date = start_date
-
-    while current_date <= end_date:
-        entry = roster_map.get(current_date)
-
-        if entry:
-            # Has roster entry
-            schedule_day = {
-                "date": current_date.isoformat(),
-                "day_name": current_date.strftime("%a"),  # Mon, Tue, etc.
-                "day_number": current_date.day,
-                "month_name": current_date.strftime("%B"),
-                "is_working_day": not (entry.is_week_off or entry.is_holiday),
-                "shift_code": entry.shift_code,
-                "shift_name": entry.shift.name if entry.shift else entry.shift_code,
-                "shift_timings": None,  # Will be populated from shift details
-                "is_week_off": entry.is_week_off,
-                "is_holiday": entry.is_holiday,
-                "location": entry.location.name if entry.location else None,
-                "has_roster_entry": True,
-            }
-
-            # Get shift timings if available
-            if entry.shift:
-                start_time = (
-                    entry.shift.start_time.strftime("%I:%M %p") if entry.shift.start_time else None
-                )
-                end_time = (
-                    entry.shift.end_time.strftime("%I:%M %p") if entry.shift.end_time else None
-                )
-                if start_time and end_time:
-                    schedule_day["shift_timings"] = f"{start_time} – {end_time}"
-
-        else:
-            # No roster entry - week-off should only come from roster mappings, not weekends
-            schedule_day = {
-                "date": current_date.isoformat(),
-                "day_name": current_date.strftime("%a"),
-                "day_number": current_date.day,
-                "month_name": current_date.strftime("%B"),
-                "is_working_day": False,  # No roster entry means no work scheduled
-                "shift_code": None,
-                "shift_name": "No Schedule",
-                "shift_timings": None,
-                "is_week_off": False,  # Week-off only comes from actual roster entries
-                "is_holiday": False,
-                "location": None,
-                "has_roster_entry": False,
-            }
-
-        schedule.append(schedule_day)
-        current_date += timedelta(days=1)
+    # Format date objects to strings for JSON response
+    formatted_schedule = []
+    for day in schedule:
+        formatted_day = day.copy()
+        if isinstance(formatted_day["date"], date):
+            formatted_day["date"] = formatted_day["date"].isoformat()
+        formatted_schedule.append(formatted_day)
 
     return {
         "employee_id": str(current_user.id),
@@ -1727,14 +1672,14 @@ async def get_employee_shift_schedule(
             "end_date": end_date.isoformat(),
             "description": f"21st {start_date.strftime('%B %Y')} to 20th {end_date.strftime('%B %Y')}",
         },
-        "schedule": schedule,
+        "schedule": formatted_schedule,
         "summary": {
-            "total_days": len(schedule),
-            "working_days": len([d for d in schedule if d["is_working_day"]]),
-            "week_offs": len([d for d in schedule if d["is_week_off"]]),
-            "holidays": len([d for d in schedule if d["is_holiday"]]),
-            "scheduled_days": len([d for d in schedule if d["has_roster_entry"]]),
-            "unscheduled_days": len([d for d in schedule if not d["has_roster_entry"]]),
+            "total_days": len(formatted_schedule),
+            "working_days": len([d for d in formatted_schedule if d["is_working_day"]]),
+            "week_offs": len([d for d in formatted_schedule if d["is_week_off"]]),
+            "holidays": len([d for d in formatted_schedule if d["is_holiday"]]),
+            "scheduled_days": len([d for d in formatted_schedule if d["has_roster_entry"]]),
+            "unscheduled_days": len([d for d in formatted_schedule if not d["has_roster_entry"]]),
         },
         "retrieved_at": datetime.utcnow(),
     }

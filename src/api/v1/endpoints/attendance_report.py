@@ -33,7 +33,7 @@ limiter = Limiter(key_func=get_remote_address)
 @router.get("/report")
 @handle_service_errors("Get attendance report")
 async def get_attendance_report(
-    month: int = Query(..., ge=0, le=11, description="Target month (0-11)"),
+    month: int = Query(..., ge=1, le=12, description="Target month (1-12)"),
     year: int = Query(..., ge=2000, le=2100, description="Target year"),
     department: str = Query(None, description="Filter by department"),
     employee_code: str = Query(None, description="Filter by employee code"),
@@ -344,7 +344,7 @@ async def bulk_update_attendance(
 @router.get("/export")
 @handle_service_errors("Export attendance report")
 async def export_attendance_report(
-    month: int = Query(..., ge=0, le=11),
+    month: int = Query(..., ge=1, le=12),
     year: int = Query(..., ge=2000, le=2100),
     department: str = Query(None),
     employee_code: str = Query(None),
@@ -551,7 +551,7 @@ def _generate_csv_export(
         writer.writerow(["Average Absent Days", summary["avg_absent_days"]])
 
     content = output.getvalue().encode("utf-8")
-    filename = f"attendance_report_{period_info['month']+1}_{period_info['year']}.csv"
+    filename = f"attendance_report_{period_info['month']}_{period_info['year']}.csv"
 
     return content, filename, "text/csv"
 
@@ -662,7 +662,7 @@ def _generate_excel_export(
     wb.save(output)
     content = output.getvalue()
 
-    filename = f"attendance_report_{period_info['month']+1}_{period_info['year']}.xlsx"
+    filename = f"attendance_report_{period_info['month']}_{period_info['year']}.xlsx"
     return content, filename, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 

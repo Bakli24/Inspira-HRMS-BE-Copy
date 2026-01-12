@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import and_, desc, func, or_, select, text
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from src.models.attendance_report import (
     DEFAULT_ATTENDANCE_TYPES,
@@ -19,8 +19,10 @@ from src.models.attendance_report import (
 from src.models.compoff import CompoffAvailRequest, CompOffBalance
 from src.models.departments import Department
 from src.models.employee import Employee
-from src.models.leave import LeaveApplication, LeaveStatus
+from src.models.location import Location
+from src.models.leave import Holiday, HolidayType, LeaveApplication, LeaveStatus
 from src.models.punch import AttendanceRecord, PunchRecord
+from src.models.regularization import RegularizationReason, RegularizationStatus
 from src.models.roster import RosterEntry
 from src.services.base_service import BaseService
 from src.utils.validators import CommonValidators as validate
@@ -158,7 +160,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
     def _get_attendance_code_from_punch(self, punch_record: Optional[PunchRecord], has_half_day_leave: bool = False) -> str:
         """
         Convert punch record to attendance code based on business logic (aligned with punch history)
-        - PRESENT (P): Complete punch in-out for >= 7 hours
+        - PRESENT (P): Complete punch in-out for >= 7 hours OR approved CLIENT_HOLIDAY regularization
         - HALF_DAY (0.5P/0.5L or 0.5P/0.5A): Punch in-out for 4-6.99 hours
         - ABSENT (A): No punch, incomplete punch, or < 4 hours
 
@@ -168,6 +170,20 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         """
         if not punch_record:
             return "A"  # Absent if no punch record
+
+        # PRIORITY 0: CLIENT_HOLIDAY regularization - Always PRESENT regardless of hours
+        # Reverting to broader check: holiday OR identical in/out times (00:00 to 00:00)
+        is_holiday_override = punch_record.is_holiday or (punch_record.punch_in and punch_record.punch_in == punch_record.punch_out)
+        
+        if is_holiday_override and punch_record.punch_status == "REGULARIZED":
+            return "P"
+
+        if hasattr(punch_record, 'regularization_request') and punch_record.regularization_request:
+            reg_request = punch_record.regularization_request
+            # Check if it's an approved CLIENT_HOLIDAY regularization
+            if (reg_request.reason_code == RegularizationReason.CLIENT_HOLIDAY and
+                reg_request.status == RegularizationStatus.APPROVED):
+                return "P"
 
         # Check if both punch in and out exist
         if not punch_record.punch_in or not punch_record.punch_out:
@@ -209,7 +225,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             dept_rows = result.fetchall()
             departments = [row[0] for row in dept_rows if row[0]]
         except Exception as e:
-            print(f"Error getting departments: {e}")
+            pass # Removed print statement
 
         return departments
 
@@ -339,7 +355,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             }
 
         except Exception as e:
-            print(f"Error in get_live_attendance_summary: {e}")
+            pass # Removed print statement
             return {
                 "date": today.isoformat(),
                 "total_staff": 0,
@@ -523,7 +539,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                     .order_by(PunchRecord.punch_in.desc())
                     .limit(1)
                 )
-                punch = punch_result.scalar_one_or_none()
+                punch = punch_result.scalars().first()
 
                 punch_status = "Not Punched"
                 if punch:
@@ -559,7 +575,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             }
 
         except Exception as e:
-            print(f"Error in get_attendance_drilldown: {e}")
+            pass # Removed print statement
             return {
                 "status": status,
                 "date": today.isoformat(),
@@ -594,9 +610,9 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         Get comprehensive attendance report with filtering and pagination
         """
 
-        # Validate inputs
-        if month < 0 or month > 11:
-            raise ValueError("Month must be between 0 and 11")
+        # Validate inputs (month now 1-12)
+        if month < 1 or month > 12:
+            raise ValueError("Month must be between 1 and 12")
         if year < 2000 or year > 2100:
             raise ValueError("Year must be between 2000 and 2100")
         if page < 1:
@@ -607,11 +623,17 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             raise ValueError("Limit must be >= 1")
 
         try:
-            # Calculate payroll period dates (21st to 20th)
-            if month == 0:  # January (0-indexed)
+            # Calculate payroll period dates (21st to 20th), now with 1-12 month indexing
+            if month == 1:
+                # January: previous year's Dec 21 to Jan 20
                 start_date = date(year - 1, 12, 21)
                 end_date = date(year, 1, 20)
+            elif month == 12:
+                # December: Dec 21 to next year's Jan 20
+                start_date = date(year, 12, 21)
+                end_date = date(year + 1, 1, 20)
             else:
+                # General case: month X => start on X-21, end on next month-20
                 start_date = date(year, month, 21)
                 end_date = date(year, month + 1, 20)
 
@@ -748,7 +770,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             }
 
         except Exception as e:
-            print(f"Error in get_attendance_report: {e}")
+            pass # Removed print statement
             import traceback
 
             traceback.print_exc()
@@ -805,8 +827,10 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         roster_result = await self.read_db.execute(roster_query)
         rosters = roster_result.scalars().all()
 
-        # Bulk load all punch records for the period
-        punch_query = select(PunchRecord).where(
+        # Bulk load all punch records for the period (with regularization_request)
+        punch_query = select(PunchRecord).options(
+            selectinload(PunchRecord.regularization_request)
+        ).where(
             and_(
                 PunchRecord.employee_id.in_(employee_ids),
                 PunchRecord.date >= start_date,
@@ -815,6 +839,34 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         )
         punch_result = await self.read_db.execute(punch_query)
         punches = punch_result.scalars().all()
+
+        # Bulk load all active holidays for the period
+        holidays_query = select(Holiday).where(
+            and_(
+                Holiday.holiday_date >= start_date,
+                Holiday.holiday_date <= end_date,
+                Holiday.is_active == True,
+            )
+        )
+        holidays_result = await self.read_db.execute(holidays_query)
+        holidays = holidays_result.scalars().all()
+
+        # Bulk load employee states for regional holiday filtering
+        # Try work_location_id first, then base_location_id using outer joins
+        WorkLocation = aliased(Location)
+        BaseLocation = aliased(Location)
+        
+        state_query = (
+            select(
+                Employee.id,
+                func.coalesce(WorkLocation.state, BaseLocation.state).label("state")
+            )
+            .outerjoin(WorkLocation, Employee.work_location_id == WorkLocation.id)
+            .outerjoin(BaseLocation, Employee.base_location_id == BaseLocation.id)
+            .where(Employee.id.in_(employee_ids))
+        )
+        state_result = await self.read_db.execute(state_query)
+        states_dict = {row[0]: row[1] for row in state_result.all()}
 
         # Bulk load all remarks for the period (if month/year provided)
         remarks_dict = {}
@@ -854,6 +906,8 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             "rosters": self._organize_by_employee_date(
                 rosters, lambda x: (x.employee_id, x.roster_date)
             ),
+            "holidays": holidays,  # List of holidays to be filtered per-employee
+            "employee_states": states_dict,
             "punches": self._organize_by_employee_date(punches, lambda x: (x.employee_id, x.date)),
             "remarks": remarks_dict,
         }
@@ -915,6 +969,8 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         employee_comp_offs = bulk_data["comp_offs"].get(emp.id, [])
         employee_rosters = bulk_data["rosters"].get(emp.id, {})
         employee_punches = bulk_data["punches"].get(emp.id, {})
+        employee_state = bulk_data["employee_states"].get(emp.id)
+        all_holidays = bulk_data["holidays"]
 
         # Process each day
         current_date = start_date
@@ -975,47 +1031,70 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 current_date += timedelta(days=1)
                 continue
 
+            # NEW LOGIC: Check for holidays dynamically
+            is_holiday_for_emp = False
+            h_type_found = None
+            for h in all_holidays:
+                if h.holiday_date == current_date:
+                    # Skip Optional holidays as requested
+                    if h.type == HolidayType.OPTIONAL:
+                        continue
+                    is_national = not h.state or len(h.state) == 0 or "All States" in h.state
+                    is_state_match = employee_state and h.state and employee_state in h.state
+                    if is_national or is_state_match:
+                        is_holiday_for_emp = True
+                        # Use category (NH/PH) for the label instead of type (FIXED)
+                        h_type_found = h.category
+                        break
+
             # NEW LOGIC: Check for special shifts (PH/GH/WO) and if worked
-            # Priority: Check roster first to see if it's a special day
-            # EXACT MATCH ONLY: shift_code must be exactly "WO", "GH", or "PH"
+            # Priority: Dynamic Holiday -> Roster shift_code
             shift_type = None  # Track if it's PH, GH, or WO
+            
+            if is_holiday_for_emp:
+                h_type_str = h_type_found.value if hasattr(h_type_found, "value") else str(h_type_found)
+                shift_type = h_type_str
+           
             if current_date in employee_rosters:
                 roster_entry = employee_rosters[current_date]
                 if roster_entry.shift_code:
                     shift_upper = roster_entry.shift_code.upper()
-                    if shift_upper == "PH":
-                        shift_type = "PH"
-                    elif shift_upper == "GH":
-                        shift_type = "GH"
-                    elif shift_upper == "WO":
-                        shift_type = "WO"
+                    # Only allow roster to override if it's also a holiday code 
+                    # OR if we haven't found a holiday yet
+                    if shift_upper in ["PH", "GH"] or not is_holiday_for_emp:
+                        if shift_upper == "PH":
+                            shift_type = "PH"
+                        elif shift_upper == "GH":
+                            shift_type = "GH"
+                        elif shift_upper == "WO" and not is_holiday_for_emp:
+                            shift_type = "WO"
 
             # If it's a special shift, check if employee worked
             if shift_type and current_date in employee_punches:
                 punch_record = employee_punches[current_date]
                 hours_worked = float(punch_record.total_hours or 0) if punch_record.punch_in and punch_record.punch_out else 0
 
-                if shift_type == "PH":
-                    # PH: >=8 hours = PW (Public Holiday Worked), <8 hours = PH
-                    if hours_worked >= 8.0:
+                if shift_type in ["PH", "GH"]:
+                    # PH/GH: >=4 hours = PW (Public Holiday Worked), <4 hours = PH/GH
+                    if hours_worked >= 4.0:
                         attendance_data_map[day_key] = "PW"
                         total_present += 1  # PW counts as present
                     else:
-                        attendance_data_map[day_key] = "PH"
-                        total_week_off += 1  # PH counts as payable (like week off)
-                elif shift_type == "GH":
-                    # GH: >=4 hours = GW (General Holiday Worked), <4 hours = GH
+                        attendance_data_map[day_key] = shift_type
+                        total_week_off += 1  # PH/GH counts as payable (like week off)
+                elif shift_type == "NH":
+                    # NH: >=4 hours = NW (National Holiday Worked), <4 hours = NH
                     if hours_worked >= 4.0:
-                        attendance_data_map[day_key] = "GW"
-                        total_present += 1  # GW counts as present
+                        attendance_data_map[day_key] = "NW"
+                        total_present += 1
                     else:
-                        attendance_data_map[day_key] = "GH"
-                        total_week_off += 1  # GH counts as payable (like week off)
+                        attendance_data_map[day_key] = "NH"
+                        total_week_off += 1  # NH counts as payable
                 elif shift_type == "WO":
-                    # WO: >=4 hours = WW (Week Off Worked), <4 hours = WO
+                    # WO: >=4 hours = WF (Week Off Worked), <4 hours = WO
                     if hours_worked >= 4.0:
-                        attendance_data_map[day_key] = "WW"
-                        total_present += 1  # WW counts as present
+                        attendance_data_map[day_key] = "WF"
+                        total_present += 1  # WF counts as present
                     else:
                         attendance_data_map[day_key] = "WO"
                         total_week_off += 1
@@ -1054,16 +1133,15 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 current_date += timedelta(days=1)
                 continue
 
-            # No punch record found and no roster WO - check if weekend or future date
-            if current_date.weekday() in [5, 6]:  # Saturday=5, Sunday=6
-                attendance_data_map[day_key] = "WO"
-                total_week_off += 1
-            # elif current_date > date.today():  # Future date - no data yet
-            # No punch record found and no roster - check if future date or mark as absent
+            # No punch record found and no roster WO - check if future date or mark as absent
             if current_date > date.today():  # Future date - no data yet
                 attendance_data_map[day_key] = None  # Use null for future dates (industry standard)
                 # Don't increment absent counter for future dates
-            else:  # Past date with no punch/roster - actual absence (including weekends without roster)
+            else:  # Past date with no punch/roster
+                # If no roster entry exists, we don't assume WO anymore.
+                # It will be marked as "A" (Absent) because there's no proof of WO or Work.
+                # Alternatively, we could use a different code like "NA" or "Empty", 
+                # but "A" is consistent with other past dates without rosters.
                 attendance_data_map[day_key] = "A"
                 total_absent += 1
 

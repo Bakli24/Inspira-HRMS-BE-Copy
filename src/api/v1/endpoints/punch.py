@@ -17,7 +17,7 @@ from src.core.enums import AuditActionEnum, ModuleEnum
 from src.core.timezone_service import TimezoneService
 from src.db.database import get_async_read_session, get_async_session
 from src.models.employee import Employee
-from src.models.leave import Holiday, LeaveApplication, LeaveStatus, LeaveType
+from src.models.leave import Holiday, HolidayType, LeaveApplication, LeaveStatus, LeaveType
 from src.models.location import Location
 from src.models.notification import NotificationCategory, NotificationPriority, NotificationType
 from src.models.punch import PunchRecord
@@ -28,6 +28,9 @@ from src.schemas.punch_schemas import (
     AttendanceHistoryResponse,
     AttendanceRecordResponse,
     EmployeeAttendanceStatusResponse,
+    HrPunchOverrideRequest,
+    HrPunchOverrideResponse,
+    HrPunchOverrideApprovalResponse,
     PunchInRequest,
     PunchOutRequest,
     PunchRecordResponse,
@@ -38,6 +41,7 @@ from src.schemas.punch_schemas import (
     UpdatePunchTimesResponse,
 )
 from src.services.audit_service import AuditService
+from src.services.hr_punch_override_service import HrPunchOverrideService
 from src.services.notification_service import NotificationService
 from src.services.shift_date_service import ShiftDateService
 from src.services.shift_validation_service import ShiftValidationResult, ShiftValidationService
@@ -56,6 +60,43 @@ async def build_shift_info(
     """Build comprehensive shift information from roster and shift data"""
 
     try:
+        # Check for holiday first - Holiday takes precedence over rostered shifts
+        is_h, h_name = await is_week_off_or_holiday(employee_id, target_date, session)
+        if is_h and h_name and h_name.startswith("Holiday"):
+            # Determine the holiday type (GH or PH) if possible, default to GH
+            actual_name = h_name.replace("Holiday: ", "") if "Holiday: " in h_name else h_name
+            
+            # Fetch the holiday object to get its actual type for branding
+            holiday_res = await session.execute(
+                select(Holiday).where(and_(Holiday.holiday_date == target_date, Holiday.is_active == True))
+            )
+            holiday_obj = holiday_res.scalar_one_or_none()
+            h_type_code = "GH"
+            if holiday_obj:
+                if hasattr(holiday_obj.type, "name"):
+                    h_type_code = holiday_obj.type.name
+                else:
+                    h_type_code = str(holiday_obj.type).split('.')[-1]
+
+            return ShiftInfoResponse(
+                shift_id=None,
+                shift_name=actual_name,
+                shift_code=h_type_code,
+                start_time="00:00",
+                end_time="23:59",
+                duration_hours=0.0,
+                total_work_hours=0.0,
+                is_overnight=False,
+                shift_type=h_type_code,
+                color_code="#e74c3c" if h_type_code == "PH" else "#f39c12", 
+                assigned_from_roster=True,
+                roster_date=target_date,
+                is_week_off=False,
+                is_holiday=True,
+                holiday_name=actual_name,
+                roster_location=None,
+            )
+
         # First, get roster entry for the specific date
         roster_result = await session.execute(
             select(RosterEntry, Shift, Location)
@@ -170,29 +211,33 @@ async def is_week_off_or_holiday(
 
     # Check if it's a holiday
     employee_result = await session.execute(
-        select(Employee, Location)
-        .join(Location, Employee.base_location_id == Location.id, isouter=True)
+        select(Employee)
         .where(Employee.id == employee_id)
     )
-    employee_data = employee_result.first()
+    employee = employee_result.scalar_one_or_none()
 
-    if employee_data:
-        employee, location = employee_data
-        employee_state = location.state if location else None
+    if employee:
+        # Prioritize work_location_id for state detection
+        loc_id = employee.work_location_id or employee.base_location_id
+        employee_state = None
+        if loc_id:
+            loc_res = await session.execute(select(Location.state).where(Location.id == loc_id))
+            employee_state = loc_res.scalar_one_or_none()
 
         # Check for holidays: company-wide (empty state array) or state-specific
         if employee_state:
             # Check for holidays that apply to this state or are company-wide
-            from sqlalchemy.dialects.postgresql import ARRAY
             holiday_query = select(Holiday).where(
                 and_(
                     Holiday.holiday_date == target_date,
                     Holiday.is_active == True,
                     or_(
                         # Company-wide holiday (empty state array)
-                        func.array_length(Holiday.state, 1).is_(None),
-                        # State-specific holiday (employee's state in holiday's state array)
-                        Holiday.state.contains([employee_state])
+                        func.cardinality(Holiday.state) == 0,
+                        # State-specific holiday
+                        Holiday.state.any(employee_state),
+                        # All States tag in array
+                        Holiday.state.any("All States")
                     )
                 )
             )
@@ -202,7 +247,10 @@ async def is_week_off_or_holiday(
                 and_(
                     Holiday.holiday_date == target_date,
                     Holiday.is_active == True,
-                    func.array_length(Holiday.state, 1).is_(None)  # Empty array
+                    or_(
+                        func.cardinality(Holiday.state) == 0,
+                        Holiday.state.any("All States")
+                    )
                 )
             )
 
@@ -261,6 +309,7 @@ async def get_punch_record_for_shift_date(
         .options(selectinload(PunchRecord.regularization_request))
         .where(and_(PunchRecord.employee_id == employee_id, PunchRecord.date == shift_date))
         .order_by(desc(PunchRecord.created_at))
+        .limit(1)
     )
 
     result = await session.execute(query)
@@ -277,6 +326,7 @@ async def get_punch_record_for_calendar_date(
         .options(selectinload(PunchRecord.regularization_request))
         .where(and_(PunchRecord.employee_id == employee_id, PunchRecord.date == calendar_date))
         .order_by(desc(PunchRecord.created_at))
+        .limit(1)
     )
 
     result = await session.execute(query)
@@ -368,7 +418,18 @@ def calculate_attendance_status(
         has_approved_leave: Whether employee has approved leave for this date
     """
     # Priority 0: CLIENT_HOLIDAY regularization - Always PRESENT regardless of hours
-    # Check if this punch is linked to a CLIENT_HOLIDAY regularization
+    # Reverting to broader check: holiday OR identical in/out times (00:00 to 00:00)
+    is_holiday_override = punch_record.is_holiday or (punch_record.punch_in and punch_record.punch_in == punch_record.punch_out)
+    
+    if is_holiday_override and punch_record.punch_status == "REGULARIZED":
+        if roster_shift_code in ["PH", "GH"]:
+            return "PW"
+        elif roster_shift_code == "NH":
+            return "NW"
+        elif roster_shift_code == "WO":
+            return "WF"
+        return "PRESENT"
+
     if hasattr(punch_record, 'regularization_request') and punch_record.regularization_request:
         from src.models.regularization import RegularizationReason, RegularizationStatus
         reg_request = punch_record.regularization_request
@@ -410,15 +471,27 @@ def calculate_attendance_status(
     if has_complete_punch and punch_record.total_hours is not None:
         total_hours = float(punch_record.total_hours)
 
+        # Check for non-working day work (PW, NW, WF)
+        if total_hours >= 4.0:
+            if roster_shift_code in ["PH", "GH"]:
+                return "PW"
+            elif roster_shift_code == "NH":
+                return "NW"
+            elif roster_shift_code == "WO":
+                return "WF"
+
+        # Regular status
         if total_hours >= 7.0:
             return "PRESENT"
         elif 4.0 <= total_hours < 7.0:
             return "HALF_DAY"
         else:  # < 4 hours
             # If working on WO/PH/GH with <4 hours, keep the day type status
-            if roster_shift_code in ["WO", "PH", "GH"]:
+            if roster_shift_code in ["WO", "PH", "GH", "NH"]:
                 if roster_shift_code == "WO":
                     return "WEEK_OFF"
+                elif roster_shift_code == "NH":
+                    return "NATIONAL_HOLIDAY"
                 elif roster_shift_code == "PH":
                     return "PUBLIC_HOLIDAY"
                 elif roster_shift_code == "GH":
@@ -478,15 +551,37 @@ async def create_punch_record_response(
 async def get_punch_status(
     request: Request,
     current_user: Employee = Depends(get_current_user),
-    session: AsyncSession = Depends(get_async_read_session),  # Use read replica for status check
+    session: AsyncSession = Depends(get_async_session),  # Use master for status check to avoid replication lag
     client_timezone: str = Query(None, alias="timezone", description="Client timezone (e.g., Asia/Kolkata)"),
     local_time: datetime = Query(None, description="Client local time for accurate shift calculation"),
 ):
     """Get current punch status for the authenticated employee with shift-aware date"""
 
-    current_time = datetime.now(timezone.utc)
+    # Use spoofed local_time if provided, otherwise use server UTC time
+    if local_time and client_timezone:
+        # Convert local_time to UTC for calculations
+        try:
+            import pytz
+            local_tz = pytz.timezone(client_timezone)
+            if local_time.tzinfo is None:
+                # Treat as naive local time and localize it
+                localized_time = local_tz.localize(local_time)
+            else:
+                # Already timezone-aware
+                localized_time = local_time.astimezone(local_tz)
+            current_time = localized_time.astimezone(timezone.utc)
+        except Exception as e:
+            # Fallback to server time on error
+            current_time = datetime.now(timezone.utc)
+    else:
+        current_time = datetime.now(timezone.utc)
 
     # Get shift-aware date using client timezone if provided
+    shift_date = None
+    shift = None
+    shift_mapping_id = None
+    debug_source = None
+
     if local_time and client_timezone:
         try:
             shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee_with_local_time(
@@ -512,25 +607,58 @@ async def get_punch_status(
             shift = None
             shift_mapping_id = None
             debug_source = f"fallback to current date due to error: {e}"
+ 
+    # Holiday Override Logic for Punch Status
+    # Check if the calculated shift_date is a holiday
+    is_h, h_name = await is_week_off_or_holiday(current_user.id, shift_date, session)
+    is_actual_holiday = is_h and h_name and h_name.startswith("Holiday")
+    
+    # Pre-emptively fetch shift_info if it's a holiday
+    holiday_shift_info = None
+    if is_actual_holiday:
+        actual_name = h_name.replace("Holiday: ", "") if "Holiday: " in h_name else h_name
+        
+        # Fetch the holiday object to get its actual type for branding
+        holiday_res = await session.execute(
+            select(Holiday).where(and_(Holiday.holiday_date == shift_date, Holiday.is_active == True))
+        )
+        holiday_obj = holiday_res.scalar_one_or_none()
+        h_type_code = "GH"
+        if holiday_obj:
+            if hasattr(holiday_obj.type, "name"):
+                h_type_code = holiday_obj.type.name
+            else:
+                h_type_code = str(holiday_obj.type).split('.')[-1]
+
+        holiday_shift_info = ShiftInfoResponse(
+            shift_id=None,
+            shift_name=actual_name,
+            shift_code=h_type_code,
+            start_time="00:00",
+            end_time="23:59",
+            duration_hours=0.0,
+            total_work_hours=0.0,
+            is_overnight=False,
+            shift_type=h_type_code,
+            color_code="#e74c3c" if h_type_code == "PH" else "#f39c12", 
+            assigned_from_roster=True,
+            roster_date=shift_date,
+            is_week_off=False,
+            is_holiday=True,
+            holiday_name=actual_name,
+            roster_location=None,
+        )
 
     # # print(f"🐛 STATUS DEBUG - Employee: {current_user.employee_id}")
     # # print(f"🐛 Server UTC time: {current_time}")
     # # print(f"🐛 Calculated shift date: {shift_date}")
     # # print(f"🐛 Calculation source: {debug_source}")
 
-    # Get punch record for calculated shift date (with error handling)
-    punch_record = None
-    try:
-        punch_record = await get_punch_record_for_shift_date(current_user.id, shift_date, session)
-    except Exception as e:
-        # Punch records table may not exist yet
-        # # print(f"Warning: Could not fetch punch record: {e}")
-        pass
-
     # FIXED: Use the shift object already found by ShiftDateService instead of re-querying
     # This ensures we use the correct shift with proper rollover logic
-    shift_info = None
-    if shift:
+    shift_info = holiday_shift_info # Use holiday info if found
+    
+    if not shift_info and shift:
         # Convert the shift object to ShiftInfoResponse format
         try:
             shift_info = ShiftInfoResponse(
@@ -581,22 +709,324 @@ async def get_punch_status(
         # # print(f"Warning: Could not fetch work location: {e}")
         pass
 
+    # Fetch punch record for the calculated shift date
+    # This was missing and caused UnboundLocalError
+    punch_record = await get_punch_record_for_shift_date(current_user.id, shift_date, session)
+
     # Calculate today's total hours
     today_total_hours = None
-    if punch_record and punch_record.total_hours:
-        today_total_hours = punch_record.total_hours
+    if punch_record:
+        if punch_record.total_hours:
+            # Completed punch - use stored total hours
+            today_total_hours = punch_record.total_hours
+        elif punch_record.punch_in and not punch_record.punch_out:
+            # Active punch - calculate elapsed time using current_time
+            # This respects spoofed time if provided via local_time parameter
+            elapsed = current_time - punch_record.punch_in
+            elapsed_hours = Decimal(str(elapsed.total_seconds() / 3600))
+            # Round to 2 decimal places
+            today_total_hours = round(elapsed_hours, 2)
 
     # Create enhanced punch record response if exists
     current_punch_record = None
+    
+    # NEXT SHIFT LOGIC (RESTORED):
+    # Runs BEFORE auto-expiration (Original Logic)
+    
+    if punch_record and punch_record.punch_out:
+         # Shift is done.
+         # 1. Reset display variables
+         today_total_hours = None # Clear "Time Worked" as we are preparing for new shift
+         punch_record = None # Hide the old punch from "Active" status
+         
+         # 2. Find Next Shift
+         
+         next_roster_query = (
+              select(RosterEntry, Shift)
+              .join(Shift, RosterEntry.shift_id == Shift.id, isouter=True) # Use Left Join to catch Week Offs (null shift)
+              .where(
+                  and_(
+                      RosterEntry.employee_id == current_user.id,
+                      RosterEntry.is_processed == True,
+                      # Look for shifts starting today or future
+                      RosterEntry.roster_date >= current_time.date()
+                  )
+              )
+              .order_by(RosterEntry.roster_date.asc(), Shift.start_time.asc())
+         )
+         
+         next_roster_result = await session.execute(next_roster_query)
+         next_roster_entries = next_roster_result.all()
+         
+         # Find the first one that isn't the one we just finished
+         next_shift_found = None
+         next_shift_date = None
+         next_roster_entry = None
+         
+         for entry, s in next_roster_entries:
+              # Skip if it's the same shift we just finished
+              if entry.roster_date == shift_date:
+                   # Only skip if it's actually the same shift ID 
+                   if s and shift and s.id == shift.id:
+                        continue
+              
+              # Found it
+              next_shift_found = s # Can be None (Week Off)
+              next_shift_date = entry.roster_date
+              next_roster_entry = entry
+              break
+         
+         if next_roster_entry:
+              # We found the next schedule (Shift or Week Off)!
+              # Update shift_info to point to this new schedule
+              try:
+                   # Handle Week Off case
+                   if next_shift_found is None:
+                        # Create a "Week Off" dummy info
+                        shift_info = ShiftInfoResponse(
+                            shift_id=None,
+                            shift_name="Week Off", 
+                            shift_code="WO",
+                            start_time="00:00",
+                            end_time="23:59",
+                            duration_hours=0,
+                            total_work_hours=0,
+                            is_overnight=False,
+                            shift_type="Week Off", 
+                            color_code="#808080",
+                            assigned_from_roster=True,
+                            roster_date=next_shift_date,
+                            is_week_off=True,
+                            roster_location=None,
+                        )
+                        print(f"🔄 SWITCHED TO NEXT SHIFT: WEEK OFF on {next_shift_date}")
+                   else:
+                        shift_info = ShiftInfoResponse(
+                             shift_id=next_shift_found.id,
+                             shift_name=next_shift_found.name,
+                             shift_code=next_shift_found.code,
+                             start_time=next_shift_found.start_time.strftime("%H:%M"),
+                             end_time=next_shift_found.end_time.strftime("%H:%M") if next_shift_found.end_time else None,
+                             duration_hours=next_shift_found.duration_hours,
+                             total_work_hours=next_shift_found.total_work_hours,
+                             is_overnight=next_shift_found.is_overnight,
+                             shift_type=next_shift_found.shift_type,
+                             color_code=next_shift_found.color_code,
+                             assigned_from_roster=True,
+                             roster_date=next_shift_date,
+                             is_week_off=False,
+                             roster_location=None,
+                        )
+                        print(f"🔄 SWITCHED TO NEXT SHIFT: {next_shift_found.name} on {next_shift_date}")
+              except Exception as e:
+                   print(f"⚠️ Error creating next shift info: {e}")
+
+    # NEXT SHIFT LOGIC
+
     if punch_record:
+        # AUTO-EXPIRATION CHECK (ZOMBIE PUNCHES - GLOBAL SAFETY NET)
+        # Check 1: unconditional Safety Net (No Shift Required)
+        # If a punch is open for > 14 hours, it is almost certainly a zombie session.
+        # We expire it immediately to prevent blocking the user, even if roster data is missing.
+        if punch_record.punch_in and not punch_record.punch_out:
+             elapsed_safety = current_time - punch_record.punch_in
+             elapsed_safety_hours = elapsed_safety.total_seconds() / 3600
+             
+             if elapsed_safety_hours > 14.0:
+                  print(f"🐛 ZOMBIE CHECK: GLOBAL SAFETY NET TRIGGERED! Elapsed: {elapsed_safety_hours:.2f}h")
+                  punch_record.punch_out = punch_record.punch_in + timedelta(hours=8.0) # Default cap
+                  punch_record.punch_status = "AUTO_EXPIRED"
+                  punch_record.validation_notes = (punch_record.validation_notes or "") + " | AUTO_EXPIRED_SAFETY_NET"
+                  punch_record.calculate_total_hours()
+                  
+                  session.add(punch_record)
+                  await session.commit()
+                  await session.refresh(punch_record)
+                  # Proceed with re-fetching or continue (record is now closed)
+                  
+        # Check 2: Shift-Specific Logic (Current Implementation)
+        # Only runs if Check 1 didn't already close it
+        if punch_record.punch_in and not punch_record.punch_out:
+             # Calculate buffer deadline for this specific punch
+             # We need the shift for THIS punch
+             punch_shift_date = punch_record.date
+             
+             # Fetch shift for this punch
+             punch_shift = None
+             if shift and shift_date == punch_shift_date:
+                  punch_shift = shift
+             else:
+                  # Need to query roster for the punch's date
+                  roster_query_s = (
+                       select(RosterEntry, Shift)
+                       .join(Shift, RosterEntry.shift_id == Shift.id, isouter=True)
+                       .where(
+                            and_(
+                                RosterEntry.employee_id == current_user.id,
+                                RosterEntry.roster_date == punch_shift_date,
+                                RosterEntry.is_processed == True,
+                            )
+                       )
+                       .order_by(desc(RosterEntry.created_at))
+                  )
+                  roster_result_s = await session.execute(roster_query_s)
+                  roster_data_s = roster_result_s.first()
+                  if roster_data_s:
+                       _, punch_shift = roster_data_s
+             
+             if punch_shift:
+                  # Calculate deadline
+                  allowed_start, allowed_end = ShiftValidationService._calculate_punch_out_window(punch_shift, punch_shift_date)
+
+                  
+                  # Re-use the Unified Logic from ShiftValidationService to get precise deadline datetime
+                  # We can't access private methods easily, or just duplicate the simple logic here:
+                  # Shift End DT + 4 hours
+                  # Re-use the Unified Logic from ShiftValidationService to get precise deadline datetime
+                  shift_end_dt = ShiftValidationService.get_shift_end_datetime(punch_shift_date, punch_shift)
+                  buffer_deadline_dt = shift_end_dt + timedelta(hours=4) # Extended buffer
+                  
+                  # CRITICAL TIMING FIX: Compare Naive Local Times
+                  # buffer_deadline_dt is Naive (Wall Clock Time of the Shift)
+                  # We must compare it against the User's Current Wall Clock Time (local_time)
+                  # Comparing in UTC without knowing the offset caused the deadline to be shifted by +5.5h (IST), failing the check.
+                  
+                  check_time = None
+                  
+                  if local_time:
+                       # Best Case: Client provided their wall clock time
+                       check_time = local_time.replace(tzinfo=None)
+                  else:
+                       # Check if we have a timezone to convert UTC
+                       effective_timezone_str = client_timezone
+                       
+                       # If no client sent timezone, try to find one from Employee settings or Location
+                       if not effective_timezone_str:
+                           if current_user.timezone:
+                               effective_timezone_str = current_user.timezone
+                           elif work_location and work_location.timezone:
+                               effective_timezone_str = work_location.timezone
+                       
+                       if effective_timezone_str:
+                           # We know their timezone, convert server UTC to their wall clock
+                           try:
+                                import pytz
+                                local_tz = pytz.timezone(effective_timezone_str)
+                                check_time = current_time.astimezone(local_tz).replace(tzinfo=None)
+                           except:
+                                pass
+
+                  # Debug prints
+                  print(f"🐛 ZOMBIE CHECK (FIXED): Punch Date: {punch_shift_date}")
+                  print(f"🐛 ZOMBIE CHECK (FIXED): Buffer Deadline (Local): {buffer_deadline_dt}")
+                  print(f"🐛 ZOMBIE CHECK (FIXED): Check Time (Local): {check_time}")
+                  print(f"🐛 ZOMBIE CHECK (FIXED): Fallback Current Time (UTC): {current_time}")
+                  print(f"🐛 ZOMBIE CHECK (FIXED): Effective Timezone: {effective_timezone_str if 'effective_timezone_str' in locals() else 'None'}")
+
+                  is_expired = False
+                  
+                  if check_time:
+                       # Compare Naive Local Times (The correct way)
+                       if check_time > buffer_deadline_dt:
+                            is_expired = True
+                  else:
+                       # Fallback to absolute assumption (UTC is close enough?)
+                       # NO. If we are here, we have NO idea what the local time is.
+                       # If the shift ended at 03:00 local time, and buffer is +4h = 07:00 local time.
+                       # But current UTC is 05:30 (11:00 Local).
+                       # If we compare 05:30 > 07:00 -> False.
+                       # But we should compare 11:00 > 07:00 -> True.
+                       
+                       # Conservative Safe Fallback: Assume a moderate negative offset if unknown?
+                       # Or just FORCE usage of UTC for deadline if no timezone?
+                       # If we treat 07:00 as UTC, that matches London.
+                       
+                       # Let's try to infer if the User is way past due even in UTC terms.
+                       # But we can't be sure.
+                       
+                       # Given the persistent issue, we should try a "Global Default" timezone if still failing?
+                       # Assuming Asia/Kolkata for this specific deployment context as a last resort?
+                       # Or just warn in logs.
+                       
+                       # New Failure Mode Handling:
+                       # If current UTC time is > (buffer_deadline treated as UTC), it is definitely expired (assuming user is east of UTC).
+                       # But if user is East (IST), UTC time is behind Local Time.
+                       # 11:00 IST = 05:30 UTC.
+                       # 07:00 Deadline.
+                       # 05:30 > 07:00 is False.
+                       
+                       # If we don't know timezone, we can't safely expire "close calls".
+                       pass
+                  
+                  # Check against current time
+                  if is_expired:
+                       print("🐛 ZOMBIE CHECK: EXPIRED (Time Check)! Auto-closing...")
+                  
+                  # ROBUST FALLBACK: Relative Duration Check
+                  # If timezone info is missing, absolute time comparison might result in False Negative.
+                  # We check simply: Has the user been punched in longer than Shift + Buffer?
+                  # This works in UTC perfectly.
+                  
+                  if not is_expired and punch_record.punch_in:
+                       elapsed_since_punch = current_time - punch_record.punch_in
+                       
+                       # Calculate max allowed duration
+                       # Shift Duration (e.g. 9h) + Buffer (4h) = 13h
+                       shift_duration_hours = float(punch_shift.duration_hours or 0)
+                       if shift_duration_hours == 0:
+                            # Fallback if duration not set
+                            if punch_shift.end_time and punch_shift.start_time:
+                                 # This is naive if spanning days but good enough approximation for duration magnitude
+                                 # Actually simpler: default to 9 hours standard
+                                 shift_duration_hours = 9.0
+                            else:
+                                 shift_duration_hours = 9.0
+                                 
+                       max_allowed_hours = shift_duration_hours + 4.0 # 4 hour buffer
+                       
+                       elapsed_hours = elapsed_since_punch.total_seconds() / 3600
+                       
+                       print(f"🐛 ZOMBIE CHECK (DURATION): Elapsed: {elapsed_hours:.2f}h, Max Allowed: {max_allowed_hours:.2f}h")
+                       
+                       if elapsed_hours > max_allowed_hours:
+                            is_expired = True
+                            print("🐛 ZOMBIE CHECK: EXPIRED (Duration Check)! Auto-closing...")
+
+                  if is_expired:
+                       # EXPIRED!
+                       # Auto-close
+                       cap_hours = 8.0
+                       if punch_shift.duration_hours:
+                            cap_hours = float(punch_shift.duration_hours)
+                       
+                       punch_record.punch_out = punch_record.punch_in + timedelta(hours=cap_hours)
+                       punch_record.punch_status = "AUTO_EXPIRED"
+                       punch_record.validation_notes = (punch_record.validation_notes or "") + " | AUTO_EXPIRED_ON_STATUS_CHECK"
+                       punch_record.calculate_total_hours()
+                       
+                       session.add(punch_record)
+                       await session.commit()
+                       await session.refresh(punch_record)
+                       
+                       # Set punch_record to None for the response so UI shows "Not Punched In"
+                       # Or return it as closed punch
+                       pass
+                  else:
+                       print("🐛 ZOMBIE CHECK: NOT EXPIRED YET")
+
+
+
+
+
         try:
             current_punch_record = await create_punch_record_response(punch_record, session)
-        except Exception as e:
-            # # print(f"Warning: Could not create punch record response: {e}")
+        except Exception:
             pass
 
     # Prepare response
     response = PunchStatusResponse(
+        # KEY CHANGE for Frontend: Only return true if we have a valid active punch
+        # "active_punch" here is the variable that respects the buffer timeout
         is_punched_in=punch_record is not None
         and punch_record.punch_in is not None
         and punch_record.punch_out is None,
@@ -713,6 +1143,23 @@ async def validate_punch_location_endpoint(
     )
 
 
+# Helper function to check for completed punches
+async def _check_completed_punch_exists(employee_id: UUID, punch_date: date, session: AsyncSession) -> bool:
+    """
+    Check if a completed punch exists for the employee on the given date.
+    Used to determine if we should roll over to a new shift/day.
+    """
+    query = select(PunchRecord).where(
+        and_(
+            PunchRecord.employee_id == employee_id,
+            PunchRecord.date == punch_date,
+            PunchRecord.punch_out.isnot(None) # Must have a punch out
+        )
+    )
+    result = await session.execute(query)
+    punch = result.first()
+    return punch is not None
+
 @router.post("/in", response_model=PunchRecordResponse)
 async def punch_in(
     request: Request,
@@ -728,9 +1175,20 @@ async def punch_in(
         validate.validate_required_field(punch_request.location.long, "Longitude")
 
     # Use client-provided time if available, otherwise use server time
-    punch_time = (
-        punch_request.punch_time if punch_request.punch_time else datetime.now(timezone.utc)
-    )
+    if punch_request.punch_time:
+        punch_time = punch_request.punch_time
+    elif punch_request.local_time and punch_request.timezone:
+        # Enable Time Travel / Local Time Priority:
+        try:
+             tz = TimezoneService.get_timezone_by_name(punch_request.timezone)
+             punch_time = TimezoneService.convert_employee_to_utc(punch_request.local_time, tz)
+             # print(f"🕒 PUNCH_IN: Deriving Punch Time from Local: {punch_request.local_time} -> {punch_time}")
+        except Exception as e:
+            # print(f"⚠️ PUNCH_IN: Error deriving punch time from local: {e}")
+            punch_time = datetime.now(timezone.utc)
+    else:
+        punch_time = datetime.now(timezone.utc)
+
     # Ensure punch_time is timezone-aware
     if punch_time.tzinfo is None:
         punch_time = punch_time.replace(tzinfo=timezone.utc)
@@ -742,6 +1200,7 @@ async def punch_in(
 
     # Get shift-aware date and shift information
     # Use client-provided timezone and local time if available
+    # --- SHIFT DATE CALCULATION & CROSSOVER FIX ---
     if punch_request.local_time and validated_timezone:
         shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee_with_local_time(
             current_user.id, punch_request.local_time, validated_timezone, session
@@ -754,13 +1213,9 @@ async def punch_in(
         debug_info = ShiftDateService.explain_shift_date_calculation(punch_time, shift)
 
     # Calculate calendar date from punch time in employee timezone
-    # FIXED: Use client-provided local_time if available for calendar date calculation
     if punch_request.local_time and validated_timezone:
-        # Use the client-provided local time directly for calendar date
         calendar_date = punch_request.local_time.date()
-        # # print(f"🐛 Using client local_time for calendar date: {calendar_date}")
     else:
-        # Fallback to converting server punch_time to employee timezone
         employee_timezone_obj = TimezoneService.get_timezone_by_name(validated_timezone)
         employee_local_punch_time = TimezoneService.convert_utc_to_employee_timezone(punch_time, employee_timezone_obj)
         calendar_date = employee_local_punch_time.date()
@@ -773,20 +1228,19 @@ async def punch_in(
     # print(f"🐛 Shift info: {shift.name if shift else 'No shift'}")
     # print(f"🐛 Debug: {debug_info}")
 
-    # Check if already punched in for this calendar date
-    existing_punch = await get_punch_record_for_calendar_date(current_user.id, calendar_date, session)
-    if existing_punch:
-        if existing_punch.punch_in and not existing_punch.punch_out:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Already punched in for date {calendar_date}. Please punch out first.",
-            )
-        elif existing_punch.punch_in and existing_punch.punch_out:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"You have already completed your punch in/out for date {calendar_date}. Only one punch cycle allowed per calendar date.",
-            )
+    # Use shift_date for consistency with the new storage logic
+    existing_punch = await get_punch_record_for_shift_date(current_user.id, shift_date, session)
 
+    # If an incomplete punch exists on this shift date → DO NOT block.
+    if existing_punch and existing_punch.punch_in and not existing_punch.punch_out:
+
+        # Mark older punch as requiring HR regularization (only once)
+        note = "INCOMPLETE_NEEDS_REGULARIZATION"
+        existing_notes = existing_punch.validation_notes or ""
+        if note not in existing_notes:
+            sep = " | " if existing_notes else ""
+            existing_punch.validation_notes = existing_notes + sep + note
+            await session.commit()
     # Get work location for geo-validation
     work_location = await get_employee_work_location(current_user.id, session)
 
@@ -835,7 +1289,7 @@ async def punch_in(
     # Create new punch record with actual calendar date (not shift date)
     punch_record = PunchRecord(
         employee_id=current_user.id,
-        date=calendar_date,  # Use actual calendar date of punch
+        date=shift_date,  # Use shift date to ensure consistency with Night Shift rollover
         punch_in=punch_time,
         lat=Decimal(str(punch_request.location.lat)),
         long=Decimal(str(punch_request.location.long)),
@@ -872,6 +1326,7 @@ async def punch_in(
         location_warning = (
             "Work location not configured. Please contact HR to set up your work location."
         )
+
 
     # Add audit log entry with location warning if applicable
     audit_details = {
@@ -949,9 +1404,23 @@ async def punch_out(
         validate.validate_required_field(punch_request.location.long, "Longitude")
 
     # Use client-provided time if available, otherwise use server time
-    punch_time = (
-        punch_request.punch_time if punch_request.punch_time else datetime.now(timezone.utc)
-    )
+    if punch_request.punch_time:
+        punch_time = punch_request.punch_time
+    elif punch_request.local_time and punch_request.timezone:
+        # Enable Time Travel / Local Time Priority:
+        # If punch_time (UTC) is not sent, but local_time IS, derive UTC from local.
+        try:
+             tz = TimezoneService.get_timezone_by_name(punch_request.timezone)
+             # local_time is naive from Pydantic (usually), so we treat it as in 'tz'
+             # Then convert to UTC
+             punch_time = TimezoneService.convert_employee_to_utc(punch_request.local_time, tz)
+             # print(f"🕒 Deriving Punch Time from Local: {punch_request.local_time} -> {punch_time}")
+        except Exception as e:
+            # print(f"⚠️ Error deriving punch time from local: {e}")
+            punch_time = datetime.now(timezone.utc)
+    else:
+        punch_time = datetime.now(timezone.utc)
+
     # Ensure punch_time is timezone-aware
     if punch_time.tzinfo is None:
         punch_time = punch_time.replace(tzinfo=timezone.utc)
@@ -982,6 +1451,10 @@ async def punch_out(
     # For punch-out, find the most recent punch-in record without punch-out for the current shift date
     # This handles overnight shifts correctly and filters by shift date
     punch_record = await get_most_recent_incomplete_punch(current_user.id, session, shift_date)
+
+    # Fallback: If not found, try without date filter (for overnight shift edge cases)
+    if not punch_record:
+        punch_record = await get_most_recent_incomplete_punch(current_user.id, session, None)
 
     if not punch_record or not punch_record.punch_in:
         raise HTTPException(
@@ -1040,40 +1513,104 @@ async def punch_out(
     # Validate shift timing for punch out using enhanced validation service
     settings = get_settings()
 
-    if shift:
-        # Use the new validation service with shift-aware date
+    # CRITICAL FIX: Validate against the ORIGINAL shift based on punch_record.date
+    # Do not use the 'shift' variable calculated from current time/local time, as it might be the NEXT day's shift.
+    original_shift_date = punch_record.date
+    original_shift = None
+    
+    # Fetch the original shift from roster
+    roster_query = (
+        select(RosterEntry, Shift)
+        .join(Shift, RosterEntry.shift_id == Shift.id, isouter=True)
+        .where(
+            and_(
+                RosterEntry.employee_id == current_user.id,
+                RosterEntry.roster_date == original_shift_date,
+                RosterEntry.is_processed == True,
+            )
+        )
+        .order_by(desc(RosterEntry.created_at))
+    )
+    roster_result = await session.execute(roster_query)
+    roster_data = roster_result.first()
+    
+    if roster_data:
+        _, original_shift = roster_data
+    
+    # If no shift found in roster (or no shift object), try to use the one we found earlier IF dates match
+    if not original_shift and shift and shift_date == original_shift_date:
+        original_shift = shift
+        
+    # Proceed with validation if we have a shift
+    if original_shift:
+        # Use the new validation service with the ORIGINAL shift date
         validation_result, message, allowed_start, allowed_end = (
             ShiftValidationService.validate_punch_out(
-                shift, punch_time, shift_date, punch_record.punch_in
+                original_shift, punch_time, original_shift_date, punch_record.punch_in
             )
         )
 
-        # Handle validation results based on enforcement flag
-        if settings.enforce_shift_timing:
-            # Strict enforcement for punch out (but more lenient than punch in)
-            if validation_result == ShiftValidationResult.TOO_EARLY:
-                # Even in strict mode, allow early punch out with warning
-                punch_record.validation_notes = f"Early punch out warning: {message}"
-                # # print(f"⚠️ EARLY PUNCH OUT WARNING - {message}")
-            elif validation_result == ShiftValidationResult.TOO_LATE:
-                # For very late punch out, could block in strict mode, but allow with warning for now
-                punch_record.validation_notes = f"Late punch out warning: {message}"
-                # # print(f"⚠️ LATE PUNCH OUT WARNING - {message}")
-        else:
-            # Lenient mode - allow with warnings for punch out
-            if validation_result == ShiftValidationResult.TOO_EARLY:
-                punch_record.validation_notes = (
-                    f"⚠️ TIMING WARNING: Early punch out - {message}. Allowed for new system setup."
-                )
-                # # print(f"⚠️ PUNCH OUT TIMING WARNING - Early: {message}")
-            elif validation_result == ShiftValidationResult.TOO_LATE:
-                punch_record.validation_notes = (
-                    f"⚠️ TIMING WARNING: Late punch out - {message}. Allowed for new system setup."
-                )
-                # # print(f"⚠️ PUNCH OUT TIMING WARNING - Late: {message}")
+        # Handle validation results - always block TOO_LATE (beyond 4-hour buffer)
+        if validation_result == ShiftValidationResult.TOO_LATE:
+            # AUTO-EXPIRE LOGIC
+            # If punch is too late, we cap the hours and auto-expire the session
+            # This allows the user to start their new shift immediately
+            
+            # Default cap to shift duration or 8 hours
+            cap_hours = 8.0
+            if original_shift.duration_hours:
+                cap_hours = float(original_shift.duration_hours)
+                
+            # Set punch out time to start + cap
+            capped_punch_out = punch_record.punch_in + timedelta(hours=cap_hours)
+            
+            punch_record.punch_out = capped_punch_out
+            punch_record.punch_status = "AUTO_EXPIRED"
+            punch_record.validation_notes = (punch_record.validation_notes or "") + f" | AUTO_EXPIRED: Late checkout ({message})"
+            punch_record.calculate_total_hours()
+            
+            # Save and commit immediately
+            session.add(punch_record)
+            await session.commit()
+            
+            # Return specific error to frontend to trigger refresh/notify user
+            # We raise 400 so the user knows their previous session was closed
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Attendance session expired. Your previous shift ({original_shift_date}) has been auto-closed because the punch-out time exceeded the allowed limit. You can now punch in for your new shift."
+            )
+            
+        elif validation_result == ShiftValidationResult.TOO_EARLY:
+            # This should never happen now (no early restrictions), but keep for safety
+            punch_record.validation_notes = f"Early punch out: {message}"
 
     # Update punch out details
-    punch_record.punch_out = punch_time
+    
+    # Calculate duration
+    duration = punch_time - punch_record.punch_in
+    duration_hours = duration.total_seconds() / 3600.0
+
+    # Auto-Expire if duration is ridiculous (e.g. 448 hours)
+    HARD_CAP_HOURS = 20.0
+    capped_message = None
+    
+    if duration_hours > HARD_CAP_HOURS:
+        # User forgot to punch out and is doing it way too late.
+        # Cap the session and mark as expired.
+        # Get shift duration to cap reasonably
+        max_duration = 8.0 # Default
+        if shift and shift.duration_hours:
+             max_duration = float(shift.duration_hours)
+        
+        # Override punch_out time
+        punch_record.punch_out = punch_record.punch_in + timedelta(hours=max_duration)
+        punch_record.punch_status = "AUTO_EXPIRED"
+        punch_record.validation_notes = (punch_record.validation_notes or "") + f" | LATE_OUT_CAPPED (Attempted: {duration_hours:.2f}h)"
+        
+        capped_message = f"Session expired (exceeded {HARD_CAP_HOURS}h). Hours capped at {max_duration}h."
+    else:
+        punch_record.punch_out = punch_time
+        # Keep existing validation notes or status unless overridden below
     punch_record.break_time_taken = (
         Decimal(str(punch_request.break_time_taken)) if punch_request.break_time_taken else None
     )
@@ -1125,11 +1662,11 @@ async def punch_out(
                 get_work_type,
             )
 
-            # Check if this qualifies for comp-off (WO and GH shifts from roster, NOT PH)
+            # Check if this qualifies for comp-off (WO shifts or any Holiday)
             is_wo_shift = False
-            is_gh_shift = False  # GH (Gazetted Holiday) eligible for comp-off
+            is_holiday_work = False
 
-            # # print("🚫 COMP_OFF_DEBUG: Checking roster entry for WO/GH shift...")
+            # 1. Roster-based check (primarily for WO shifts)
             roster_result = await session.execute(
                 select(RosterEntry)
                 .where(
@@ -1144,29 +1681,30 @@ async def punch_out(
             roster_entry = roster_result.scalar_one_or_none()
 
             if roster_entry:
-                # Check for WO shift code in roster
                 is_wo_shift = roster_entry.shift_code == "WO"
-                # CHANGED: Only GH (Gazetted Holiday) eligible for comp-off, NOT PH (Public Holiday)
-                is_gh_shift = roster_entry.shift_code in ["GH", "Gazetted Holiday"]
-                # # print(
-                # #     f"🚫 COMP_OFF_DEBUG: Roster found - shift_code: '{roster_entry.shift_code}', is_wo_shift: {is_wo_shift}, is_gh_shift: {is_gh_shift}"
-                # # )
-            # else:
-                # # print(
-                # #     f"🚫 COMP_OFF_DEBUG: ❌ No roster entry found for employee {current_user.employee_id} on {shift_date}"
-                # # )
+                # Check if roster explicitly says it's a holiday (GH/PH)
+                if roster_entry.shift_code in ["GH", "PH", "Gazetted Holiday", "Public Holiday"]:
+                    is_holiday_work = True
 
-            # Determine work type and create comp-off approval request if eligible
-            # print("🚫 COMP_OFF_DEBUG: Final eligibility check:")
-            # print(f"  🚫 is_wo_shift: {is_wo_shift}, is_gh_shift: {is_gh_shift}")
+            # 2. Dynamic holiday check (Backup in case roster has a regular shift on a holiday)
+            if not is_holiday_work:
+                is_h, h_name = await is_week_off_or_holiday(current_user.id, shift_date, session)
+                if is_h and h_name and h_name.startswith("Holiday"):
+                    # Check if it's a mandatory holiday (GH/PH) vs OPTIONAL
+                    h_res = await session.execute(
+                        select(Holiday).where(and_(Holiday.holiday_date == shift_date, Holiday.is_active == True))
+                    )
+                    h_obj = h_res.scalar_one_or_none()
+                    # Only mandatory holidays (not OPTIONAL) qualify for auto-comp-off
+                    if h_obj and h_obj.type != HolidayType.OPTIONAL:
+                        is_holiday_work = True
 
-            # REQUIREMENT: Comp-off ONLY for WO and GH shifts mapped in roster (NOT PH)
+            # REQUIREMENT: Comp-off for WO shifts and ALL holidays (GH/PH)
             if is_wo_shift:
                 work_type = "WO_SHIFT"
                 should_create_compoff = True
-            # CHANGED: Only GH (Gazetted Holiday) eligible for comp-off, NOT PH
-            elif is_gh_shift:
-                work_type = "HOLIDAY"  # GH shift is treated as holiday work type
+            elif is_holiday_work:
+                work_type = "HOLIDAY"
                 should_create_compoff = True
             else:
                 work_type = "REGULAR"
@@ -1206,10 +1744,9 @@ async def punch_out(
 
                     # Add to audit log with specific work type
                     if work_type == "WO_SHIFT":
-                        comp_off_type = "WO shift"
-                    # CHANGED: Only GH eligible for comp-off, not PH
-                    elif work_type == "HOLIDAY":  # This means GH shift was mapped
-                        comp_off_type = "GH shift"
+                        comp_off_type = "week-off shift"
+                    elif work_type == "HOLIDAY":
+                        comp_off_type = "holiday"
                     else:
                         comp_off_type = work_type.lower().replace("_", " ")
 
@@ -1223,10 +1760,9 @@ async def punch_out(
                     # print(f"  🚫 Result ID: {result.id}")
                 else:
                     if work_type == "WO_SHIFT":
-                        comp_off_type = "WO shift"
-                    # CHANGED: Only GH eligible for comp-off, not PH
-                    elif work_type == "HOLIDAY":  # This means GH shift was mapped
-                        comp_off_type = "GH shift"
+                        comp_off_type = "week-off shift"
+                    elif work_type == "HOLIDAY":
+                        comp_off_type = "holiday"
                     else:
                         comp_off_type = work_type.lower().replace("_", " ")
 
@@ -1311,8 +1847,16 @@ async def punch_out(
     # Commit the transaction
     await session.commit()
 
+    # Combine warnings
+    final_warning = location_warning
+    if capped_message:
+        if final_warning:
+            final_warning += f" | {capped_message}"
+        else:
+            final_warning = capped_message
+
     # # print(f"✅ PUNCH OUT SUCCESS - Completed for shift date: {shift_date}")
-    return await create_punch_record_response(punch_record, session, location_warning)
+    return await create_punch_record_response(punch_record, session, final_warning)
 
 
 @router.get("/history", response_model=AttendanceHistoryResponse)
@@ -1368,11 +1912,42 @@ async def get_attendance_history(
     # Create a set of dates with approved leaves
     leave_dates = set()
     for leave_app in approved_leaves:
-        current_date = leave_app.start_date
-        while current_date <= leave_app.end_date:
-            if start_date <= current_date <= end_date:
-                leave_dates.add(current_date)
-            current_date += timedelta(days=1)
+        curr_d = leave_app.start_date
+        while curr_d <= leave_app.end_date:
+            if start_date <= curr_d <= end_date:
+                leave_dates.add(curr_d)
+            curr_d += timedelta(days=1)
+
+    # NEW: Fetch holidays for the date range and employee's location
+    # Get employee state
+    loc_id = current_user.work_location_id or current_user.base_location_id
+    emp_state = None
+    if loc_id:
+        loc_res = await session.execute(select(Location.state).where(Location.id == loc_id))
+        emp_state = loc_res.scalar_one_or_none()
+
+    # Fetch holidays
+    holiday_filters = [
+        and_(
+            Holiday.holiday_date >= start_date,
+            Holiday.holiday_date <= end_date,
+            Holiday.is_active == True
+        )
+    ]
+    if emp_state:
+        holiday_filters.append(
+            or_(
+                func.cardinality(Holiday.state) == 0,
+                Holiday.state.any(emp_state),
+                Holiday.state.any("All States")
+            )
+        )
+    else:
+        holiday_filters.append(func.cardinality(Holiday.state) == 0)
+
+    holiday_query = select(Holiday).where(and_(*holiday_filters))
+    holiday_result = await session.execute(holiday_query)
+    holidays_dict = {h.holiday_date: h for h in holiday_result.scalars().all()}
 
     # Get all unique dates from BOTH roster entries AND punch records
     all_dates = set(roster_entries.keys()) | set(punch_records_dict.keys())
@@ -1391,7 +1966,14 @@ async def get_attendance_history(
         # Get roster entry and punch record for this date
         roster_entry = roster_entries.get(attendance_date)
         punch_record = punch_records_dict.get(attendance_date)
+        # Determine shift code: Roster -> Holiday -> None
         roster_shift_code = roster_entry.shift_code if roster_entry else None
+        
+        # Check if it's a holiday dynamically
+        holiday_obj = holidays_dict.get(attendance_date)
+        if holiday_obj and (not roster_shift_code or roster_shift_code in ["GENERAL", "MORNING", "NOON", "EVENING", "NIGHT"]):
+            # Use holiday category if roster is generic or missing
+            roster_shift_code = holiday_obj.category.value if hasattr(holiday_obj.category, "value") else str(holiday_obj.category)
 
         # Check if user has approved leave for this date
         has_approved_leave = attendance_date in leave_dates
@@ -1657,6 +2239,60 @@ async def get_detailed_shift_info(
         shift_date, shift, shift_mapping_id = await ShiftDateService.get_shift_date_for_employee(
             current_user.id, reference_time, session, effective_timezone
         )
+
+    # Calculate timezone-aware shift date using effective timezone
+    effective_tz_obj = TimezoneService.get_timezone_by_name(effective_timezone)
+    employee_local_time = TimezoneService.convert_utc_to_employee_timezone(reference_time, effective_tz_obj)
+    timezone_aware_shift_date = TimezoneService.calculate_timezone_aware_shift_date(
+        reference_time, effective_tz_obj, is_night_shift=shift.is_overnight if shift else False
+    )
+
+    # Holiday Override Logic for Shift Info
+    # Check if the calculated shift_date is a holiday
+    is_h, h_name = await is_week_off_or_holiday(current_user.id, shift_date, session)
+    if is_h and h_name and h_name.startswith("Holiday"):
+        actual_name = h_name.replace("Holiday: ", "") if "Holiday: " in h_name else h_name
+        
+        # Fetch the holiday object to get its actual type for branding
+        holiday_res = await session.execute(
+            select(Holiday).where(and_(Holiday.holiday_date == shift_date, Holiday.is_active == True))
+        )
+        holiday_obj = holiday_res.scalar_one_or_none()
+        h_type_code = "GH"
+        if holiday_obj:
+            if hasattr(holiday_obj.type, "name"):
+                h_type_code = holiday_obj.type.name
+            else:
+                h_type_code = str(holiday_obj.type).split('.')[-1]
+
+        return {
+            "shift_id": None,
+            "shift_name": actual_name,
+            "shift_code": h_type_code,
+            "original_start_time": "00:00",
+            "original_end_time": "23:59",
+            "has_time_restrictions": False,
+            "grace_period_applied": False,
+            "is_non_working_day": True,
+            "is_holiday": True,
+            "holiday_name": actual_name,
+            "message": f"Today is {actual_name}. Comp-off credits: ≥ 4h = 0.5, ≥ 8h = 1.0.",
+            "source": "holiday",
+            "target_date": target_date.isoformat() if target_date else None,
+            "calculated_shift_date": shift_date.isoformat(),
+            "timezone_aware_shift_date": timezone_aware_shift_date.isoformat(),
+            "timezone_info": {
+                "effective_timezone": effective_timezone,
+                "timezone_name": effective_timezone,
+                "client_timezone": validated_timezone,
+                "employee_timezone": str(employee_timezone),
+            },
+            "debug_info": {
+                "query_type": "holiday_override",
+                "holiday_name": actual_name,
+                "holiday_type": h_type_code
+            }
+        }
 
     # Calculate timezone-aware shift date using effective timezone
     effective_tz_obj = TimezoneService.get_timezone_by_name(effective_timezone)
@@ -2073,11 +2709,42 @@ async def get_employee_attendance_history(
     # Create a set of dates with approved leaves
     leave_dates = set()
     for leave_app in approved_leaves:
-        current_date = leave_app.start_date
-        while current_date <= leave_app.end_date:
-            if start_date_final <= current_date <= end_date_final:
-                leave_dates.add(current_date)
-            current_date += timedelta(days=1)
+        curr_d = leave_app.start_date
+        while curr_d <= leave_app.end_date:
+            if start_date_final <= curr_d <= end_date_final:
+                leave_dates.add(curr_d)
+            curr_d += timedelta(days=1)
+
+    # NEW: Fetch holidays for the date range and employee's location
+    # Get employee state
+    loc_id = employee.work_location_id or employee.base_location_id
+    emp_state = None
+    if loc_id:
+        loc_res = await session.execute(select(Location.state).where(Location.id == loc_id))
+        emp_state = loc_res.scalar_one_or_none()
+
+    # Fetch holidays
+    holiday_filters = [
+        and_(
+            Holiday.holiday_date >= start_date_final,
+            Holiday.holiday_date <= end_date_final,
+            Holiday.is_active == True
+        )
+    ]
+    if emp_state:
+        holiday_filters.append(
+            or_(
+                func.cardinality(Holiday.state) == 0,
+                Holiday.state.any(emp_state),
+                Holiday.state.any("All States")
+            )
+        )
+    else:
+        holiday_filters.append(func.cardinality(Holiday.state) == 0)
+
+    holiday_query = select(Holiday).where(and_(*holiday_filters))
+    holiday_result = await session.execute(holiday_query)
+    holidays_dict = {h.holiday_date: h for h in holiday_result.scalars().all()}
 
     # Get all unique dates from BOTH roster entries AND punch records
     all_dates = set(roster_entries.keys()) | set(punch_records_dict.keys())
@@ -2095,7 +2762,15 @@ async def get_employee_attendance_history(
         # Get roster entry and punch record for this date
         roster_entry = roster_entries.get(attendance_date)
         punch_record = punch_records_dict.get(attendance_date)
+        
+        # Determine shift code: Roster -> Holiday -> None
         roster_shift_code = roster_entry.shift_code if roster_entry else None
+        
+        # Check if it's a holiday dynamically
+        holiday_obj = holidays_dict.get(attendance_date)
+        if holiday_obj and (not roster_shift_code or roster_shift_code in ["GENERAL", "MORNING", "NOON", "EVENING", "NIGHT"]):
+            # Use holiday category if roster is generic or missing
+            roster_shift_code = holiday_obj.category.value if hasattr(holiday_obj.category, "value") else str(holiday_obj.category)
 
         # Check if user has approved leave for this date
         has_approved_leave = attendance_date in leave_dates
@@ -2213,32 +2888,44 @@ async def get_employee_attendance_history(
 
 
 @router.put("/employee/{employee_code}/date/{target_date}/override-times")
-@handle_db_transaction(commit_transaction=True, success_message="Punch times updated successfully")
-@handle_service_errors("Update employee punch times")
-async def update_employee_punch_times(
+@handle_db_transaction(commit_transaction=True, success_message="Override request submitted successfully")
+@handle_service_errors("Submit HR punch override request")
+async def submit_hr_punch_override_request(
     employee_code: str,
     target_date: date,
-    update_request: UpdatePunchTimesRequest,
+    override_request: HrPunchOverrideRequest,
+    timezone: str = Query("Asia/Kolkata", description="Client timezone"),
     current_user: Employee = Depends(get_current_hr_manager_user),
     session: AsyncSession = Depends(get_async_session),
 ):
     """
-    Override punch in/out times for a specific employee on a specific date
+    Submit HR punch override request (requires manager approval)
 
     **Access:** HR Manager only (requires both is_hr and is_manager to be True)
 
+    **New Behavior:**
+    - Creates an approval request for the employee's manager
+    - Sends email and notification to the manager
+    - Manager must approve/reject the override request
+    - Punch times are only updated after manager approval
+
     **Parameters:**
-    - employee_code: Employee ID (e.g., IEIPL2708)
+    - employee_code: Employee ID (e.g., IEIPL2416)
     - target_date: Date in YYYY-MM-DD format
-    - update_request: New punch times and reason
+    - override_request: Proposed punch times and reason
+    - timezone: Client timezone (default: Asia/Kolkata)
 
-    **Features:**
-    - Updates existing punch record or creates new one
-    - Maintains audit trail with reason
-    - Recalculates work hours and overtime
-    - Optional validation override
+    **Approval Flow:**
+    1. HR submits override request
+    2. Manager receives email + notification
+    3. Manager approves/rejects via approval inbox
+    4. On approval: Punch times are updated
+    5. On rejection: Request is declined
+
+    **Returns:**
+    - Approval request details with PENDING status
+    - Approver information (employee's manager)
     """
-
     # Validate employee code format
     validate.validate_required_field(employee_code, "Employee code")
     validate.validate_employee_id_format(employee_code)
@@ -2254,110 +2941,60 @@ async def update_employee_punch_times(
             detail=f"Employee with code {employee_code} not found"
         )
 
-    # Get existing punch record for the target date
-    punch_record = await get_punch_record_for_calendar_date(employee.id, target_date, session)
+    # Extract time components from datetime if provided
+    proposed_punch_in_time = None
+    proposed_punch_out_time = None
 
-    # Store previous values for audit
-    previous_values = {}
-    if punch_record:
-        previous_values = {
-            "punch_in": punch_record.punch_in.isoformat() if punch_record.punch_in else None,
-            "punch_out": punch_record.punch_out.isoformat() if punch_record.punch_out else None,
-            "total_hours": str(punch_record.total_hours) if punch_record.total_hours else None,
-        }
+    if override_request.proposed_punch_in:
+        proposed_punch_in_time = override_request.proposed_punch_in.time()
 
-    # Create new punch record if doesn't exist
-    if not punch_record:
-        if not update_request.punch_in:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="punch_in is required when creating a new punch record"
-            )
+    if override_request.proposed_punch_out:
+        proposed_punch_out_time = override_request.proposed_punch_out.time()
 
-        punch_record = PunchRecord(
-            employee_id=employee.id,
-            date=target_date,
-            punch_in=update_request.punch_in,
-            punch_out=update_request.punch_out,
-            created_by_id=current_user.id,
-            # Set default location values since this is HR override
-            lat=Decimal("0.0"),
-            long=Decimal("0.0"),
-            device_type="HR_OVERRIDE",
-            device_info="HR Manager Override",
-            location_validation_status="HR_OVERRIDE",
-            validation_notes=f"HR Override: {update_request.reason}",
-        )
-        session.add(punch_record)
-        previous_values = {"punch_in": None, "punch_out": None, "total_hours": None}
-    else:
-        # Update existing record
-        if update_request.punch_in:
-            punch_record.punch_in = update_request.punch_in
-        if update_request.punch_out:
-            punch_record.punch_out = update_request.punch_out
+    # Initialize HR override service
+    override_service = HrPunchOverrideService(session)
 
-        # Update validation notes with HR override reason
-        existing_notes = punch_record.validation_notes or ""
-        punch_record.validation_notes = f"{existing_notes}; HR Override: {update_request.reason}".strip("; ")
-
-    # Recalculate total hours if both punch in and out are present
-    if punch_record.punch_in and punch_record.punch_out:
-        punch_record.calculate_total_hours()
-
-        # Get shift info for overtime calculation
-        shift_info = await build_shift_info(employee.id, target_date, session)
-        if shift_info and shift_info.total_work_hours:
-            shift_hours = Decimal(str(shift_info.total_work_hours))
-            if punch_record.total_hours and punch_record.total_hours > shift_hours:
-                punch_record.overtime_hours = punch_record.total_hours - shift_hours
-                punch_record.regular_hours = shift_hours
-            else:
-                punch_record.regular_hours = punch_record.total_hours
-                punch_record.overtime_hours = Decimal("0.00")
-
-    # Add audit log entry
-    audit_details = {
-        "action": "HR_PUNCH_TIME_OVERRIDE",
-        "employee_code": employee_code,
-        "target_date": target_date.isoformat(),
-        "reason": update_request.reason,
-        "override_validation": update_request.override_validation,
-        "previous_values": previous_values,
-        "new_values": {
-            "punch_in": update_request.punch_in.isoformat() if update_request.punch_in else None,
-            "punch_out": update_request.punch_out.isoformat() if update_request.punch_out else None,
-        },
-        "hr_manager": current_user.employee_id,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
-
-    punch_record.update_audit_log("HR_TIME_OVERRIDE", audit_details, current_user.id)
-
-    # Commit changes
-    await session.commit()
-    await session.refresh(punch_record)
-
-    # Create response with updated punch record
-    updated_punch_record_response = await create_punch_record_response(punch_record, session)
+    # Submit override request (creates approval workflow)
+    result = await override_service.submit_override_request(
+        employee_id=employee.id,
+        hr_user_id=current_user.id,
+        target_date=target_date,
+        proposed_punch_in=proposed_punch_in_time,
+        proposed_punch_out=proposed_punch_out_time,
+        override_reason=override_request.override_reason,
+        client_timezone=timezone,
+        reason_code=override_request.reason_code,
+    )
 
     # Log audit entry
     await AuditService.log_data_access(
         db=session,
         employee_id=str(current_user.id),
-        action=AuditActionEnum.UPDATE,
-        resource_type="punch_record",
-        resource_id=str(punch_record.punch_id),
+        action=AuditActionEnum.CREATE,
+        resource_type="hr_punch_override_request",
+        resource_id=str(result["approval_request_id"]),
         module=ModuleEnum.ATTENDANCE,
-        request=None,  # No request object in this context
+        request=None,
         details={
-            "action": "hr_punch_time_override",
+            "action": "hr_punch_override_request_submitted",
             "target_employee": employee_code,
             "target_date": target_date.isoformat(),
-            "reason": update_request.reason,
-            "changes": audit_details,
+            "reason": override_request.override_reason,
+            "status": "PENDING",
         },
     )
+
+    # Return response (decorator will wrap it in standard API format)
+    return {
+        "approval_request_id": result["approval_request_id"],
+        "status": result["status"],
+        "employee_code": result["employee_code"],
+        "employee_name": result["employee_name"],
+        "target_date": result["target_date"],
+        "approver_id": str(result["approver_id"]) if result.get("approver_id") else None,
+        "approver_name": result.get("approver_name"),
+        "message": "Override request submitted successfully. Awaiting manager approval.",
+    }
 
     # Create notification for employee about attendance regularization
     # print(f"🔔 NOTIFICATION_DEBUG: Starting notification creation for employee {employee_code}")
@@ -2484,3 +3121,68 @@ async def update_employee_punch_times(
         previous_values=previous_values,
         audit_details=audit_details,
     )
+
+
+@router.post("/hr-direct-override/{employee_code}", response_model=HrPunchOverrideApprovalResponse)
+async def hr_direct_override(
+    employee_code: str,
+    request: HrPunchOverrideRequest,
+    target_date: date = Query(..., description="Date to regularize"),
+    current_user: Employee = Depends(get_current_hr_manager_user),
+    session: AsyncSession = Depends(get_async_session),
+    timezone: str = Query("Asia/Kolkata", description="Client timezone"),
+):
+    """
+    Directly regularize an employee's attendance by HR Manager.
+    Bypasses manager approval workflow.
+    
+    Inputs match the existing override endpoint for consistency.
+    """
+    service = HrPunchOverrideService(session)
+
+    # Lookup employee by code to match existing behavior
+    employee_query = select(Employee).where(func.upper(Employee.employee_id) == employee_code.upper())
+    employee_result = await session.execute(employee_query)
+    employee = employee_result.scalar_one_or_none()
+
+    if not employee:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Employee with code {employee_code} not found"
+        )
+
+    try:
+        # Extract time components from request
+        proposed_punch_in_time = None
+        if request.proposed_punch_in:
+            proposed_punch_in_time = request.proposed_punch_in.time()
+
+        proposed_punch_out_time = None
+        if request.proposed_punch_out:
+            proposed_punch_out_time = request.proposed_punch_out.time()
+
+        result = await service.apply_direct_override(
+            employee_id=employee.id,
+            hr_user_id=current_user.id,
+            target_date=target_date,
+            proposed_punch_in=proposed_punch_in_time,
+            proposed_punch_out=proposed_punch_out_time,
+            override_reason=request.override_reason,
+            client_timezone=timezone,
+            reason_code=request.reason_code,
+        )
+
+        return HrPunchOverrideApprovalResponse(
+            success=True,
+            message=result["message"],
+            approval_request_id=result["approval_request_id"],
+            status="APPROVED",
+            employee_code=result["employee_code"],
+            target_date=result["date"],
+            decision_reason="Direct Regularization",
+            punch_record_id=UUID(result["punch_record_id"]),
+        )
+    except Exception as e:
+        # Handle specific service errors if needed, or stick to generic 400
+        raise HTTPException(status_code=400, detail=str(e))
+

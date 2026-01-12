@@ -557,14 +557,14 @@ async def handle_compoff_credit_approval(
             was_holiday=(credit_request.work_type == "HOLIDAY"),
             was_weekend=(credit_request.work_type == "WEEKEND"),
             was_wo_shift=(credit_request.work_type == "WO_SHIFT"),
-            expires_on=date.today() + timedelta(days=45),  # 45-day expiry rule
+            expires_on=date.today() + timedelta(days=90),  # 90-day expiry rule
             source_punch_id=credit_request.source_punch_id,
             is_expired=False,
             is_active=True,
         )
 
         print(
-            f"   💰 Balance entry created: {credit_request.credit_amount} credits, expires {date.today() + timedelta(days=45)}"
+            f"   💰 Balance entry created: {credit_request.credit_amount} credits, expires {date.today() + timedelta(days=90)}"
         )
 
         try:
@@ -686,7 +686,7 @@ async def validate_compoff_avail_request(
             f"Insufficient balance. Available: {available_balance}, Requested: {credits_requested}"
         )
 
-    # Check 45-day expiry rule - get earliest earned date of available credits
+    # Check 90-day expiry rule - get earliest earned date of available credits
     if available_balance >= credits_requested:
         earliest_credits = await session.execute(
             select(CompOffBalance)
@@ -1423,8 +1423,8 @@ async def hr_direct_add_compoff_credit(
     if hours_worked is None:
         hours_worked = Decimal("8.0") if credits == Decimal("1.0") else Decimal("4.0")
 
-    # Calculate expiration date (45 days from work date)
-    expires_on = work_date + timedelta(days=45)
+    # Calculate expiration date (90 days from work date)
+    expires_on = work_date + timedelta(days=90)
 
     # Create CompOffBalance entry directly
     comp_off_balance = CompOffBalance(
