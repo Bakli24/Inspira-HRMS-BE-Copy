@@ -315,3 +315,88 @@ class GroupTermInsuranceService(BaseService[GroupTermInsurance]):
             
         await self.db.flush()
         return count
+
+    async def update_nominee(self, nominee_id: UUID, nominee_data: dict) -> GroupTermInsurance:
+        """Update a single nominee's details"""
+        nominee_id = validate.validate_uuid(nominee_id, "Nominee ID")
+        
+        # Fetch nominee
+        result = await self.db.execute(
+            select(GroupTermInsurance).where(GroupTermInsurance.id == nominee_id)
+        )
+        nominee = result.scalar_one_or_none()
+        if not nominee:
+            raise ValueError(f"Nominee with ID {nominee_id} not found")
+
+        # Fetch all active nominees to validate state
+        active_nominees = await self.get_active_nominees(nominee.emp_id, active_only=True)
+        
+        # Prepare data for validation
+        nominees_list_data = []
+        for n in active_nominees:
+            if n.id == nominee_id:
+                # Merge existing data with updates
+                n_data = {
+                    "dependant_name": nominee_data.get("dependant_name", n.dependant_name),
+                    "relation": nominee_data.get("relation", n.relation),
+                    "nominee_percentage": nominee_data.get("nominee_percentage", n.nominee_percentage),
+                    "date_of_birth": nominee_data.get("date_of_birth", n.date_of_birth),
+                    "gender": nominee_data.get("gender", n.gender),
+                }
+            else:
+                n_data = {
+                    "dependant_name": n.dependant_name,
+                    "relation": n.relation,
+                    "nominee_percentage": n.nominee_percentage,
+                    "date_of_birth": n.date_of_birth,
+                    "gender": n.gender,
+                }
+            nominees_list_data.append(n_data)
+
+        # Validate
+        is_valid, errors = await self.validate_nominees_data(nominees_list_data)
+        if not is_valid:
+            raise ValueError(f"Validation failed: {'; '.join(errors)}")
+
+        # Apply updates
+        if "dependant_name" in nominee_data:
+            nominee.dependant_name = nominee_data["dependant_name"]
+        if "relation" in nominee_data:
+            nominee.relation = nominee_data["relation"]
+        if "nominee_percentage" in nominee_data:
+            nominee.nominee_percentage = nominee_data["nominee_percentage"]
+        if "date_of_birth" in nominee_data:
+            nominee.date_of_birth = nominee_data["date_of_birth"]
+            nominee.age = self.calculate_age(nominee.date_of_birth)
+        if "gender" in nominee_data:
+            nominee.gender = nominee_data["gender"]
+        if "mobile_no" in nominee_data:
+            nominee.mobile_no = nominee_data["mobile_no"]
+        if "email_id" in nominee_data:
+            nominee.email_id = nominee_data["email_id"]
+        
+        nominee.updated_at = datetime.utcnow()
+        await self.db.flush()
+        await self.db.refresh(nominee)
+        return nominee
+
+    async def delete_nominee(self, nominee_id: UUID) -> bool:
+        """Soft delete a single nominee"""
+        nominee_id = validate.validate_uuid(nominee_id, "Nominee ID")
+        
+        result = await self.db.execute(
+            select(GroupTermInsurance).where(GroupTermInsurance.id == nominee_id)
+        )
+        nominee = result.scalar_one_or_none()
+        if not nominee:
+            raise ValueError(f"Nominee with ID {nominee_id} not found")
+
+        # For GTI, deleting a nominee might break the 100% rule.
+        # We will allow the deletion but the admin might need to re-adjust other nominees.
+        # Alternatively, we could enforce that at least one nominee MUST remain if total pct was 100.
+        # But usually delete is allowed and system shows "Incomplete" state.
+
+        nominee.active = False
+        nominee.updated_at = datetime.utcnow()
+        await self.db.flush()
+        return True

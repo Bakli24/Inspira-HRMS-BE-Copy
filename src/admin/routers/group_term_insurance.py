@@ -3,11 +3,16 @@
 from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi import APIRouter, Depends, Form, Query, Request, status
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+
+from src.db.database import get_async_read_session, get_async_session
+from src.services.group_term_insurance_service import GroupTermInsuranceService
+from src.utils.csrf_helpers import add_csrf_to_context
+import urllib.parse
 
 from src.admin.dependencies.auth import require_admin
 from src.admin.services.pagination import PaginationParams, PaginationResult
@@ -178,18 +183,23 @@ async def group_term_insurance_list(
         items=employees, total=total_employees or 0, page=page, per_page=per_page
     )
 
+    context = {
+        "request": request,
+        "current_user": current_user,
+        "active_page": "group-term-insurance",
+        "employees_with_gti": employees_with_gti,
+        "departments": departments,
+        **pagination_result.to_dict(),
+        "current_search": search,
+        "current_department_id": department_id,
+    }
+
+    # Add CSRF token to context
+    context = add_csrf_to_context(context, request)
+
     return templates.TemplateResponse(
         "group_term_insurance/list.html",
-        {
-            "request": request,
-            "current_user": current_user,
-            "active_page": "group-term-insurance",
-            "employees_with_gti": employees_with_gti,
-            "departments": departments,
-            **pagination_result.to_dict(),
-            "current_search": search,
-            "current_department_id": department_id,
-        },
+        context
     )
 
 
@@ -343,3 +353,78 @@ async def export_group_term_insurance(
     }
     
     return StreamingResponse(output, headers=headers, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+@router.post("/nominee/edit/{nominee_id}")
+async def edit_gti_nominee(
+    request: Request,
+    nominee_id: UUID,
+    dependant_name: str = Form(...),
+    relation: str = Form(...),
+    nominee_percentage: int = Form(...),
+    date_of_birth: str = Form(...),
+    gender: str = Form(...),
+    mobile_no: str = Form(None),
+    email_id: str = Form(None),
+    current_user: Employee = Depends(require_admin),
+    db: AsyncSession = Depends(get_async_session),
+):
+    """Update a GTI nominee's details"""
+    service = GroupTermInsuranceService(db)
+    try:
+        # Convert date string to date object
+        dob = date.fromisoformat(date_of_birth)
+        
+        nominee_data = {
+            "dependant_name": dependant_name,
+            "relation": relation,
+            "nominee_percentage": nominee_percentage,
+            "date_of_birth": dob,
+            "gender": gender,
+            "mobile_no": mobile_no,
+            "email_id": email_id,
+        }
+        
+        await service.update_nominee(nominee_id, nominee_data)
+        await db.commit()
+        return RedirectResponse(
+            url="/admin/group-term-insurance", 
+            status_code=status.HTTP_303_SEE_OTHER
+        )
+    except ValueError as e:
+        # Handle validation errors from service
+        logger.warning(f"Validation error updating GTI nominee {nominee_id}: {str(e)}")
+        error_msg = urllib.parse.quote(str(e))
+        return RedirectResponse(
+            url=f"/admin/group-term-insurance?error={error_msg}&error_type=validation", 
+            status_code=status.HTTP_303_SEE_OTHER
+        )
+    except Exception as e:
+        logger.error(f"Error updating GTI nominee {nominee_id}: {str(e)}", exc_info=True)
+        error_msg = urllib.parse.quote("An unexpected error occurred while updating the nominee.")
+        return RedirectResponse(
+            url=f"/admin/group-term-insurance?error={error_msg}&error_type=system", 
+            status_code=status.HTTP_303_SEE_OTHER
+        )
+
+
+@router.post("/nominee/delete/{nominee_id}")
+async def delete_gti_nominee(
+    request: Request,
+    nominee_id: UUID,
+    current_user: Employee = Depends(require_admin),
+    db: AsyncSession = Depends(get_async_session),
+):
+    """Delete (deactivate) a GTI nominee"""
+    service = GroupTermInsuranceService(db)
+    try:
+        await service.delete_nominee(nominee_id)
+        await db.commit()
+    except Exception as e:
+        logger.error(f"Error deleting GTI nominee {nominee_id}: {str(e)}", exc_info=True)
+        pass
+
+    return RedirectResponse(
+        url="/admin/group-term-insurance", 
+        status_code=status.HTTP_303_SEE_OTHER
+    )

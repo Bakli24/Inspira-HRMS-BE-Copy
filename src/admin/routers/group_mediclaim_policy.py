@@ -3,11 +3,15 @@
 from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi import APIRouter, Depends, Form, Query, Request, status
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+
+from src.db.database import get_async_read_session, get_async_session
+from src.services.group_mediclaim_policy_service import GroupMediclaimPolicyService
+from src.utils.csrf_helpers import add_csrf_to_context
 
 from src.admin.dependencies.auth import require_admin
 from src.admin.services.pagination import PaginationParams, PaginationResult
@@ -153,18 +157,23 @@ async def group_mediclaim_policy_list(
         items=employees, total=total_employees or 0, page=page, per_page=per_page
     )
 
+    context = {
+        "request": request,
+        "current_user": current_user,
+        "active_page": "group-mediclaim-policy",
+        "employees_with_gmc": employees_with_gmc,
+        "departments": departments,
+        **pagination_result.to_dict(),
+        "current_search": search,
+        "current_department_id": department_id,
+    }
+    
+    # Add CSRF token to context
+    context = add_csrf_to_context(context, request)
+
     return templates.TemplateResponse(
         "group_mediclaim_policy/list.html",
-        {
-            "request": request,
-            "current_user": current_user,
-            "active_page": "group-mediclaim-policy",
-            "employees_with_gmc": employees_with_gmc,
-            "departments": departments,
-            **pagination_result.to_dict(),
-            "current_search": search,
-            "current_department_id": department_id,
-        },
+        context
     )
 
 
@@ -319,3 +328,65 @@ async def export_group_mediclaim_policy(
     }
     
     return StreamingResponse(output, headers=headers, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+@router.post("/nominee/edit/{nominee_id}")
+async def edit_gmc_nominee(
+    request: Request,
+    nominee_id: UUID,
+    dependant_name: str = Form(...),
+    relation: str = Form(...),
+    date_of_birth: str = Form(...),
+    gender: str = Form(...),
+    mobile_no: str = Form(None),
+    email_id: str = Form(None),
+    current_user: Employee = Depends(require_admin),
+    db: AsyncSession = Depends(get_async_session),
+):
+    """Update a GMC nominee's details"""
+    service = GroupMediclaimPolicyService(db)
+    try:
+        # Convert date string to date object
+        dob = date.fromisoformat(date_of_birth)
+        
+        nominee_data = {
+            "dependant_name": dependant_name,
+            "relation": relation,
+            "date_of_birth": dob,
+            "gender": gender,
+            "mobile_no": mobile_no,
+            "email_id": email_id,
+        }
+        
+        await service.update_nominee(nominee_id, nominee_data)
+        await db.commit()
+    except Exception as e:
+        logger.error(f"Error updating GMC nominee {nominee_id}: {str(e)}", exc_info=True)
+        pass
+
+    return RedirectResponse(
+        url="/admin/group-mediclaim-policy", 
+        status_code=status.HTTP_303_SEE_OTHER
+    )
+
+
+@router.post("/nominee/delete/{nominee_id}")
+async def delete_gmc_nominee(
+    request: Request,
+    nominee_id: UUID,
+    current_user: Employee = Depends(require_admin),
+    db: AsyncSession = Depends(get_async_session),
+):
+    """Delete (deactivate) a GMC nominee"""
+    service = GroupMediclaimPolicyService(db)
+    try:
+        await service.delete_nominee(nominee_id)
+        await db.commit()
+    except Exception as e:
+        logger.error(f"Error deleting GMC nominee {nominee_id}: {str(e)}", exc_info=True)
+        pass
+
+    return RedirectResponse(
+        url="/admin/group-mediclaim-policy", 
+        status_code=status.HTTP_303_SEE_OTHER
+    )
