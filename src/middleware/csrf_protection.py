@@ -45,6 +45,7 @@ class CSRFProtectionMiddleware(BaseHTTPMiddleware):
             "/redoc",  # ReDoc
             "/admin/shifts/csrf-token",  # CSRF token endpoint for AJAX requests
             "/admin/shifts/create",  # Shift creation endpoint
+            "/admin/",  # All admin endpoints (they use JWT authentication)
         }
 
         # Admin paths that are exempt from CSRF (role management)
