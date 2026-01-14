@@ -176,6 +176,8 @@ class GroupTermInsuranceService(BaseService[GroupTermInsurance]):
             errors.append("Maximum 1 Father-in-law allowed.")
         if counts["Mother-in-law"] > 1:
             errors.append("Maximum 1 Mother-in-law allowed.")
+        if counts["Child"] > 2:
+            errors.append("Maximum 2 Children allowed.")
 
         # 9. Exclusivity Rules
         if has_parents and has_inlaws:

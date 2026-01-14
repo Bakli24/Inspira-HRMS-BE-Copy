@@ -48,9 +48,13 @@ class GroupMediclaimPolicyService(BaseService[GroupMediclaimPolicy]):
             errors.append("At least one dependent must be added.")
             return False, errors
 
-        # Total Count Constraint
+        # Total Count and Child Count Constraints
         if len(nominees_data) > 5:
             errors.append("Maximum 5 dependents allowed.")
+        
+        child_count = sum(1 for n in nominees_data if n.get("relation", "").strip().lower() == "child")
+        if child_count > 2:
+            errors.append("Maximum 2 Children allowed.")
 
         # Basic duplicate check
         seen_dependents = set()

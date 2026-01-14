@@ -303,7 +303,7 @@ async def export_group_term_insurance(
             "Employee Email": employee.email,
             "Nominee Email": employee.email,
             "Grade": employee.grade.code if employee.grade else "-",
-            "Nominee Mobile": employee.mobile,
+            "Nominee Mobile": employee.phone or employee.mobile or "-",
             "Sum Assured": sum_assured,
             "Nominee Percentage": "-",
             "Added Dependant": has_dependant,
@@ -314,6 +314,11 @@ async def export_group_term_insurance(
 
         # 2. Create Nominee Rows
         for nominee in nominees:
+            # Handle phone number for Self relation in nominees if mobile_no is missing
+            nominee_mobile = nominee.mobile_no
+            if not nominee_mobile and nominee.relation.lower() == "self":
+                nominee_mobile = employee.phone or employee.mobile
+
             export_data.append({
                 "Employee ID": employee.employee_id,
                 "Employee name / Dependant name": nominee.dependant_name,
@@ -326,7 +331,7 @@ async def export_group_term_insurance(
                 "Employee Email": employee.email,
                 "Nominee Email": nominee.email_id,
                 "Grade": employee.grade.code if employee.grade else "-",
-                "Nominee Mobile": nominee.mobile_no,
+                "Nominee Mobile": nominee_mobile or "-",
                 "Sum Assured": 0,
                 "Nominee Percentage": nominee.nominee_percentage,
                 "Added Dependant": True,
