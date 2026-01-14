@@ -59,10 +59,10 @@ class Employee(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
     personal_email: Mapped[str | None] = mapped_column(EncryptedType(255))
     phone: Mapped[str | None] = mapped_column(EncryptedType(20))
-    mobile: Mapped[str | None] = mapped_column(EncryptedType(20))
-    emergency_contact_name: Mapped[str | None] = mapped_column(EncryptedType(200))
-    emergency_contact_phone: Mapped[str | None] = mapped_column(EncryptedType(20))
-    emergency_contact_relation: Mapped[str | None] = mapped_column(EncryptedType(50))
+    mobile: Mapped[str | None] = mapped_column(String(20))
+    emergency_contact_name: Mapped[str | None] = mapped_column(String(200))
+    emergency_contact_phone: Mapped[str | None] = mapped_column(String(20))
+    emergency_contact_relation: Mapped[str | None] = mapped_column(String(50))
 
     # Login credentials
     username: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
