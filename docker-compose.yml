@@ -1,7 +1,7 @@
 services:
   postgres:
     image: postgres:15-alpine
-    container_name: postgres-prod
+    container_name: ${POSTGRES_CONTAINER_NAME:-postgres-prod}
     restart: unless-stopped
     environment:
       - POSTGRES_USER=${POSTGRES_USER}
@@ -9,22 +9,17 @@ services:
       - POSTGRES_INITDB_ARGS=--data-checksums
       - PGDATA=/var/lib/postgresql/data/pgdata
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - /HRMS/Project/data/pg15:/var/lib/postgresql/data
+      - ${POSTGRES_DATA_PATH:-/HRMS/Project/data/pg15}:/var/lib/postgresql/data
       - ./postgres-init:/docker-entrypoint-initdb.d
-      - /HRMS/Project/star_inspira_certs:/etc/ssl/certs/inspira
+      - ${CERTS_PATH:-/HRMS/Project/star_inspira_certs}:/etc/ssl/certs/inspira
     networks:
-      - oneinspira-prod
+      - hrms-network
     command: >
-      postgres
-      -c ssl=off
-      -c log_connections=on
-      -c log_disconnections=on
-      -c log_statement='all'
-      -c shared_preload_libraries='pg_stat_statements'
+      postgres -c ssl=off -c log_connections=on -c log_disconnections=on -c log_statement='all' -c shared_preload_libraries='pg_stat_statements'
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER}" ]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -32,19 +27,19 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: redis-prod
+    container_name: ${REDIS_CONTAINER_NAME:-redis-prod}
     restart: unless-stopped
     command: redis-server --requirepass ${REDIS_PASSWORD}
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
     environment:
       - REDIS_PASSWORD=${REDIS_PASSWORD}
     volumes:
       - redis_data:/data
     networks:
-      - oneinspira-prod
+      - hrms-network
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      test: [ "CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping" ]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -54,43 +49,43 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: oneinspira-backend:v26.01.10
-    container_name: oneinspira-backend-prod
+    image: ${BE_IMAGE:-oneinspira-backend:v26.01.13}
+    container_name: ${BE_CONTAINER_NAME:-oneinspira-backend-prod}
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "${BE_PORT:-8000}:8000"
     networks:
-      - oneinspira-prod
+      - hrms-network
     depends_on:
       - postgres
       - redis
     environment:
-      - ENVIRONMENT=PROD
-      - DEBUG=false
+      - ENVIRONMENT=${ENVIRONMENT:-PROD}
+      - DEBUG=${DEBUG:-false}
       - HOST=0.0.0.0
       - PORT=8000
-      - LOG_LEVEL=info
+      - LOG_LEVEL=${LOG_LEVEL:-info}
 
       # Vault configuration for environment variables
-      - VAULT_ADDR=https://vault-server:8200/
+      - VAULT_ADDR=${VAULT_ADDR:-http://vault-server:8200/}
       - VAULT_TOKEN=${VAULT_TOKEN}
-      - VAULT_SECRET_PATH=secret/oneinspira/backend-UAT
+      - VAULT_SECRET_PATH=${VAULT_SECRET_PATH:-secret/oneinspira/backend-UAT}
 
       # Database configuration (fallback when Vault is not available)
-      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-prod:5432/InspiraHRDB-PROD
-      - TEST_DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-prod:5432/InspiraHRDB-Test
-      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis-prod:6379/0
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_CONTAINER_NAME:-postgres-prod}:5432/${DATABASE_NAME:-InspiraHRDB-PROD}
+      - TEST_DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_CONTAINER_NAME:-postgres-prod}:5432/${TEST_DATABASE_NAME:-InspiraHRDB-Test}
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@${REDIS_CONTAINER_NAME:-redis-prod}:6379/0
 
       # Python path and virtual environment activation
       - PYTHONPATH=/app
 
     volumes:
-      - /home/otlhrms/Project/logs/oneinspira/backend:/app/logs
-      - /home/otlhrms/Project/media:/app/media
+      - ${BE_LOGS_PATH:-/home/hrmsadmin/HRMS/logs/backend}:/app/logs
+      - ${BE_MEDIA_PATH:-/home/hrmsadmin/HRMS/media}:/app/media
     working_dir: /app
-    entrypoint: ["/app/entrypoint.sh"]
+    entrypoint: [ "/app/entrypoint.sh" ]
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: [ "CMD", "curl", "-f", "http://localhost:8000/health" ]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -101,7 +96,6 @@ volumes:
     driver: local
 
 networks:
-  oneinspira-prod:
+  hrms-network:
     external: true
-    name: oneinspira-prod
- 
+    name: ${NETWORK_NAME:-oneinspira-prod}

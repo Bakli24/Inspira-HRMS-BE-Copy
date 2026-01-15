@@ -59,10 +59,10 @@ class Employee(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
     personal_email: Mapped[str | None] = mapped_column(EncryptedType(255))
     phone: Mapped[str | None] = mapped_column(EncryptedType(20))
-    mobile: Mapped[str | None] = mapped_column(EncryptedType(20))
-    emergency_contact_name: Mapped[str | None] = mapped_column(EncryptedType(200))
-    emergency_contact_phone: Mapped[str | None] = mapped_column(EncryptedType(20))
-    emergency_contact_relation: Mapped[str | None] = mapped_column(EncryptedType(50))
+    mobile: Mapped[str | None] = mapped_column(String(20))
+    emergency_contact_name: Mapped[str | None] = mapped_column(String(200))
+    emergency_contact_phone: Mapped[str | None] = mapped_column(String(20))
+    emergency_contact_relation: Mapped[str | None] = mapped_column(String(50))
 
     # Login credentials
     username: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
@@ -295,6 +295,15 @@ class Employee(Base):
         foreign_keys="AuditLog.employee_id",
         back_populates="employee",
         lazy="select",  # Only load when specifically needed
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+    # Emergency Contact relationship
+    emergency_contacts = relationship(
+        "EmergencyContact",
+        back_populates="employee",
+        lazy="select",
         cascade="all, delete-orphan",
         passive_deletes=True,
     )

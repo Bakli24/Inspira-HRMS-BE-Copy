@@ -70,6 +70,36 @@
                 <span>2 new this month</span>
             </div>
         </div>
+
+        <div class="stat-card">
+            <div class="stat-content">
+                <div class="stat-info">
+                    <div class="stat-number">{{ stats.mediclaim_dependents }}</div>
+                    <div class="stat-label">Mediclaim Dependents</div>
+                </div>
+                <div class="stat-icon">
+                    <i class="fas fa-hand-holding-medical"></i>
+                </div>
+            </div>
+            <div class="stat-change neutral">
+                <span>Active dependents</span>
+            </div>
+        </div>
+
+        <div class="stat-card">
+            <div class="stat-content">
+                <div class="stat-info">
+                    <div class="stat-number">{{ stats.insurance_dependents }}</div>
+                    <div class="stat-label">Insurance Dependents</div>
+                </div>
+                <div class="stat-icon">
+                    <i class="fas fa-shield-alt"></i>
+                </div>
+            </div>
+            <div class="stat-change neutral">
+                <span>Active dependents</span>
+            </div>
+        </div>
     </div>
 
     <!-- Main Content Grid -->
@@ -218,6 +248,89 @@
         </div>
     </div>
 
+    <!-- Policy Coverage Section -->
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-6); margin-top: var(--space-6);">
+        <!-- Mediclaim Coverage -->
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">Mediclaim Coverage by Grade</h2>
+                <p class="card-subtitle">Employees & Dependents with active Mediclaim policies</p>
+            </div>
+            <div class="card-body">
+                <div class="table-container">
+                    <table class="table" id="mediclaim-coverage-table">
+                        <thead>
+                            <tr>
+                                <th>Grade</th>
+                                <th>Employees</th>
+                                <th>Dependents</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in stats.mediclaim_coverage %}
+                            <tr>
+                                <td>{{ item.grade }}</td>
+                                <td>
+                                    <span
+                                        class="badge {% if item.employee_count > 0 %}badge-success{% else %}badge-danger{% endif %}">
+                                        {{ item.employee_count }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <span
+                                        class="badge {% if item.dependent_count > 0 %}badge-success{% else %}badge-danger{% endif %}">
+                                        {{ item.dependent_count }}
+                                    </span>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Insurance Coverage -->
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">Term Policy Coverage by Grade</h2>
+                <p class="card-subtitle">Employees & Dependents with active Term Insurance policies</p>
+            </div>
+            <div class="card-body">
+                <div class="table-container">
+                    <table class="table" id="insurance-coverage-table">
+                        <thead>
+                            <tr>
+                                <th>Grade</th>
+                                <th>Employees</th>
+                                <th>Dependents</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in stats.insurance_coverage %}
+                            <tr>
+                                <td>{{ item.grade }}</td>
+                                <td>
+                                    <span
+                                        class="badge {% if item.employee_count > 0 %}badge-success{% else %}badge-danger{% endif %}">
+                                        {{ item.employee_count }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <span
+                                        class="badge {% if item.dependent_count > 0 %}badge-success{% else %}badge-danger{% endif %}">
+                                        {{ item.dependent_count }}
+                                    </span>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Developer Tools Section -->
     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-6); margin-top: var(--space-6);">
         <div class="card">
@@ -314,31 +427,76 @@
 
 {% block extra_scripts %}
 <script>
-// Auto-refresh stats every 30 seconds
-setInterval(async () => {
-    try {
-        const response = await fetch('/admin/stats');
-        if (response.ok) {
-            const stats = await response.json();
-            // Update stat numbers
-            document.querySelectorAll('.stat-number').forEach((el, index) => {
-                const values = [stats.total_employees, stats.total_employees, stats.total_departments, stats.total_projects];
-                if (values[index] !== undefined) {
-                    el.textContent = values[index];
-                }
-            });
-        }
-    } catch (error) {
-        console.log('Stats refresh failed:', error);
-    }
-}, 30000);
+    // Auto-refresh stats every 30 seconds
+    setInterval(async () => {
+        try {
+            const response = await fetch('/admin/stats');
+            if (response.ok) {
+                const stats = await response.json();
+                // Update stat numbers
+                const statElements = document.querySelectorAll('.stat-number');
+                const values = [
+                    stats.total_users,
+                    stats.total_employees,
+                    stats.total_departments,
+                    stats.total_projects,
+                    stats.mediclaim_dependents,
+                    stats.insurance_dependents
+                ];
 
-// Add click tracking for developer tools
-document.querySelectorAll('.developer-tool, .quick-action-card').forEach(el => {
-    el.addEventListener('click', (e) => {
-        console.log('Navigation:', e.currentTarget.href || e.currentTarget.querySelector('span').textContent);
+                statElements.forEach((el, index) => {
+                    if (values[index] !== undefined) {
+                        el.textContent = values[index];
+                    }
+                });
+
+                // Update Mediclaim table
+                const mediclaimBody = document.querySelector('#mediclaim-coverage-table tbody');
+                if (mediclaimBody && stats.mediclaim_coverage) {
+                    let html = '';
+                    stats.mediclaim_coverage.forEach(item => {
+                        const empBadgeClass = item.employee_count > 0 ? 'badge-success' : 'badge-danger';
+                        const depBadgeClass = item.dependent_count > 0 ? 'badge-success' : 'badge-danger';
+                        html += `
+                            <tr>
+                                <td>${item.grade}</td>
+                                <td><span class="badge ${empBadgeClass}">${item.employee_count}</span></td>
+                                <td><span class="badge ${depBadgeClass}">${item.dependent_count}</span></td>
+                            </tr>
+                        `;
+                    });
+                    mediclaimBody.innerHTML = html;
+                }
+
+                // Update Insurance table
+                const insuranceBody = document.querySelector('#insurance-coverage-table tbody');
+                if (insuranceBody && stats.insurance_coverage) {
+                    let html = '';
+                    stats.insurance_coverage.forEach(item => {
+                        const empBadgeClass = item.employee_count > 0 ? 'badge-success' : 'badge-danger';
+                        const depBadgeClass = item.dependent_count > 0 ? 'badge-success' : 'badge-danger';
+                        html += `
+                            <tr>
+                                <td>${item.grade}</td>
+                                <td><span class="badge ${empBadgeClass}">${item.employee_count}</span></td>
+                                <td><span class="badge ${depBadgeClass}">${item.dependent_count}</span></td>
+                            </tr>
+                        `;
+                    });
+                    insuranceBody.innerHTML = html;
+                }
+            }
+        } catch (error) {
+            console.log('Stats refresh failed:', error);
+        }
+    }, 30000);
+
+    // Add click tracking for developer tools
+    document.querySelectorAll('.developer-tool, .quick-action-card').forEach(el => {
+        el.addEventListener('click', (e) => {
+            console.log('Navigation:', e.currentTarget.href || e.currentTarget.querySelector('span').textContent);
+        });
     });
-});
 
 </script>
 {% endblock %}

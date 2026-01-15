@@ -46,6 +46,8 @@ class LeaveService(BaseService[LeaveApplication]):
         "DEHRADUN": ["Delhi", "Chandigarh", "Haryana", "Uttarakhand"],
         "JHAJJAR": ["Delhi", "Chandigarh", "Haryana", "Uttarakhand"],
         "NEW DELHI": ["Delhi", "Chandigarh", "Haryana", "Uttarakhand"],
+        "DELHI": ["Delhi", "Chandigarh", "Haryana", "Uttarakhand"],
+        "NEWDELHI": ["Delhi", "Chandigarh", "Haryana", "Uttarakhand"],
         "AHMEDABAD": ["Gujarat"],
         "JAMMU": ["Jammu and Kashmir"],
         "KARGIL": ["Jammu and Kashmir"],
@@ -92,6 +94,7 @@ class LeaveService(BaseService[LeaveApplication]):
     STATE_ALIASES = {
         "J&K": "Jammu and Kashmir",
         "JAMMU & KASHMIR": "Jammu and Kashmir",
+        "NEW DELHI": "Delhi",
     }
 
     def __init__(self, db: AsyncSession):

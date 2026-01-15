@@ -1,0 +1,27 @@
+from datetime import date, datetime
+from typing import Optional
+import uuid
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column
+from src.db.database import Base
+
+class GroupMediclaimPolicy(Base):
+    """
+    Model for Group Mediclaim Policy details.
+    """
+    __tablename__ = "group_mediclaim_policy"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    emp_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"), nullable=False)
+    dependant_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    relation: Mapped[str] = mapped_column(String(50), nullable=False)
+    # nominee_percentage removed as per requirement
+    date_of_birth: Mapped[date] = mapped_column(Date, nullable=False)
+    age: Mapped[int] = mapped_column(Integer)
+    gender: Mapped[str] = mapped_column(String(10), nullable=False)
+    mobile_no: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    email_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

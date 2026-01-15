@@ -317,6 +317,13 @@ class OracleHCMDataFetcher:
                             if isinstance(item, dict):
                                 list_key = f"{new_key}.{i}"
                                 items.extend(self._flatten_dict(item, list_key, sep=sep).items())
+                    # Special handling for phones list - prioritize Primary and WM type
+                    elif new_key == 'phones' and isinstance(v[0], dict):
+                        prioritized_phones = self._prioritize_phones(v)
+                        for i, item in enumerate(prioritized_phones):
+                            if isinstance(item, dict):
+                                list_key = f"{new_key}.{i}"
+                                items.extend(self._flatten_dict(item, list_key, sep=sep).items())
                     else:
                         # Regular list processing
                         for i, item in enumerate(v):
@@ -365,6 +372,56 @@ class OracleHCMDataFetcher:
             logger.info(f"Prioritized LINE_MANAGER: {line_managers[0].get('DisplayName', 'Unknown')} over {len(other_managers)} other managers")
 
         return prioritized
+
+    def _prioritize_phones(self, phones_list):
+        """
+        Prioritize phones list to put Primary or Work Mobile (WM) first
+
+        Args:
+            phones_list: List of phone dictionaries
+
+        Returns:
+            list: Reordered phones list
+        """
+        if not phones_list:
+            return phones_list
+
+        primary_phones = []
+        wm_phones = []
+        other_phones = []
+
+        for phone in phones_list:
+            if not isinstance(phone, dict):
+                other_phones.append(phone)
+                continue
+            
+            if phone.get('PrimaryFlag') is True:
+                primary_phones.append(phone)
+            elif phone.get('PhoneType') == 'WM':
+                wm_phones.append(phone)
+            else:
+                other_phones.append(phone)
+
+        # Priority: Primary > Work Mobile > Others
+        prioritized = primary_phones + wm_phones + other_phones
+        
+        # Deduplicate while preserving order
+        unique_prioritized = []
+        seen_ids = set()
+        for p in prioritized:
+            if isinstance(p, dict) and 'PhoneId' in p:
+                if p['PhoneId'] not in seen_ids:
+                    unique_prioritized.append(p)
+                    seen_ids.add(p['PhoneId'])
+            else:
+                unique_prioritized.append(p)
+
+        if primary_phones:
+            logger.info(f"Prioritized Primary phone: {primary_phones[0].get('PhoneNumber', 'Unknown')}")
+        elif wm_phones:
+            logger.info(f"Prioritized Work Mobile phone: {wm_phones[0].get('PhoneNumber', 'Unknown')}")
+
+        return unique_prioritized
 
     def _get_latest_assignment(self, assignments_list):
         """
@@ -570,7 +627,8 @@ class OracleHCMDataFetcher:
             'KnownAs': 'preferred_name',
             'WorkEmail': 'email',
             'Username': 'username',
-            'PhoneNumber': 'phone',
+            'PhoneNumber': 'oracle_raw_phone',  # Temporarily store to process later
+            'CountryCodeNumber': 'oracle_country_code',
             'StartDate': 'date_joined',
             'DepartmentName': 'department_name',  # Will need lookup
             'GradeCode': 'grade_code',  # Will need lookup
@@ -591,12 +649,41 @@ class OracleHCMDataFetcher:
         
         prepared_df = prepared_df.rename(columns=existing_renames)
         
+        # Logic to combine CountryCode and PhoneNumber (REFINED: Return only raw phone per user request)
+        logger.info("Formatting phone numbers")
+        
+        # Diagnostic logging
+        if 'oracle_raw_phone' in prepared_df.columns:
+            non_null_phones = prepared_df['oracle_raw_phone'].count()
+            logger.info(f"Found {non_null_phones} non-null raw phone numbers")
+            if non_null_phones > 0:
+                sample_phone = prepared_df[prepared_df['oracle_raw_phone'].notna()]['oracle_raw_phone'].iloc[0]
+                logger.debug(f"Sample raw phone: {sample_phone}")
+        else:
+            logger.error("CRITICAL: 'oracle_raw_phone' column missing from prepared_df!")
+
+        def format_phone(row):
+            phone_num = row.get('oracle_raw_phone')
+            
+            if pd.isna(phone_num) or not phone_num:
+                return None
+            
+            # Return only the raw phone number as per user request
+            return str(phone_num).strip()
+
+        prepared_df['phone'] = prepared_df.apply(format_phone, axis=1)
+        prepared_df['mobile'] = prepared_df['phone'] # Populating both as requested
+        
+        # Log results of formatting
+        non_null_formatted = prepared_df['phone'].count()
+        logger.info(f"Successfully processed {non_null_formatted} phone numbers")
+
         # Add default/computed columns that are required for employee model
         logger.info("Adding default and computed columns")
         
         # Personal info defaults
         prepared_df['personal_email'] = None
-        prepared_df['mobile'] = None
+        # prepared_df['mobile'] = None # Already populated above
         prepared_df['emergency_contact_name'] = None
         prepared_df['emergency_contact_phone'] = None
         prepared_df['emergency_contact_relation'] = None
@@ -1085,6 +1172,10 @@ class OracleHCMDataFetcher:
         existing_emp.preferred_name = oracle_data.get('preferred_name')
         existing_emp.email = str(oracle_data['email']).strip()
         existing_emp.phone = oracle_data.get('phone')
+        existing_emp.mobile = oracle_data.get('mobile')
+        
+        if oracle_data.get('phone') or oracle_data.get('mobile'):
+            logger.info(f"Updated phone/mobile for {existing_emp.employee_id}: phone={existing_emp.phone}, mobile={existing_emp.mobile}")
         
         # Update employment info
         existing_emp.job_title = oracle_data.get('job_title')
@@ -1132,6 +1223,7 @@ class OracleHCMDataFetcher:
             'email': str(oracle_data['email']).strip(),
             'username': str(oracle_data['username']).strip(),
             'phone': oracle_data.get('phone'),
+            'mobile': oracle_data.get('mobile'),
             'job_title': oracle_data.get('job_title'),
             
             # Date fields (handle NaT values and ensure valid dates)
@@ -1154,7 +1246,6 @@ class OracleHCMDataFetcher:
             
             # Default values
             'personal_email': None,
-            'mobile': None,
             'password_hash': None,
             'is_password_set': False,
             'employment_type': oracle_data.get('employment_type', 'FULL_TIME'),

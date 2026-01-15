@@ -1,12 +1,14 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="auto">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Admin Portal{% endblock %} - Inspira HRMS</title>
 
     <!-- Meta tags for accessibility -->
-    <meta name="description" content="Inspira HRMS Admin Portal - Manage employees, departments, and organizational data">
+    <meta name="description"
+        content="Inspira HRMS Admin Portal - Manage employees, departments, and organizational data">
 
     <!-- Styles -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -15,7 +17,8 @@
     <link rel="stylesheet" href="/admin/static/css/admin.css">
 
     <!-- Favicon -->
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚀</text></svg>">
+    <link rel="icon"
+        href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚀</text></svg>">
 
     {% block extra_head %}{% endblock %}
 
@@ -61,11 +64,12 @@
         }
 
         // Automatically add CSRF tokens to all forms on page load
-        document.addEventListener('DOMContentLoaded', function() {
+        document.addEventListener('DOMContentLoaded', function () {
             document.querySelectorAll('form').forEach(addCSRFToForm);
         });
     </script>
 </head>
+
 <body>
     <!-- Skip to main content link for accessibility -->
     <a href="#main-content" class="skip-link">Skip to main content</a>
@@ -94,13 +98,13 @@
             <nav class="nav-menu">
                 <div class="nav-group">
                     <div class="nav-group-title" role="heading" aria-level="2">Dashboard</div>
-                    <a href="/admin" class="nav-item {% if active_page == 'dashboard' %}active{% endif %}"
-                       {% if active_page == 'dashboard' %}aria-current="page"{% endif %}>
+                    <a href="/admin" class="nav-item {% if active_page == 'dashboard' %}active{% endif %}" {% if
+                        active_page=='dashboard' %}aria-current="page" {% endif %}>
                         <i class="fas fa-tachometer-alt" aria-hidden="true"></i>
                         <span>Overview</span>
                     </a>
-                    <a href="/admin/system-health" class="nav-item {% if active_page == 'health' %}active{% endif %}"
-                       {% if active_page == 'health' %}aria-current="page"{% endif %}>
+                    <a href="/admin/system-health" class="nav-item {% if active_page == 'health' %}active{% endif %}" {%
+                        if active_page=='health' %}aria-current="page" {% endif %}>
                         <i class="fas fa-heartbeat" aria-hidden="true"></i>
                         <span>System Health</span>
                     </a>
@@ -108,85 +112,86 @@
 
                 <div class="nav-group">
                     <div class="nav-group-title" role="heading" aria-level="2">Employee Management</div>
-                    <a href="/admin/employees" class="nav-item {% if active_page == 'employees' %}active{% endif %}"
-                       {% if active_page == 'employees' %}aria-current="page"{% endif %}>
+                    <a href="/admin/employees" class="nav-item {% if active_page == 'employees' %}active{% endif %}" {%
+                        if active_page=='employees' %}aria-current="page" {% endif %}>
                         <i class="fas fa-id-card" aria-hidden="true"></i>
                         <span>All Employees</span>
                     </a>
-                    <a href="/admin/roles" class="nav-item {% if active_page == 'roles' %}active{% endif %}"
-                       {% if active_page == 'roles' %}aria-current="page"{% endif %}>
+                    <a href="/admin/roles" class="nav-item {% if active_page == 'roles' %}active{% endif %}" {% if
+                        active_page=='roles' %}aria-current="page" {% endif %}>
                         <i class="fas fa-user-shield" aria-hidden="true"></i>
                         <span>Roles & Permissions</span>
                     </a>
-                    <a href="/admin/leaves" class="nav-item {% if active_page == 'leaves' %}active{% endif %}"
-                       {% if active_page == 'leaves' %}aria-current="page"{% endif %}>
+                    <a href="/admin/leaves" class="nav-item {% if active_page == 'leaves' %}active{% endif %}" {% if
+                        active_page=='leaves' %}aria-current="page" {% endif %}>
                         <i class="fas fa-calendar-times" aria-hidden="true"></i>
                         <span>Leave Management</span>
                     </a>
                 </div>
 
                 <div class="nav-group">
-                    <div class="nav-group-title" role="heading" aria-level="2">Organization</div>
-                    <a href="/admin/departments" class="nav-item {% if active_page == 'departments' %}active{% endif %}"
-                       {% if active_page == 'departments' %}aria-current="page"{% endif %}>
-                        <i class="fas fa-building" aria-hidden="true"></i>
-                        <span>Departments</span>
+                    <div class="nav-group-title" role="heading" aria-level="2">Employee Benefit</div>
+                    <a href="/admin/group-term-insurance"
+                        class="nav-item {% if active_page == 'group-term-insurance' %}active{% endif %}" {% if
+                        active_page=='group-term-insurance' %}aria-current="page" {% endif %}>
+                        <i class="fas fa-shield-alt" aria-hidden="true"></i>
+                        <span>Employee Group Term Insurance</span>
                     </a>
-                    <a href="/admin/locations" class="nav-item {% if active_page == 'locations' %}active{% endif %}"
-                       {% if active_page == 'locations' %}aria-current="page"{% endif %}>
-                        <i class="fas fa-map-marker-alt" aria-hidden="true"></i>
-                        <span>Locations</span>
+                    <a href="/admin/group-mediclaim-policy"
+                        class="nav-item {% if active_page == 'group-mediclaim-policy' %}active{% endif %}" {% if
+                        active_page=='group-mediclaim-policy' %}aria-current="page" {% endif %}>
+                        <i class="fas fa-notes-medical" aria-hidden="true"></i>
+                        <span>Group Mediclaim Policy</span>
                     </a>
-                    <a href="/admin/projects" class="nav-item {% if active_page == 'projects' %}active{% endif %}"
-                       {% if active_page == 'projects' %}aria-current="page"{% endif %}>
-                        <i class="fas fa-project-diagram" aria-hidden="true"></i>
-                        <span>Projects</span>
-                    </a>
-                    <a href="/admin/legal-employers" class="nav-item {% if active_page == 'legal-employers' %}active{% endif %}"
-                       {% if active_page == 'legal-employers' %}aria-current="page"{% endif %}>
-                        <i class="fas fa-gavel" aria-hidden="true"></i>
-                        <span>Legal Employers</span>
-                    </a>
-                    <a href="/admin/grades" class="nav-item {% if active_page == 'grades' %}active{% endif %}"
-                       {% if active_page == 'grades' %}aria-current="page"{% endif %}>
-                        <i class="fas fa-layer-group" aria-hidden="true"></i>
-                        <span>Grades</span>
-                    </a>
-                    <a href="/admin/workflows" class="nav-item {% if active_page == 'workflows' %}active{% endif %}"
-                       {% if active_page == 'workflows' %}aria-current="page"{% endif %}>
-                        <i class="fas fa-stream" aria-hidden="true"></i>
-                        <span>Workflows</span>
+                    <a href="/admin/employee-benefits"
+                        class="nav-item {% if active_page == 'employee-benefits' %}active{% endif %}" {% if
+                        active_page=='employee-benefits' %}aria-current="page" {% endif %}>
+                        <i class="fas fa-sliders-h" aria-hidden="true"></i>
+                        <span>Benefits Configuration</span>
                     </a>
                 </div>
 
                 <div class="nav-group">
-                    <div class="nav-group-title" role="heading" aria-level="2">Schedules</div>
-                    <a href="/admin/shifts" class="nav-item {% if active_page == 'shifts' %}active{% endif %}"
-                       {% if active_page == 'shifts' %}aria-current="page"{% endif %}>
-                        <i class="fas fa-clock" aria-hidden="true"></i>
-                        <span>Shifts</span>
+                    <div class="nav-group-title" role="heading" aria-level="2">Organization</div>
+                    <a href="/admin/departments" class="nav-item {% if active_page == 'departments' %}active{% endif %}"
+                        {% if active_page=='departments' %}aria-current="page" {% endif %}>
+                        <i class="fas fa-building" aria-hidden="true"></i>
+                        <span>Departments</span>
                     </a>
-                    <a href="/admin/rosters" class="nav-item {% if active_page == 'rosters' %}active{% endif %}"
-                       {% if active_page == 'rosters' %}aria-current="page"{% endif %}>
-                        <i class="fas fa-calendar-alt" aria-hidden="true"></i>
-                        <span>Rosters</span>
+                    <a href="/admin/locations" class="nav-item {% if active_page == 'locations' %}active{% endif %}" {%
+                        if active_page=='locations' %}aria-current="page" {% endif %}>
+                        <i class="fas fa-map-marker-alt" aria-hidden="true"></i>
+                        <span>Locations</span>
                     </a>
+                    <a href="/admin/projects" class="nav-item {% if active_page == 'projects' %}active{% endif %}" {% if
+                        active_page=='projects' %}aria-current="page" {% endif %}>
+                        <i class="fas fa-project-diagram" aria-hidden="true"></i>
+                        <a href="/admin/shifts" class="nav-item {% if active_page == 'shifts' %}active{% endif %}" {% if
+                            active_page=='shifts' %}aria-current="page" {% endif %}>
+                            <i class="fas fa-clock" aria-hidden="true"></i>
+                            <span>Shifts</span>
+                        </a>
+                        <a href="/admin/rosters" class="nav-item {% if active_page == 'rosters' %}active{% endif %}" {%
+                            if active_page=='rosters' %}aria-current="page" {% endif %}>
+                            <i class="fas fa-calendar-alt" aria-hidden="true"></i>
+                            <span>Rosters</span>
+                        </a>
                 </div>
 
                 <div class="nav-group">
                     <div class="nav-group-title" role="heading" aria-level="2">Utilities</div>
                     <a href="/admin/file-upload" class="nav-item {% if active_page == 'file-upload' %}active{% endif %}"
-                       {% if active_page == 'file-upload' %}aria-current="page"{% endif %}>
+                        {% if active_page=='file-upload' %}aria-current="page" {% endif %}>
                         <i class="fas fa-upload" aria-hidden="true"></i>
                         <span>File Upload</span>
                     </a>
                     <a href="/admin/audit-logs" class="nav-item {% if active_page == 'audit-logs' %}active{% endif %}"
-                       {% if active_page == 'audit-logs' %}aria-current="page"{% endif %}>
+                        {% if active_page=='audit-logs' %}aria-current="page" {% endif %}>
                         <i class="fas fa-history" aria-hidden="true"></i>
                         <span>Audit Logs</span>
                     </a>
-                    <a href="/admin/tasks/schedule" class="nav-item {% if active_page == 'tasks' %}active{% endif %}"
-                       {% if active_page == 'tasks' %}aria-current="page"{% endif %}>
+                    <a href="/admin/tasks/schedule" class="nav-item {% if active_page == 'tasks' %}active{% endif %}" {%
+                        if active_page=='tasks' %}aria-current="page" {% endif %}>
                         <i class="fas fa-tasks" aria-hidden="true"></i>
                         <span>Task Schedule</span>
                     </a>
@@ -194,18 +199,19 @@
 
                 <div class="nav-group">
                     <div class="nav-group-title" role="heading" aria-level="2">Developer Tools</div>
-                    <a href="/admin/jwt-generator" class="nav-item {% if active_page == 'jwt-generator' %}active{% endif %}"
-                       {% if active_page == 'jwt-generator' %}aria-current="page"{% endif %}>
+                    <a href="/admin/jwt-generator"
+                        class="nav-item {% if active_page == 'jwt-generator' %}active{% endif %}" {% if
+                        active_page=='jwt-generator' %}aria-current="page" {% endif %}>
                         <i class="fas fa-key" aria-hidden="true"></i>
                         <span>JWT Generator</span>
                     </a>
-                    <a href="/admin/api-docs" class="nav-item {% if active_page == 'api-docs' %}active{% endif %}"
-                       {% if active_page == 'api-docs' %}aria-current="page"{% endif %}>
+                    <a href="/admin/api-docs" class="nav-item {% if active_page == 'api-docs' %}active{% endif %}" {% if
+                        active_page=='api-docs' %}aria-current="page" {% endif %}>
                         <i class="fas fa-book" aria-hidden="true"></i>
                         <span>API Documentation</span>
                     </a>
-                    <a href="/admin/database" class="nav-item {% if active_page == 'database' %}active{% endif %}"
-                       {% if active_page == 'database' %}aria-current="page"{% endif %}>
+                    <a href="/admin/database" class="nav-item {% if active_page == 'database' %}active{% endif %}" {% if
+                        active_page=='database' %}aria-current="page" {% endif %}>
                         <i class="fas fa-database" aria-hidden="true"></i>
                         <span>Database</span>
                     </a>
@@ -213,7 +219,8 @@
 
                 <div class="nav-group">
                     <div class="nav-group-title" role="heading" aria-level="2">Account</div>
-                    <div class="nav-item" style="padding: 0.75rem 1.5rem; color: var(--sidebar-text); font-size: 0.875rem;">
+                    <div class="nav-item"
+                        style="padding: 0.75rem 1.5rem; color: var(--sidebar-text); font-size: 0.875rem;">
                         <i class="fas fa-user" aria-hidden="true"></i>
                         <span>{{ current_user.full_name if current_user else 'Guest' }}</span>
                     </div>
@@ -262,4 +269,5 @@
 
     {% block extra_scripts %}{% endblock %}
 </body>
+
 </html>

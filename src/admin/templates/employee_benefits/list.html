@@ -1,0 +1,306 @@
+{% extends "base.html" %}
+
+{% block title %}Employee Benefits Configuration - Inspira HRMS{% endblock %}
+{% block page_title %}Employee Benefits Configuration{% endblock %}
+{% block breadcrumb %}<span aria-current="page">Benefits Configuration</span>{% endblock %}
+
+{% block content %}
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">Group Term Insurance (GTI) Rules</h5>
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#benefitModal"
+            onclick="resetForm('GTL')">
+            <i class="fas fa-plus"></i> Add GTI Rule
+        </button>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>Grade / Range</th>
+                        <th>Sum Assured</th>
+                        <th>Valid From</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% if gtl_benefits %}
+                    {% for benefit in gtl_benefits %}
+                    <tr>
+                        <td>
+                            {% if benefit.grade %}
+                            <span class="badge bg-info">{{ benefit.grade }}</span>
+                            {% elif benefit.min_grade_code and benefit.max_grade_code %}
+                            <span class="badge bg-primary">{{ benefit.min_grade_code }} - {{ benefit.max_grade_code
+                                }}</span>
+                            {% else %}
+                            <span class="text-muted">N/A</span>
+                            {% endif %}
+                        </td>
+                        <td><strong>₹ {{ "{:,.2f}".format(benefit.amount) }}</strong></td>
+                        <td>{{ benefit.valid_from.strftime('%d-%m-%Y') }}</td>
+                        <td>
+                            {% if benefit.is_active %}
+                            <span class="badge bg-success">Active</span>
+                            {% else %}
+                            <span class="badge bg-secondary">Inactive</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-primary"
+                                onclick="editBenefit('{{ benefit.id }}', '{{ benefit.grade if benefit.grade else '' }}', '{{ benefit.min_grade_code if benefit.min_grade_code else '' }}', '{{ benefit.max_grade_code if benefit.max_grade_code else '' }}', '{{ benefit.amount }}', '{{ benefit.valid_from.isoformat() }}', 'GTL')">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <form action="/admin/employee-benefits/{{ benefit.id }}/delete" method="POST"
+                                class="d-inline"
+                                onsubmit="return confirm('Are you sure you want to delete this rule?');">
+                                <input type="hidden" name="csrf_token" value="{{ request.cookies.get('csrf_token') }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    {% else %}
+                    <tr>
+                        <td colspan="5" class="text-center py-4 text-muted">No GTI rules found.</td>
+                    </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">Group Mediclaim Policy (GMC) Rules</h5>
+        <button type="button" class="btn btn-info text-white" data-bs-toggle="modal" data-bs-target="#benefitModal"
+            onclick="resetForm('GMC')">
+            <i class="fas fa-plus"></i> Add GMC Rule
+        </button>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>Grade / Range</th>
+                        <th>Sum Assured</th>
+                        <th>Valid From</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% if gmc_benefits %}
+                    {% for benefit in gmc_benefits %}
+                    <tr>
+                        <td>
+                            {% if benefit.grade %}
+                            <span class="badge bg-info">{{ benefit.grade }}</span>
+                            {% elif benefit.min_grade_code and benefit.max_grade_code %}
+                            <span class="badge bg-primary">{{ benefit.min_grade_code }} - {{ benefit.max_grade_code
+                                }}</span>
+                            {% else %}
+                            <span class="text-muted">N/A</span>
+                            {% endif %}
+                        </td>
+                        <td><strong>₹ {{ "{:,.2f}".format(benefit.amount) }}</strong></td>
+                        <td>{{ benefit.valid_from.strftime('%d-%m-%Y') }}</td>
+                        <td>
+                            {% if benefit.is_active %}
+                            <span class="badge bg-success">Active</span>
+                            {% else %}
+                            <span class="badge bg-secondary">Inactive</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-primary"
+                                onclick="editBenefit('{{ benefit.id }}', '{{ benefit.grade if benefit.grade else '' }}', '{{ benefit.min_grade_code if benefit.min_grade_code else '' }}', '{{ benefit.max_grade_code if benefit.max_grade_code else '' }}', '{{ benefit.amount }}', '{{ benefit.valid_from.isoformat() }}', 'GMC')">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <form action="/admin/employee-benefits/{{ benefit.id }}/delete" method="POST"
+                                class="d-inline"
+                                onsubmit="return confirm('Are you sure you want to delete this rule?');">
+                                <input type="hidden" name="csrf_token" value="{{ request.cookies.get('csrf_token') }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    {% else %}
+                    <tr>
+                        <td colspan="5" class="text-center py-4 text-muted">No GMC rules found.</td>
+                    </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Benefit Modal -->
+<div class="modal fade" id="benefitModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form id="benefitForm" action="/admin/employee-benefits/create" method="POST">
+                <input type="hidden" name="csrf_token" value="{{ request.cookies.get('csrf_token') }}">
+
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalTitle">Add Benefit Rule</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <!-- Policy Type Selection -->
+                    <div class="mb-3">
+                        <label class="form-label">Policy Type</label>
+                        <select class="form-select" id="policy_type" name="policy_type" required>
+                            <option value="GTL">Group Term Insurance (GTL)</option>
+                            <option value="GMC">Group Mediclaim Policy (GMC)</option>
+                        </select>
+                    </div>
+
+                    <!-- Input Type Selection -->
+                    <div class="mb-3">
+                        <label class="form-label">Rule Type</label>
+                        <div class="btn-group w-100" role="group">
+                            <input type="radio" class="btn-check" name="rule_type" id="typeSpecific" autocomplete="off"
+                                checked onclick="toggleRuleType('specific')">
+                            <label class="btn btn-outline-secondary" for="typeSpecific">Specific Grade</label>
+
+                            <input type="radio" class="btn-check" name="rule_type" id="typeRange" autocomplete="off"
+                                onclick="toggleRuleType('range')">
+                            <label class="btn btn-outline-secondary" for="typeRange">Grade Range</label>
+                        </div>
+                    </div>
+
+                    <!-- Specific Grade Input -->
+                    <div id="specificGradeInput" class="mb-3">
+                        <label for="grade" class="form-label">Grade Code</label>
+                        <input type="text" class="form-control" id="grade" name="grade" placeholder="e.g. M1">
+                    </div>
+
+                    <!-- Range Inputs -->
+                    <div id="rangeInputs" class="mb-3 d-none">
+                        <div class="row">
+                            <div class="col-6">
+                                <label for="min_grade_code" class="form-label">From Grade</label>
+                                <input type="text" class="form-control" id="min_grade_code" name="min_grade_code"
+                                    placeholder="e.g. M0">
+                            </div>
+                            <div class="col-6">
+                                <label for="max_grade_code" class="form-label">To Grade</label>
+                                <input type="text" class="form-control" id="max_grade_code" name="max_grade_code"
+                                    placeholder="e.g. M2">
+                            </div>
+                        </div>
+                        <div class="form-text">Both fields are inclusive.</div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="amount" class="form-label">Sum Assured Amount (₹)</label>
+                        <input type="number" step="0.01" class="form-control" id="amount" name="amount" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="valid_from" class="form-label">Valid From</label>
+                        <input type="date" class="form-control" id="valid_from" name="valid_from" required
+                            value="{{ date_today }}">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    function toggleRuleType(type) {
+        if (type === 'specific') {
+            document.getElementById('specificGradeInput').classList.remove('d-none');
+            document.getElementById('rangeInputs').classList.add('d-none');
+            document.getElementById('grade').required = true;
+            document.getElementById('min_grade_code').required = false;
+            document.getElementById('max_grade_code').required = false;
+            // Clear range values
+            document.getElementById('min_grade_code').value = '';
+            document.getElementById('max_grade_code').value = '';
+        } else {
+            document.getElementById('specificGradeInput').classList.add('d-none');
+            document.getElementById('rangeInputs').classList.remove('d-none');
+            document.getElementById('grade').required = false;
+            document.getElementById('grade').value = ''; // Clear specific grade
+            document.getElementById('min_grade_code').required = true;
+            document.getElementById('max_grade_code').required = true;
+        }
+    }
+
+    function resetForm(defaultType = 'GTL') {
+        document.getElementById('benefitForm').action = '/admin/employee-benefits/create';
+        document.getElementById('modalTitle').textContent = 'Add Benefit Rule';
+        document.getElementById('benefitForm').reset();
+
+        // Default date to today
+        const today = new Date().toISOString().split('T')[0];
+        document.getElementById('valid_from').value = today;
+
+        // Set policy type
+        document.getElementById('policy_type').value = defaultType;
+        document.getElementById('policy_type').disabled = false;
+
+        // Reset type
+        document.getElementById('typeSpecific').click();
+    }
+
+    function editBenefit(id, grade, minGrade, maxGrade, amount, validFrom, policyType) {
+        // Reset first to clear previous state
+        resetForm(policyType);
+
+        const form = document.getElementById('benefitForm');
+        form.action = `/admin/employee-benefits/${id}/update`;
+        document.getElementById('modalTitle').textContent = 'Edit Benefit Rule';
+
+        document.getElementById('amount').value = amount;
+        document.getElementById('valid_from').value = validFrom;
+
+        if (policyType) {
+            document.getElementById('policy_type').value = policyType;
+            // Don't allow changing type on edit (optional business rule, but safer)
+            // document.getElementById('policy_type').disabled = true;
+        }
+
+        if (grade && grade !== 'N/A') {
+            document.getElementById('typeSpecific').checked = true;
+            toggleRuleType('specific');
+            document.getElementById('grade').value = grade;
+        } else {
+            document.getElementById('typeRange').checked = true;
+            toggleRuleType('range');
+            document.getElementById('min_grade_code').value = minGrade;
+            document.getElementById('max_grade_code').value = maxGrade;
+        }
+
+        // Open modal
+        const modal = new bootstrap.Modal(document.getElementById('benefitModal'));
+        modal.show();
+    }
+
+    // Set default date for new items
+    document.addEventListener('DOMContentLoaded', function () {
+        const today = new Date().toISOString().split('T')[0];
+        document.getElementById('valid_from').setAttribute('value', today);
+    });
+</script>
+{% endblock %}

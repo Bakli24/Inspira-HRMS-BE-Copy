@@ -104,8 +104,14 @@ def handle_db_transaction(
     return decorator
 
 
-def handle_service_errors(operation_name: str = None):
+def handle_service_errors(operation_name: str | Callable = None):
     """Decorator specifically for service layer error handling"""
+
+    # Check if used as @handle_service_errors without arguments
+    func = None
+    if callable(operation_name):
+        func = operation_name
+        operation_name = None
 
     def decorator(func: Callable) -> Callable:
         @wraps(func)
@@ -123,6 +129,10 @@ def handle_service_errors(operation_name: str = None):
                 )
 
         return wrapper
+
+    # If used without arguments, apply decorator immediately
+    if func:
+        return decorator(func)
 
     return decorator
 

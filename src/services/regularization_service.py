@@ -32,7 +32,11 @@ from src.models.regularization import (
 from src.models.roster import RosterEntry
 from src.models.shift import Shift
 from src.services.base_service import BaseService
-from src.services.compoff_service import auto_generate_compoff_credit_request, create_async_notification
+from src.services.compoff_service import (
+    auto_generate_compoff_credit_request,
+    create_async_notification,
+    mark_approval_notifications_actioned,
+)
 from src.services.attendance_processing_service import AttendanceProcessingService
 from src.utils.validators import CommonValidators as validate
 
@@ -812,6 +816,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
             if approval_request:
                 approval_request.status = ApprovalStatus.APPROVED
                 approval_request.completed_at = datetime.utcnow()
+                # Sync notifications: mark any action-required notifications as actioned
+                await mark_approval_notifications_actioned(self.db, approval_request.id)
 
         # Increment quota usage
         # Exemptions: CLIENT_HOLIDAY (always) OR during grace period (until Oct 20, 2025)
@@ -889,7 +895,6 @@ class RegularizationService(BaseService[RegularizationRequest]):
         request.decision_reason = decision_reason
         request.processed_at = datetime.utcnow()
 
-        # Update approval request
         if request.approval_request_id:
             approval_result = await self.db.execute(
                 select(ApprovalRequest).where(ApprovalRequest.id == request.approval_request_id)
@@ -898,6 +903,10 @@ class RegularizationService(BaseService[RegularizationRequest]):
             if approval_request:
                 approval_request.status = ApprovalStatus.REJECTED
                 approval_request.completed_at = datetime.utcnow()
+                # Sync notifications: mark any action-required notifications as actioned
+                await mark_approval_notifications_actioned(self.db, approval_request.id)
+
+
 
         # Send notifications before commit
         await self._send_rejection_notifications(request)
@@ -1340,6 +1349,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
     async def get_all_regularization_requests_for_hr(
         self,
+        current_user: Employee,
         from_date: date | None = None,
         to_date: date | None = None,
         status: RegularizationStatus | None = None,
@@ -1350,7 +1360,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
         offset: int = 0,
     ) -> tuple[list[RegularizationRequest], int]:
         """
-        Get all regularization requests with filtering and pagination for HR admin.
+        Get all regularization requests with filtering and pagination.
+        For managers (non-HR/Admin), only returns requests where they are the approver.
         Returns tuple of (requests, total_count).
         """
         from sqlalchemy import func, or_
@@ -1366,6 +1377,10 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
         # Build filter conditions
         conditions = []
+
+        # Role-based filtering: Managers only see their reportees' requests
+        if not (current_user.is_hr or current_user.is_admin):
+            conditions.append(RegularizationRequest.approver_id == current_user.id)
 
         # Date filters
         if from_date:

@@ -61,16 +61,12 @@ async def build_shift_info(
 
     try:
         # Check for holiday first - Holiday takes precedence over rostered shifts
-        is_h, h_name = await is_week_off_or_holiday(employee_id, target_date, session)
+        is_h, h_name, holiday_obj = await is_week_off_or_holiday(employee_id, target_date, session)
         if is_h and h_name and h_name.startswith("Holiday"):
             # Determine the holiday type (GH or PH) if possible, default to GH
             actual_name = h_name.replace("Holiday: ", "") if "Holiday: " in h_name else h_name
             
-            # Fetch the holiday object to get its actual type for branding
-            holiday_res = await session.execute(
-                select(Holiday).where(and_(Holiday.holiday_date == target_date, Holiday.is_active == True))
-            )
-            holiday_obj = holiday_res.scalar_one_or_none()
+            # Use the holiday object returned by is_week_off_or_holiday (already state-aware)
             h_type_code = "GH"
             if holiday_obj:
                 if hasattr(holiday_obj.type, "name"):
@@ -190,7 +186,7 @@ async def get_employee_work_location(employee_id: UUID, session: AsyncSession) -
 
 async def is_week_off_or_holiday(
     employee_id: UUID, target_date: date, session: AsyncSession
-) -> tuple[bool, str | None]:
+) -> tuple[bool, str | None, Holiday | None]:
     """Check if a date is a week off or holiday for the employee"""
 
     # Check if it's marked as week off in roster
@@ -207,7 +203,7 @@ async def is_week_off_or_holiday(
     week_off_entry = roster_result.first()
 
     if week_off_entry:
-        return True, "Week Off"
+        return True, "Week Off", None
 
     # Check if it's a holiday
     employee_result = await session.execute(
@@ -258,9 +254,9 @@ async def is_week_off_or_holiday(
         holiday = holiday_result.first()
 
         if holiday:
-            return True, f"Holiday: {holiday[0].name}" if holiday else "Holiday"
+            return True, f"Holiday: {holiday[0].name}" if holiday else "Holiday", holiday[0] if holiday else None
 
-    return False, None
+    return False, None, None
 
 
 async def calculate_comp_off_credits(work_hours: float) -> float:
@@ -610,7 +606,7 @@ async def get_punch_status(
  
     # Holiday Override Logic for Punch Status
     # Check if the calculated shift_date is a holiday
-    is_h, h_name = await is_week_off_or_holiday(current_user.id, shift_date, session)
+    is_h, h_name, holiday_obj = await is_week_off_or_holiday(current_user.id, shift_date, session)
     is_actual_holiday = is_h and h_name and h_name.startswith("Holiday")
     
     # Pre-emptively fetch shift_info if it's a holiday
@@ -618,11 +614,7 @@ async def get_punch_status(
     if is_actual_holiday:
         actual_name = h_name.replace("Holiday: ", "") if "Holiday: " in h_name else h_name
         
-        # Fetch the holiday object to get its actual type for branding
-        holiday_res = await session.execute(
-            select(Holiday).where(and_(Holiday.holiday_date == shift_date, Holiday.is_active == True))
-        )
-        holiday_obj = holiday_res.scalar_one_or_none()
+        # Use the holiday object returned by is_week_off_or_holiday
         h_type_code = "GH"
         if holiday_obj:
             if hasattr(holiday_obj.type, "name"):
@@ -1688,13 +1680,9 @@ async def punch_out(
 
             # 2. Dynamic holiday check (Backup in case roster has a regular shift on a holiday)
             if not is_holiday_work:
-                is_h, h_name = await is_week_off_or_holiday(current_user.id, shift_date, session)
+                is_h, h_name, h_obj = await is_week_off_or_holiday(current_user.id, shift_date, session)
                 if is_h and h_name and h_name.startswith("Holiday"):
-                    # Check if it's a mandatory holiday (GH/PH) vs OPTIONAL
-                    h_res = await session.execute(
-                        select(Holiday).where(and_(Holiday.holiday_date == shift_date, Holiday.is_active == True))
-                    )
-                    h_obj = h_res.scalar_one_or_none()
+                    # Only mandatory holidays (not OPTIONAL) qualify for auto-comp-off
                     # Only mandatory holidays (not OPTIONAL) qualify for auto-comp-off
                     if h_obj and h_obj.type != HolidayType.OPTIONAL:
                         is_holiday_work = True
@@ -2249,15 +2237,11 @@ async def get_detailed_shift_info(
 
     # Holiday Override Logic for Shift Info
     # Check if the calculated shift_date is a holiday
-    is_h, h_name = await is_week_off_or_holiday(current_user.id, shift_date, session)
+    is_h, h_name, holiday_obj = await is_week_off_or_holiday(current_user.id, shift_date, session)
     if is_h and h_name and h_name.startswith("Holiday"):
         actual_name = h_name.replace("Holiday: ", "") if "Holiday: " in h_name else h_name
         
-        # Fetch the holiday object to get its actual type for branding
-        holiday_res = await session.execute(
-            select(Holiday).where(and_(Holiday.holiday_date == shift_date, Holiday.is_active == True))
-        )
-        holiday_obj = holiday_res.scalar_one_or_none()
+        # Use the holiday object returned by is_week_off_or_holiday
         h_type_code = "GH"
         if holiday_obj:
             if hasattr(holiday_obj.type, "name"):

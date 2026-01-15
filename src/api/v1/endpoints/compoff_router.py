@@ -8,14 +8,14 @@ from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import and_, desc, func, select
+from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, aliased
 
 from src.api.v1.dependencies.auth import get_current_user, get_current_manager_user
 from src.core.enums import AuditActionEnum, ModuleEnum
 from src.db.database import get_async_session
-from src.models.approval import ApprovalStatus
+from src.models.approval import ApprovalRequest, ApprovalStatus
 from src.models.compoff import CompOff, CompoffAvailRequest, CompOffBalance, CompoffCreditRequest
 from src.models.employee import Employee
 from src.schemas.compoff_schemas import (  # Legacy schemas; New schemas; HR schemas
@@ -36,6 +36,7 @@ from src.schemas.compoff_schemas import (  # Legacy schemas; New schemas; HR sch
     HRCompoffCreditResponse,
     ManagerCompoffRequestFilter,
     ManagerCompoffRequestsResponse,
+    CompoffBulkActionRequest,
 )
 from src.services.audit_service import AuditService
 from src.services.compoff_service import (
@@ -668,7 +669,11 @@ async def get_manager_compoff_requests(
 
     # Default behavior: If no approver_id is provided, use current user's ID
     # This shows requests that the current user has approved or needs to approve
-    effective_approver_id = approver_id if approver_id is not None else current_user.id
+    # For HR/Admin, we don't apply this default filter so they see everything
+    is_hr_admin = current_user.is_hr or current_user.is_admin
+    effective_approver_id = approver_id
+    if effective_approver_id is None and not is_hr_admin:
+        effective_approver_id = current_user.id
 
     # Build filters
     filters = ManagerCompoffRequestFilter(
@@ -693,9 +698,11 @@ async def get_manager_compoff_requests(
             Employee.last_name.label("emp_last_name"),
             Employee.employee_id.label("emp_id_display"),
             Employee.id.label("emp_id"),
-            func.concat(Employee.first_name, ' ', Employee.last_name).label("employee_full_name")
+            ApprovalRequest.request_data
         ).join(
             Employee, CompoffCreditRequest.employee_id == Employee.id
+        ).join(
+            ApprovalRequest, CompoffCreditRequest.approval_request_id == ApprovalRequest.id, isouter=True
         )
 
         # Apply filters for credit requests
@@ -710,7 +717,18 @@ async def get_manager_compoff_requests(
             )
 
         if filters.approver_id:
-            credit_conditions.append(CompoffCreditRequest.approver_id == filters.approver_id)
+            # Show requests that:
+            # 1. Were already approved/rejected by this manager
+            # 2. ARE PENDING and have this manager as manager_l1_id
+            credit_conditions.append(
+                or_(
+                    CompoffCreditRequest.approver_id == filters.approver_id,
+                    and_(
+                        CompoffCreditRequest.status == "PENDING",
+                        Employee.manager_l1_id == filters.approver_id
+                    )
+                )
+            )
 
         if filters.date_from:
             credit_conditions.append(CompoffCreditRequest.created_at >= filters.date_from)
@@ -743,12 +761,25 @@ async def get_manager_compoff_requests(
                 approver_row = approver_result.first()
                 if approver_row:
                     approver_name = f"{approver_row.first_name} {approver_row.last_name}"
+            elif req.status == "PENDING":
+                # Fallback to manager name for pending requests
+                requester_result = await session.execute(
+                    select(Employee.manager_l1_id).where(Employee.id == row.emp_id)
+                )
+                manager_id = requester_result.scalar_one_or_none()
+                if manager_id:
+                    mgr_name_result = await session.execute(
+                        select(Employee.first_name, Employee.last_name).where(Employee.id == manager_id)
+                    )
+                    mgr_row = mgr_name_result.first()
+                    if mgr_row:
+                        approver_name = f"{mgr_row.first_name} {mgr_row.last_name}"
 
             credit_requests.append(CompoffRequestWithApprover(
                 request_id=req.id,
                 request_type="CREDIT",
                 employee_id=row.emp_id,
-                employee_name=row.employee_full_name,
+                employee_name=f"{row.emp_first_name} {row.emp_last_name}",
                 employee_id_display=row.emp_id_display,
                 status=req.status,
                 created_at=req.created_at,
@@ -761,7 +792,9 @@ async def get_manager_compoff_requests(
                 approver_id=req.approver_id,
                 approver_name=approver_name,
                 approved_at=req.approved_at,
-                rejection_reason=req.rejection_reason
+                rejection_reason=req.rejection_reason,
+                updated_at=req.updated_at,
+                request_data=row.request_data
             ))
 
     # Fetch avail requests if requested
@@ -772,9 +805,11 @@ async def get_manager_compoff_requests(
             Employee.last_name.label("emp_last_name"),
             Employee.employee_id.label("emp_id_display"),
             Employee.id.label("emp_id"),
-            func.concat(Employee.first_name, ' ', Employee.last_name).label("employee_full_name")
+            ApprovalRequest.request_data
         ).join(
             Employee, CompoffAvailRequest.employee_id == Employee.id
+        ).join(
+            ApprovalRequest, CompoffAvailRequest.approval_request_id == ApprovalRequest.id, isouter=True
         )
 
         # Apply filters for avail requests
@@ -789,7 +824,18 @@ async def get_manager_compoff_requests(
             )
 
         if filters.approver_id:
-            avail_conditions.append(CompoffAvailRequest.approver_id == filters.approver_id)
+            # Show requests that:
+            # 1. Were already approved/rejected by this manager
+            # 2. ARE PENDING and have this manager as manager_l1_id
+            avail_conditions.append(
+                or_(
+                    CompoffAvailRequest.approver_id == filters.approver_id,
+                    and_(
+                        CompoffAvailRequest.status == "PENDING",
+                        Employee.manager_l1_id == filters.approver_id
+                    )
+                )
+            )
 
         if filters.date_from:
             avail_conditions.append(CompoffAvailRequest.created_at >= filters.date_from)
@@ -822,6 +868,19 @@ async def get_manager_compoff_requests(
                 approver_row = approver_result.first()
                 if approver_row:
                     approver_name = f"{approver_row.first_name} {approver_row.last_name}"
+            elif req.status == "PENDING":
+                # Fallback to manager name for pending requests
+                requester_result = await session.execute(
+                    select(Employee.manager_l1_id).where(Employee.id == row.emp_id)
+                )
+                manager_id = requester_result.scalar_one_or_none()
+                if manager_id:
+                    mgr_name_result = await session.execute(
+                        select(Employee.first_name, Employee.last_name).where(Employee.id == manager_id)
+                    )
+                    mgr_row = mgr_name_result.first()
+                    if mgr_row:
+                        approver_name = f"{mgr_row.first_name} {mgr_row.last_name}"
 
             total_days = (req.end_date - req.start_date).days + 1
 
@@ -829,7 +888,7 @@ async def get_manager_compoff_requests(
                 request_id=req.id,
                 request_type="AVAIL",
                 employee_id=row.emp_id,
-                employee_name=row.employee_full_name,
+                employee_name=f"{row.emp_first_name} {row.emp_last_name}",
                 employee_id_display=row.emp_id_display,
                 status=req.status,
                 created_at=req.created_at,
@@ -842,7 +901,9 @@ async def get_manager_compoff_requests(
                 approver_id=req.approver_id,
                 approver_name=approver_name,
                 approved_at=req.approved_at,
-                rejection_reason=req.rejection_reason
+                rejection_reason=req.rejection_reason,
+                updated_at=req.updated_at,
+                request_data=row.request_data
             ))
 
     # Combine and sort all requests by creation date
@@ -871,3 +932,68 @@ async def get_manager_compoff_requests(
         combined_requests=combined_requests,
         summary=summary
     )
+
+
+@router.post("/manager/bulk-action")
+@handle_db_transaction(
+    commit_transaction=True, success_message="Bulk actions processed successfully"
+)
+@handle_service_errors("Process bulk action")
+async def bulk_process_compoff_requests(
+    data: CompoffBulkActionRequest,
+    current_user: Employee = Depends(get_current_manager_user),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """
+    Process multiple comp-off requests (approve/reject) in bulk.
+    """
+    import json
+    results = []
+    # Map ApprovalStatusEnum (uppercase) to ApprovalStatus (lowercase values used in database)
+    try:
+        if data.status.value.upper() == "APPROVED":
+            new_status_enum = ApprovalStatus.APPROVED
+        elif data.status.value.upper() == "REJECTED":
+            new_status_enum = ApprovalStatus.REJECTED
+        else:
+            new_status_enum = ApprovalStatus(data.status.value.lower())
+    except (ValueError, KeyError):
+        raise ValueError(f"Invalid status: {data.status.value}")
+
+    for approval_id in data.approval_request_ids:
+        try:
+            # First, update comments in the approval request data so the service can pick it up
+            if data.reason:
+                result = await session.execute(
+                    select(ApprovalRequest).where(ApprovalRequest.id == approval_id)
+                )
+                approval_req = result.scalar_one_or_none()
+                if approval_req:
+                    try:
+                        request_data_dict = (
+                            json.loads(approval_req.request_data)
+                            if approval_req.request_data
+                            else {}
+                        )
+                    except (json.JSONDecodeError, TypeError):
+                        request_data_dict = {}
+
+                    request_data_dict["approval_comments"] = data.reason
+                    request_data_dict["approved_by"] = str(current_user.id)
+                    approval_req.request_data = json.dumps(request_data_dict)
+                    await session.flush()
+
+            # Process the status change using existing service logic
+            await handle_approval_status_change(
+                session=session,
+                approval_request_id=approval_id,
+                new_status=new_status_enum,
+                approver_id=current_user.id,
+            )
+
+            results.append({"approval_id": approval_id, "status": "success"})
+        except Exception as e:
+            print(f"Error processing bulk approval {approval_id}: {str(e)}")
+            results.append({"approval_id": approval_id, "status": "error", "message": str(e)})
+
+    return {"results": results, "processed_count": len(results)}

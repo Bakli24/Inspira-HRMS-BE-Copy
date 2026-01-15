@@ -12,6 +12,8 @@ from src.api.v1.endpoints import (
     compoff_router,
     dev_tools,
     grade,
+    group_mediclaim_policy_router,
+    group_term_insurance_router,
     leave,
     legal_employer,
     notifications,
@@ -21,6 +23,7 @@ from src.api.v1.endpoints import (
     roster,
     scheduler,
     shift_management,
+    emergency_contact_router,
 )
 from src.core.config import get_settings
 from src.db.database import get_async_session
@@ -156,5 +159,11 @@ api_router.include_router(
 api_router.include_router(regularization.router)
 api_router.include_router(compoff_router.router)
 api_router.include_router(approval_router.router)
+# Group Term Insurance router
+api_router.include_router(group_term_insurance_router.router)
+# Group Mediclaim Policy router
+api_router.include_router(group_mediclaim_policy_router.router)
 # Scheduler management router
 api_router.include_router(scheduler.router)
+# Emergency Contact router
+api_router.include_router(emergency_contact_router.router, prefix="/emergency-contacts", tags=["emergency-contacts"])
