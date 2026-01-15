@@ -14,7 +14,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.v1.dependencies.auth import get_current_hr_manager_user, get_current_user
+from src.api.v1.dependencies.auth import get_current_hr_manager_user, get_current_user, get_current_manager_user
 from src.db.database import get_async_session
 from src.models.employee import Employee
 from src.models.regularization import RegularizationReason, RegularizationRequest, RegularizationStatus
@@ -409,6 +409,7 @@ async def get_pending_approvals_for_manager(
                 proposed_punch_out=req.proposed_punch_out,
                 submitted_at=req.submitted_at,
                 days_pending=days_pending,
+                approval_request_id=req.approval_request_id,
             )
 
             pending_response.append(pending_item)
@@ -649,7 +650,7 @@ async def get_all_regularization_requests_for_hr(
     ),
     timezone: str | None = Query(None, description="Client timezone (e.g., Asia/Kolkata)"),
     session: AsyncSession = Depends(get_async_session),
-    current_user: Employee = Depends(get_current_hr_manager_user),
+    current_user: Employee = Depends(get_current_manager_user),
 ):
     """
     Get all regularization requests with filtering and pagination.
@@ -679,6 +680,7 @@ async def get_all_regularization_requests_for_hr(
 
         # Call service method with filters
         requests, total_count = await service.get_all_regularization_requests_for_hr(
+            current_user=current_user,
             from_date=from_date,
             to_date=to_date,
             status=status_filter,
@@ -765,6 +767,7 @@ async def get_all_regularization_requests_for_hr(
                 created_at=created_at,
                 submitted_at=submitted_at,
                 processed_at=processed_at,
+                approval_request_id=req.approval_request_id,
             )
             response_requests.append(response_req)
 

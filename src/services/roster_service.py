@@ -279,6 +279,20 @@ class RosterService(BaseService[RosterSubmission]):
                     for s in h.state:
                         regional_holidays[h.holiday_date][s] = h_cat
 
+            # Pre-fetch location states for all locations referenced in roster
+            location_codes = list(set(
+                row.get("Location", "").strip()
+                for row in request_data.roster_data
+                if row.get("Location", "").strip()
+            ))
+            location_states_map = {}
+            if location_codes:
+                loc_states_result = await self.db.execute(
+                    select(Location.location_code, Location.state)
+                    .where(Location.location_code.in_(location_codes))
+                )
+                location_states_map = {row[0]: row[1] for row in loc_states_result.all()}
+
             # 3. Fetch all employees in the roster to get their locations/states
             employee_ids_str = list(set(
                 row.get("EMP_ID", "").strip()
@@ -338,14 +352,16 @@ class RosterService(BaseService[RosterSubmission]):
                         day_field = f"day_{days_from_start}"
                         shift_code = row_data.get(day_field, "").strip()
 
-                        # Check for holiday immutability with correct priority (Work > Base)
-                        employee_state = None
-                        target_emp = employees_map.get(employee_id)
-                        if target_emp:
-                            # Prioritize work_location (deputed) over base_location (registered)
-                            loc = target_emp.work_location or target_emp.base_location
-                            if loc:
-                                employee_state = loc.state
+                        # Check for holiday immutability with correct priority (Roster Location > Work > Base)
+                        employee_state = location_states_map.get(location_code) if location_code else None
+                        
+                        if not employee_state:
+                            target_emp = employees_map.get(employee_id)
+                            if target_emp:
+                                # Prioritize work_location (deputed) over base_location (registered)
+                                loc = target_emp.work_location or target_emp.base_location
+                                if loc:
+                                    employee_state = loc.state
 
                         h_type_for_emp = None
                         if current_date in national_holidays:
@@ -1724,25 +1740,26 @@ class RosterService(BaseService[RosterSubmission]):
         holidays_result = await self.db.execute(holidays_query)
         period_holidays = holidays_result.scalars().all()
 
-        # Build holiday lookup {date: info}
+        # Build holiday lookup {date: {state: type}}
+        # national holidays use None as the state key
         holiday_lookup = {}
         for h in period_holidays:
             # Skip Optional holidays as requested
             if h.type == HolidayType.OPTIONAL:
                 continue
 
-            # National if no state specified or empty list
-            is_national = not h.state or len(h.state) == 0 or "All States" in h.state
-            is_state_match = employee_state and h.state and employee_state in h.state
+            h_cat_str = h.category.value if hasattr(h.category, "value") else str(h.category)
+            h_date = h.holiday_date
             
-            if is_national or is_state_match:
-                # Use category NH/PH
-                h_cat_str = h.category.value if hasattr(h.category, "value") else str(h.category)
-                
-                holiday_lookup[h.holiday_date] = {
-                    "name": h.name,
-                    "type": h_cat_str
-                }
+            if h_date not in holiday_lookup:
+                holiday_lookup[h_date] = {"National": None, "States": {}}
+            
+            # National if no state specified or empty list
+            if not h.state or len(h.state) == 0 or "All States" in h.state:
+                holiday_lookup[h_date]["National"] = {"name": h.name, "type": h_cat_str}
+            else:
+                for s in h.state:
+                    holiday_lookup[h_date]["States"][s] = {"name": h.name, "type": h_cat_str}
 
         # Get all roster entries for this period
         result = await self.db.execute(
@@ -1775,6 +1792,7 @@ class RosterService(BaseService[RosterSubmission]):
         current_date = start_date
 
         while current_date <= end_date:
+            active_entry, active_shift, active_location = None, None, None
             if current_date in entries_by_date:
                 # Apply precedence rules to get active entry
                 date_entries = entries_by_date[current_date]
@@ -1787,16 +1805,34 @@ class RosterService(BaseService[RosterSubmission]):
 
                 active_entry, active_shift, active_location = date_entries[0]
 
+            # Determine state for holiday filtering
+            effective_state = None
+            if active_location:
+                effective_state = active_location.state
+            
+            if not effective_state:
+                effective_state = employee_state
+
+            # Match holiday
+            h_info = None
+            if current_date in holiday_lookup:
+                day_holidays = holiday_lookup[current_date]
+                if day_holidays["National"]:
+                    h_info = day_holidays["National"]
+                elif effective_state and effective_state in day_holidays["States"]:
+                    h_info = day_holidays["States"][effective_state]
+
+            is_holiday = (active_entry.is_holiday if active_entry else False) or h_info is not None
+            
+            if active_entry:
                 shift_timings = None
                 if active_shift:
                     shift_timings = f"{active_shift.start_time.strftime('%I:%M %p')} – {active_shift.calculated_end_time.strftime('%I:%M %p')}"
 
-                is_holiday = active_entry.is_holiday or current_date in holiday_lookup
                 shift_code = active_entry.shift_code
                 shift_name = active_shift.name if active_shift else active_entry.shift_code
                 
-                if current_date in holiday_lookup:
-                    h_info = holiday_lookup[current_date]
+                if h_info:
                     shift_code = h_info["type"]
                     shift_name = h_info["name"]
                     shift_timings = None # Clear timings for holidays
@@ -1821,19 +1857,14 @@ class RosterService(BaseService[RosterSubmission]):
                     "has_roster_entry": True,
                 })
             else:
-                # No roster entry - Still check for holidays
-                is_holiday = current_date in holiday_lookup
-                is_week_off = False  # Removed default Sat/Sun WO logic
-                
+                # No roster entry
                 shift_code = None
                 shift_name = "No Schedule"
                 
-                if is_holiday:
-                    h_info = holiday_lookup[current_date]
+                if h_info:
                     shift_code = h_info["type"]
                     shift_name = h_info["name"]
 
-                # No roster entry
                 schedule.append({
                     "date": current_date,
                     "day_name": current_date.strftime("%a"),
@@ -1843,7 +1874,7 @@ class RosterService(BaseService[RosterSubmission]):
                     "shift_code": shift_code,
                     "shift_name": shift_name,
                     "shift_timings": None,
-                    "is_week_off": is_week_off,
+                    "is_week_off": False, # Removed default Sat/Sun WO logic
                     "is_holiday": is_holiday,
                     "is_working_day": False, # Never a working day if not assigned and not holiday
                     "can_edit": current_date >= date.today(),

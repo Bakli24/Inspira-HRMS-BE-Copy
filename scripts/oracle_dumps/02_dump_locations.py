@@ -67,6 +67,29 @@ class UltraOptimizedOracleAPIExtractor:
         # Thread-safe geocoder with connection pooling
         self.geolocator = Nominatim(user_agent="ultra_optimized_location_processor", timeout=10)
         self._geocoding_lock = threading.Lock()
+        
+        # Fallback mapping for known problematic cities
+        self.FALLBACK_CITY_TO_STATE_MAP = {
+            "NEW DELHI": "Delhi",
+            "DELHI": "Delhi",
+            "NEWDELHI": "Delhi",
+            "GURGAON": "Haryana",
+            "GURUGRAM": "Haryana",
+            "NOIDA": "Uttar Pradesh",
+            "GREATER NOIDA": "Uttar Pradesh",
+            "GHAZIABAD": "Uttar Pradesh",
+            "FARIDABAD": "Haryana",
+            "BANGALORE": "Karnataka",
+            "BENGALURU": "Karnataka",
+            "HYDERABAD": "Telangana",
+            "CHENNAI": "Tamil Nadu",
+            "MUMBAI": "Maharashtra",
+            "PUNE": "Maharashtra",
+            "KOLKATA": "West Bengal",
+            "AHMEDABAD": "Gujarat",
+            "LUCKNOW": "Uttar Pradesh",
+            "JAIPUR": "Rajasthan",
+        }
 
     async def __aenter__(self):
         # Create optimized aiohttp session
@@ -192,8 +215,26 @@ class UltraOptimizedOracleAPIExtractor:
             # Extract city and geocode state if needed
             city = address_data.get("TownOrCity")
             state = None
+            
+            # Try fallback map first for speed and consistency with holiday logic
             if city:
+                city_upper = city.upper().replace(" ", "").replace("-", "")
+                # Check for exact or normalized match
+                for fallback_city, fallback_state in self.FALLBACK_CITY_TO_STATE_MAP.items():
+                    if city.upper() == fallback_city or city_upper == fallback_city.replace(" ", ""):
+                        state = fallback_state
+                        break
+            
+            if not state and city:
                 state = self.geocode_city_state(city)
+
+            # Final check: if still no state, try mapping based on name
+            if not state:
+                name_upper = (item.get("LocationName") or "").upper().replace(" ", "")
+                for fallback_city, fallback_state in self.FALLBACK_CITY_TO_STATE_MAP.items():
+                    if fallback_city.replace(" ", "") in name_upper:
+                        state = fallback_state
+                        break
 
             return LocationRecord(
                 name=self.safe_get_value(item, "LocationName") or "Unknown Location",
