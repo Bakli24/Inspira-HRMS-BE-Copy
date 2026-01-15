@@ -245,6 +245,20 @@ class CompoffApprovalAction(BaseModel):
         return v
 
 
+class CompoffBulkActionRequest(BaseModel):
+    """Schema for bulk approval/rejection of comp-off requests"""
+
+    approval_request_ids: List[int]
+    status: ApprovalStatusEnum
+    reason: Optional[str] = Field("Approved", description="Optional reason for the bulk action")
+
+    @validator("reason")
+    def validate_reason_length(cls, v):
+        if v is not None and len(v) < 1:
+            raise ValueError("Reason must be at least 1 character if provided")
+        return v
+
+
 # ===== Validation Schemas =====
 
 
@@ -328,6 +342,8 @@ class CompoffRequestWithApprover(BaseModel):
     approver_name: Optional[str] = None
     approved_at: Optional[datetime] = None
     rejection_reason: Optional[str] = None
+    updated_at: Optional[datetime] = None
+    request_data: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

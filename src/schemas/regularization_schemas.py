@@ -122,7 +122,7 @@ class RegularizationRequestUpdate(BaseModel):
 
     action: str = Field(description="Action to take: 'APPROVE' or 'REJECT'")
     decision_reason: str = Field(
-        min_length=10, max_length=1000, description="Manager's mandatory reason for decision"
+        min_length=1, max_length=1000, description="Manager's mandatory reason for decision"
     )
     approved_punch_in: Optional[time] = Field(None, description="Manager-approved punch in time")
     approved_punch_out: Optional[time] = Field(None, description="Manager-approved punch out time")
@@ -229,6 +229,7 @@ class PendingRegularizationForManager(BaseModel):
     proposed_punch_out: Optional[time]
     submitted_at: datetime
     days_pending: int
+    approval_request_id: Optional[int] = Field(None, description="Internal approval request ID")
 
 
 class ManagerPendingApprovalsResponse(BaseModel):
@@ -275,6 +276,7 @@ class HRRegularizationResponse(BaseModel):
     created_at: datetime
     submitted_at: datetime
     processed_at: Optional[datetime]
+    approval_request_id: Optional[int] = Field(None, description="Internal approval request ID")
 
 
 class HRAllRegularizationsResponse(BaseModel):

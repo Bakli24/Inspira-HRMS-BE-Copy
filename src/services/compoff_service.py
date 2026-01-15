@@ -249,6 +249,40 @@ async def create_async_notification(
     return notification
 
 
+async def mark_approval_notifications_actioned(session: AsyncSession, approval_request_id: int):
+    """
+    Mark all ACTION notifications linked to an approval request as actioned.
+    Ensures 'Take Action' buttons disappear once processed.
+    """
+    from src.models.notification import Notification, NotificationType
+
+    print(f"🔔 NOTIFICATION_DEBUG: Marking notifications actioned for approval {approval_request_id}")
+
+    try:
+        # Find all pending ACTION notifications for this approval
+        query = select(Notification).where(
+            and_(
+                Notification.approval_request_id == approval_request_id,
+                Notification.notification_type == NotificationType.ACTION,
+                Notification.is_actioned == False,
+            )
+        )
+        result = await session.execute(query)
+        notifications = result.scalars().all()
+
+        for notification in notifications:
+            print(f"🔔 NOTIFICATION_DEBUG: Marking notification {notification.id} as actioned")
+            notification.mark_as_actioned()
+
+        if notifications:
+            await session.flush()
+            print(f"🔔 NOTIFICATION_DEBUG: Successfully actioned {len(notifications)} notifications")
+    except Exception as e:
+        print(f"🔔 NOTIFICATION_DEBUG: Error marking notifications as actioned: {str(e)}")
+        # Don't raise error to avoid breaking main workflow
+
+
+
 async def auto_generate_compoff_credit_request(
     session: AsyncSession,
     employee_id: UUID,
@@ -1211,6 +1245,12 @@ async def handle_approval_status_change(
             print("   ✅ handle_compoff_avail_approval completed successfully")
         else:
             raise ValueError(f"Unknown entity type: {entity_type}")
+
+        # Sync notifications: mark any action-required notifications as actioned
+        print(f"   🔄 Syncing notifications for approval {approval_request_id}...")
+        await mark_approval_notifications_actioned(session, approval_request_id)
+        print("   ✅ Notification sync completed")
+
     except Exception as e:
         print(f"   ❌ Error in approval handler: {str(e)}")
         import traceback
