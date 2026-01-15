@@ -19,7 +19,7 @@ from src.models.employee import Employee
 from src.models.punch import PunchRecord
 from src.models.regularization import RegularizationRequest, RegularizationReason, RegularizationStatus
 from src.services.audit_service import AuditService
-from src.services.compoff_service import create_async_notification
+from src.services.compoff_service import create_async_notification, mark_approval_notifications_actioned
 from src.services.workflow_email_service import WorkflowEmailService
 from src.services.attendance_processing_service import AttendanceProcessingService
 from src.utils.validators import CommonValidators as validate
@@ -412,6 +412,9 @@ class HrPunchOverrideService:
         # Update approval request
         approval_request.status = ApprovalStatus.APPROVED
         approval_request.completed_at = datetime.utcnow()
+        # Sync notifications: mark any action-required notifications as actioned
+        await mark_approval_notifications_actioned(self.db, approval_request.id)
+
 
         # Add to request_data for history
         request_data["decision_reason"] = decision_reason
@@ -534,6 +537,9 @@ class HrPunchOverrideService:
         # Update approval request
         approval_request.status = ApprovalStatus.REJECTED
         approval_request.completed_at = datetime.utcnow()
+        # Sync notifications: mark any action-required notifications as actioned
+        await mark_approval_notifications_actioned(self.db, approval_request.id)
+
 
         # Add to request_data for history
         request_data["decision_reason"] = decision_reason
