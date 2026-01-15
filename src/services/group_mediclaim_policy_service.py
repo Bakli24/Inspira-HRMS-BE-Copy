@@ -56,6 +56,16 @@ class GroupMediclaimPolicyService(BaseService[GroupMediclaimPolicy]):
         if child_count > 2:
             errors.append("Maximum 2 Children allowed.")
 
+        # Child Age Constraint
+        for idx, nominee in enumerate(nominees_data, 1):
+            relation = nominee.get("relation", "").strip().lower()
+            if relation == "child":
+                dob = nominee.get("date_of_birth")
+                if dob:
+                    age = self.calculate_age(dob)
+                    if age > 25:
+                        errors.append(f"Nominee {idx}: Child must be 25 years or below.")
+
         # Basic duplicate check
         seen_dependents = set()
         

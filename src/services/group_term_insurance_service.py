@@ -93,7 +93,7 @@ class GroupTermInsuranceService(BaseService[GroupTermInsurance]):
 
         for idx, nominee in enumerate(nominees_data, 1):
             # Basic Field Validation
-            required_fields = ["dependant_name", "relation", "nominee_percentage", "date_of_birth", "gender"]
+            required_fields = ["dependant_name", "relation", "nominee_percentage", "date_of_birth", "gender", "mobile_no", "email_id"]
             missing_fields = [field for field in required_fields if not nominee.get(field)]
             
             if missing_fields:
@@ -178,6 +178,16 @@ class GroupTermInsuranceService(BaseService[GroupTermInsurance]):
             errors.append("Maximum 1 Mother-in-law allowed.")
         if counts["Child"] > 2:
             errors.append("Maximum 2 Children allowed.")
+
+        # 8.2 Child Age Constraint
+        for idx, nominee in enumerate(nominees_data, 1):
+            relation = nominee.get("relation", "").strip().lower()
+            if relation == "child":
+                dob = nominee.get("date_of_birth")
+                if dob:
+                    age = self.calculate_age(dob)
+                    if age > 25:
+                        errors.append(f"Nominee {idx}: Child must be 25 years or below.")
 
         # 9. Exclusivity Rules
         if has_parents and has_inlaws:
@@ -344,6 +354,8 @@ class GroupTermInsuranceService(BaseService[GroupTermInsurance]):
                     "nominee_percentage": nominee_data.get("nominee_percentage", n.nominee_percentage),
                     "date_of_birth": nominee_data.get("date_of_birth", n.date_of_birth),
                     "gender": nominee_data.get("gender", n.gender),
+                    "mobile_no": nominee_data.get("mobile_no", n.mobile_no),
+                    "email_id": nominee_data.get("email_id", n.email_id),
                 }
             else:
                 n_data = {
@@ -352,6 +364,8 @@ class GroupTermInsuranceService(BaseService[GroupTermInsurance]):
                     "nominee_percentage": n.nominee_percentage,
                     "date_of_birth": n.date_of_birth,
                     "gender": n.gender,
+                    "mobile_no": n.mobile_no,
+                    "email_id": n.email_id,
                 }
             nominees_list_data.append(n_data)
 
