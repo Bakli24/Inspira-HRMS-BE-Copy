@@ -308,8 +308,8 @@ class SchedulerService:
             env["PYTHONPATH"] = str(project_root)
 
             # Run the Oracle dumps script using vault-runner.sh with virtual environment
-            # Command: . .venv/bin/activate && scripts/vault-runner.sh python scripts/oracle_dumps/run_dumps.py
-            command = f". .venv/bin/activate && {vault_runner_script} python {oracle_dumps_script}"
+            # Command: source .venv/bin/activate && scripts/vault-runner.sh python scripts/oracle_dumps/run_dumps.py
+            command = f"source .venv/bin/activate && {vault_runner_script} python {oracle_dumps_script}"
             result = subprocess.run(
                 command,
                 shell=True,

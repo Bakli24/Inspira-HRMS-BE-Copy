@@ -1015,6 +1015,33 @@ async def get_punch_status(
         except Exception:
             pass
 
+    # Fetch all punch records for the shift date to populate history
+    history_records = []
+    try:
+        from src.db.database import AsyncSessionLocal
+        async with AsyncSessionLocal() as fresh_session:
+            history_query = (
+                select(PunchRecord)
+                .where(
+                    and_(
+                        PunchRecord.employee_id == current_user.id,
+                        PunchRecord.date == shift_date
+                    )
+                )
+                .order_by(PunchRecord.punch_in.asc())
+            )
+            history_result = await fresh_session.execute(history_query)
+            history_records_objs = history_result.scalars().all()
+            
+            for h_rec in history_records_objs:
+                try:
+                    h_resp = await create_punch_record_response(h_rec, fresh_session)
+                    history_records.append(h_resp)
+                except Exception:
+                    pass
+    except Exception as history_error:
+        print(f"⚠️ Error fetching punch history: {history_error}")
+
     # Prepare response
     response = PunchStatusResponse(
         # KEY CHANGE for Frontend: Only return true if we have a valid active punch
@@ -1025,6 +1052,7 @@ async def get_punch_status(
         current_punch_record=current_punch_record,
         today_total_hours=today_total_hours,
         shift_info=shift_info,
+        history_records=history_records,
         # Legacy fields for backward compatibility
         shift_start_time=shift_info.start_time if shift_info else None,
         shift_end_time=shift_info.end_time if shift_info else None,
