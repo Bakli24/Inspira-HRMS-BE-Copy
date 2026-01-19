@@ -78,10 +78,16 @@ class LeaveService(BaseService[LeaveApplication]):
     }
 
     INDIAN_STATES = [
-        "Arunachal Pradesh", "Assam", "Bihar", "Delhi", "Gujarat",
-        "Jammu and Kashmir", "Karnataka", "Kerala", "Madhya Pradesh",
-        "Maharashtra", "Nagaland", "Manipur", "Odisha", "Punjab", "Rajasthan", 
-        "Tamil Nadu", "Telangana", "Uttar Pradesh", "West Bengal"
+        "Andaman and Nicobar", "Arunachal Pradesh", "Assam", "Bihar", "Chandigarh", "Delhi", "Gujarat",
+        "Haryana", "Jammu and Kashmir", "Jharkhand", "Karnataka", "Kerala",
+        "Madhya Pradesh", "Maharashtra", "Manipur", "Nagaland", "Odisha",
+        "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura",
+        "Uttar Pradesh", "Uttarakhand", "West Bengal"
+    ]
+
+    INTERNATIONAL_COUNTRIES = [
+        "Kenya", "Oman", "Philippines", "Saudi Arabia", 
+        "Singapore", "United Arab Emirates", "United States"
     ]
 
     STATE_GROUPS = {
@@ -183,15 +189,18 @@ class LeaveService(BaseService[LeaveApplication]):
                         if p_upper in self.STATE_GROUPS:
                             resolved_states.update(self.STATE_GROUPS[p_upper])
                         else:
-                            # Validate spelling against recognized Indian states
+                            # Validate spelling against recognized Indian states or international countries
                             # Case-insensitive lookup to find canonical name
                             match = next((s for s in self.INDIAN_STATES if s.upper() == p_upper), None)
+                            if not match:
+                                match = next((c for c in self.INTERNATIONAL_COUNTRIES if c.upper() == p_upper), None)
+                            
                             if match:
                                 resolved_states.add(match)
                             else:
                                 raise ValueError(
-                                    f"Unrecognized state or city name: '{part}'. "
-                                    "Please check spelling or use a recognized state name."
+                                    f"Unrecognized state or country name: '{part}'. "
+                                    "Please check spelling or use a recognized name."
                                 )
 
             # Store resolved/expanded states back
@@ -291,12 +300,23 @@ class LeaveService(BaseService[LeaveApplication]):
         if holiday_type:
             conditions.append(Holiday.type == holiday_type)
 
-        # Region-based filtering: check if state array contains the specified state
+        # Region-based filtering: check if state array contains the specified state or country
         query_state = state
         if not query_state and location_id:
-            # Fetch location state
-            loc_result = await self.db.execute(select(Location.state).where(Location.id == location_id))
-            query_state = loc_result.scalar_one_or_none()
+            # Fetch location state and country name
+            loc_query = select(Location, Country.name.label("country_name")).join(
+                Country, Location.country_id == Country.id
+            ).where(Location.id == location_id)
+            loc_result = await self.db.execute(loc_query)
+            loc_row = loc_result.first()
+            
+            if loc_row:
+                loc_obj, country_name = loc_row
+                # If country is India, use state. Otherwise use country name if it's international.
+                if country_name == "India":
+                    query_state = loc_obj.state
+                elif country_name in self.INTERNATIONAL_COUNTRIES:
+                    query_state = country_name
 
         if query_state:
             conditions.append(
@@ -349,9 +369,20 @@ class LeaveService(BaseService[LeaveApplication]):
         if not employee:
             return []
 
-        # Get state from work_location (Primary) or base_location (Fallback)
+        # Get state or country from work_location (Primary) or base_location (Fallback)
         location = employee.work_location or employee.base_location
-        employee_state = location.state if location else None
+        employee_target_name = None
+        
+        if location:
+            # We need to check the country of the location
+            loc_country_query = select(Country.name).where(Country.id == location.country_id)
+            loc_country_res = await self.db.execute(loc_country_query)
+            country_name = loc_country_res.scalar_one_or_none()
+            
+            if country_name == "India":
+                employee_target_name = location.state
+            elif country_name in self.INTERNATIONAL_COUNTRIES:
+                employee_target_name = country_name
 
         # Build query for national (state is empty) or matching regional holidays
         conditions = [Holiday.is_active == True]
@@ -360,16 +391,16 @@ class LeaveService(BaseService[LeaveApplication]):
         else:
             conditions.append(extract("year", Holiday.holiday_date) == date.today().year)
 
-        # Filter: Either state is empty (National) OR state contains employee's state
-        if employee_state:
+        # Filter: Either state is empty (National) OR state contains employee's state/country
+        if employee_target_name:
             conditions.append(
                 or_(
                     func.cardinality(Holiday.state) == 0,
-                    Holiday.state.any(employee_state)
+                    Holiday.state.any(employee_target_name)
                 )
             )
         else:
-            # If no state known for employee, only return national holidays
+            # If no state/country known for employee, only return national holidays
             conditions.append(func.cardinality(Holiday.state) == 0)
 
         query = select(Holiday).where(and_(*conditions)).order_by(Holiday.holiday_date)
@@ -420,20 +451,30 @@ class LeaveService(BaseService[LeaveApplication]):
             )
         )
 
-        # Regional filtering based on employee or location state
+        # Regional filtering based on employee or location state/country
         if location_id:
-            # Fetch location state
-            location_result = await self.db.execute(
-                select(Location.state).where(Location.id == location_id)
-            )
-            loc_state = location_result.scalar_one_or_none()
-            if loc_state:
-                query = query.where(
-                    or_(
-                        func.cardinality(Holiday.state) == 0,
-                        Holiday.state.any(loc_state)
+            # Fetch location state and country name
+            loc_query = select(Location, Country.name.label("country_name")).join(
+                Country, Location.country_id == Country.id
+            ).where(Location.id == location_id)
+            loc_result = await self.db.execute(loc_query)
+            loc_row = loc_result.first()
+            
+            if loc_row:
+                loc_obj, country_name = loc_row
+                target_name = None
+                if country_name == "India":
+                    target_name = loc_obj.state
+                elif country_name in self.INTERNATIONAL_COUNTRIES:
+                    target_name = country_name
+                
+                if target_name:
+                    query = query.where(
+                        or_(
+                            func.cardinality(Holiday.state) == 0,
+                            Holiday.state.any(target_name)
+                        )
                     )
-                )
 
         result = await self.db.execute(query.order_by(Holiday.holiday_date))
         return list(result.scalars().all())

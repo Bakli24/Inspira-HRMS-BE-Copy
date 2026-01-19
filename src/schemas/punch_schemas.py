@@ -250,6 +250,7 @@ class PunchStatusResponse(BaseModel):
 
     # Enhanced shift information
     shift_info: ShiftInfoResponse | None
+    history_records: list[PunchRecordResponse] = []
 
     # Legacy fields for backward compatibility
     shift_start_time: str | None
