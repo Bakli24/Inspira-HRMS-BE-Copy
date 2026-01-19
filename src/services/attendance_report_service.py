@@ -217,7 +217,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                     SELECT DISTINCT d.name
                     FROM departments d
                     INNER JOIN employees e ON d.id = e.department_id
-                    WHERE d.is_active = true AND e.is_active = true
+                    WHERE d.is_active = true
                     ORDER BY d.name
                 """
                 )
@@ -637,8 +637,20 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 start_date = date(year, month, 21)
                 end_date = date(year, month + 1, 20)
 
-            # Build base query for employees - NO eager loading to avoid sync operations
-            employee_query = select(Employee).where(Employee.is_active == True)
+            # Build base query for employees - include active employees AND those who left during/after this period
+            employee_query = select(Employee).where(
+                or_(
+                    Employee.is_active == True,
+                    and_(
+                        Employee.is_active == False,
+                        Employee.date_joined <= end_date,
+                        or_(
+                            Employee.date_of_exit == None,
+                            Employee.date_of_exit >= start_date
+                        )
+                    )
+                )
+            )
 
             # Apply role-based filtering
             if current_user:
@@ -977,10 +989,13 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
         while current_date <= end_date:
             day_key = f"{current_date.day:02d}"
 
-            # NEW LOGIC: Check if date is before employee's joining date
-            # If employee hasn't joined yet, mark as null (not applicable)
-            if emp.date_joined and current_date < emp.date_joined:
-                attendance_data_map[day_key] = None  # null for dates before joining
+            # NEW LOGIC: Check if date is outside employee's tenure
+            # If employee hasn't joined yet OR has already left, mark as null
+            is_before_joining = emp.date_joined and current_date < emp.date_joined
+            is_after_exit = emp.date_of_exit and current_date > emp.date_of_exit
+            
+            if is_before_joining or is_after_exit:
+                attendance_data_map[day_key] = None
                 current_date += timedelta(days=1)
                 continue
 
