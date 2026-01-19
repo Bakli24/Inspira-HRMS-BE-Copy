@@ -1632,11 +1632,6 @@ async def punch_out(
 
     # Combine warnings
     final_warning = location_warning
-    if capped_message:
-        if final_warning:
-            final_warning += f" | {capped_message}"
-        else:
-            final_warning = capped_message
 
     # # print(f"✅ PUNCH OUT SUCCESS - Completed for shift date: {shift_date}")
     return await create_punch_record_response(punch_record, session, final_warning)
