@@ -513,6 +513,114 @@ class WorkflowEmailService:
             logger.error(f"Error sending regularization rejection email: {str(e)}")
             return False
 
+    async def send_regularization_revocation_submitted(
+        self,
+        regularization_request: RegularizationRequest,
+        employee: Optional[Employee] = None,
+        manager: Optional[Employee] = None,
+        client_timezone: str = None,
+    ) -> bool:
+        """Send email notification when revocation request is submitted"""
+        try:
+            if not employee or not manager:
+                employee, manager = await self._get_employee_with_manager(regularization_request.employee_id)
+
+            if not manager or not manager.email:
+                return False
+
+            template_data = {
+                "employee_name": f"{employee.first_name} {employee.last_name}",
+                "manager_name": f"{manager.first_name} {manager.last_name}",
+                "date": regularization_request.regularization_date.strftime("%B %d, %Y"),
+                "submission_date": self._convert_utc_to_timezone(regularization_request.updated_at, client_timezone),
+                "employee_id": employee.employee_id or str(employee.id)[:8],
+                "portal_link": f"{self.settings.frontend_url}/manager/approvals" if self.settings.frontend_url else "/manager/approvals",
+            }
+
+            return await self.email_service.send_workflow_email(
+                template_name="regularization_revocation_submitted",
+                to_employee=manager,
+                template_data=template_data,
+                cc_employees=[employee],
+                manager=manager,
+            )
+        except Exception as e:
+            logger.error(f"Error sending revocation submission email: {str(e)}")
+            return False
+
+    async def send_regularization_revocation_approved(
+        self,
+        regularization_request: RegularizationRequest,
+        employee: Optional[Employee] = None,
+        manager: Optional[Employee] = None,
+        decision_reason: str = None,
+    ) -> bool:
+        """Send email notification when revocation is approved"""
+        try:
+            if not employee:
+                employee, _ = await self._get_employee_with_manager(regularization_request.employee_id)
+            if not manager:
+                _, manager = await self._get_employee_with_manager(regularization_request.employee_id)
+
+            if not employee.email:
+                return False
+
+            template_data = {
+                "employee_name": f"{employee.first_name} {employee.last_name}",
+                "date": regularization_request.regularization_date.strftime("%B %d, %Y"),
+                "manager_name": f"{manager.first_name} {manager.last_name}" if manager else "Your Manager",
+                "approval_date": datetime.now().strftime("%B %d, %Y at %I:%M %p"),
+                "decision_reason": decision_reason or "No additional notes",
+            }
+
+            return await self.email_service.send_workflow_email(
+                template_name="regularization_revocation_approved",
+                to_employee=employee,
+                template_data=template_data,
+                cc_employees=[manager] if manager else None,
+                manager=manager,
+            )
+        except Exception as e:
+            logger.error(f"Error sending revocation approval email: {str(e)}")
+            return False
+
+    async def send_regularization_revocation_rejected(
+        self,
+        regularization_request: RegularizationRequest,
+        employee: Optional[Employee] = None,
+        manager: Optional[Employee] = None,
+        decision_reason: str = None,
+    ) -> bool:
+        """Send email notification when revocation is rejected"""
+        try:
+            if not employee:
+                employee, _ = await self._get_employee_with_manager(regularization_request.employee_id)
+            if not manager:
+                _, manager = await self._get_employee_with_manager(regularization_request.employee_id)
+
+            if not employee.email:
+                return False
+
+            template_data = {
+                "employee_name": f"{employee.first_name} {employee.last_name}",
+                "date": regularization_request.regularization_date.strftime("%B %d, %Y"),
+                "manager_name": f"{manager.first_name} {manager.last_name}" if manager else "Your Manager",
+                "rejection_date": datetime.now().strftime("%B %d, %Y at %I:%M %p"),
+                "decision_reason": decision_reason or "No specific reason provided",
+            }
+
+            return await self.email_service.send_workflow_email(
+                template_name="regularization_revocation_rejected",
+                to_employee=employee,
+                template_data=template_data,
+                cc_employees=[manager] if manager else None,
+                manager=manager,
+            )
+        except Exception as e:
+            logger.error(f"Error sending revocation rejection email: {str(e)}")
+            return False
+
+
     async def send_hr_override_request_submitted(
         self,
         approval_request_id: int,
