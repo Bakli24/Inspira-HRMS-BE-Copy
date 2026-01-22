@@ -63,16 +63,16 @@ async def build_shift_info(
         # Check for holiday first - Holiday takes precedence over rostered shifts
         is_h, h_name, holiday_obj = await is_week_off_or_holiday(employee_id, target_date, session)
         if is_h and h_name and h_name.startswith("Holiday"):
-            # Determine the holiday type (GH or PH) if possible, default to GH
+            # Determine the holiday category (NH or PH) if possible, default to PH
             actual_name = h_name.replace("Holiday: ", "") if "Holiday: " in h_name else h_name
             
             # Use the holiday object returned by is_week_off_or_holiday (already state-aware)
-            h_type_code = "GH"
+            h_type_code = "PH"
             if holiday_obj:
-                if hasattr(holiday_obj.type, "name"):
-                    h_type_code = holiday_obj.type.name
+                if hasattr(holiday_obj.category, "name"):
+                    h_type_code = holiday_obj.category.name
                 else:
-                    h_type_code = str(holiday_obj.type).split('.')[-1]
+                    h_type_code = str(holiday_obj.category).split('.')[-1]
 
             return ShiftInfoResponse(
                 shift_id=None,
@@ -84,7 +84,7 @@ async def build_shift_info(
                 total_work_hours=0.0,
                 is_overnight=False,
                 shift_type=h_type_code,
-                color_code="#e74c3c" if h_type_code == "PH" else "#f39c12", 
+                color_code="#e67e22" if h_type_code == "NH" else "#3498db" if h_type_code == "PH" else "#f39c12", 
                 assigned_from_roster=True,
                 roster_date=target_date,
                 is_week_off=False,
@@ -401,7 +401,7 @@ def calculate_attendance_status(
 
     Priority order (UPDATED to handle leave on WO and CLIENT_HOLIDAY):
     1. CLIENT_HOLIDAY: Regularized as client holiday (always PRESENT, even with 0 hours)
-    2. PUBLIC_HOLIDAY/GENERAL_HOLIDAY/WEEK_OFF: Special roster shifts take precedence over leave
+    2. PUBLIC_HOLIDAY/NATIONAL_HOLIDAY/WEEK_OFF: Special roster shifts take precedence over leave
     3. LEAVE: User has approved leave (only on regular working days)
     4. PUNCHED_IN: Only punch in, no punch out
     5. PRESENT: Complete punch in/out with >= 7 hours
@@ -410,7 +410,7 @@ def calculate_attendance_status(
 
     Args:
         punch_record: PunchRecord object
-        roster_shift_code: Shift code from roster (PH, GH, WO, etc.)
+        roster_shift_code: Shift code from roster (PH, NH, WO, etc.)
         has_approved_leave: Whether employee has approved leave for this date
     """
     # Priority 0: CLIENT_HOLIDAY regularization - Always PRESENT regardless of hours
@@ -418,7 +418,7 @@ def calculate_attendance_status(
     is_holiday_override = punch_record.is_holiday or (punch_record.punch_in and punch_record.punch_in == punch_record.punch_out)
     
     if is_holiday_override and punch_record.punch_status == "REGULARIZED":
-        if roster_shift_code in ["PH", "GH"]:
+        if roster_shift_code in ["PH", "NH", "GH"]:
             return "PW"
         elif roster_shift_code == "NH":
             return "NW"
@@ -434,18 +434,19 @@ def calculate_attendance_status(
             reg_request.status == RegularizationStatus.APPROVED):
             return "PRESENT"
 
-    # Priority 1: Special shift codes (PH, GH, WO) - TAKE PRECEDENCE OVER LEAVE
-    # Rationale: Can't take leave on non-working days (WO/PH/GH)
+    # Priority 1: Special shift codes (PH, NH, WO) - TAKE PRECEDENCE OVER LEAVE
+    # Rationale: Can't take leave on non-working days (WO/PH/NH)
     has_complete_punch = punch_record.punch_in and punch_record.punch_out
 
     if roster_shift_code:
-        # PUBLIC_HOLIDAY: PH shift without complete punch
-        if roster_shift_code == "PH" and not has_complete_punch:
-            return "PUBLIC_HOLIDAY"
-
-        # GENERAL_HOLIDAY: GH shift without complete punch
-        if roster_shift_code == "GH" and not has_complete_punch:
-            return "GENERAL_HOLIDAY"
+        # PUBLIC_HOLIDAY/NATIONAL_HOLIDAY/GENERAL_HOLIDAY: PH/NH/GH shift without complete punch
+        if roster_shift_code in ["PH", "GH", "NH"] and not has_complete_punch:
+            if roster_shift_code == "PH":
+                return "PUBLIC_HOLIDAY"
+            elif roster_shift_code == "NH":
+                return "NATIONAL_HOLIDAY"
+            else:
+                return "GENERAL_HOLIDAY"
 
         # WEEK_OFF: WO shift without complete punch cycle (even if leave exists)
         if roster_shift_code == "WO" and not has_complete_punch:
@@ -482,16 +483,16 @@ def calculate_attendance_status(
         elif 4.0 <= total_hours < 7.0:
             return "HALF_DAY"
         else:  # < 4 hours
-            # If working on WO/PH/GH with <4 hours, keep the day type status
+            # If working on WO/PH/GH/NH with <4 hours, keep the day type status
             if roster_shift_code in ["WO", "PH", "GH", "NH"]:
                 if roster_shift_code == "WO":
                     return "WEEK_OFF"
                 elif roster_shift_code == "NH":
                     return "NATIONAL_HOLIDAY"
-                elif roster_shift_code == "PH":
-                    return "PUBLIC_HOLIDAY"
                 elif roster_shift_code == "GH":
                     return "GENERAL_HOLIDAY"
+                else:
+                    return "PUBLIC_HOLIDAY"
             return "ABSENT"
 
     # Fallback for edge cases (complete punch but no calculated hours)
@@ -615,12 +616,12 @@ async def get_punch_status(
         actual_name = h_name.replace("Holiday: ", "") if "Holiday: " in h_name else h_name
         
         # Use the holiday object returned by is_week_off_or_holiday
-        h_type_code = "GH"
+        h_type_code = "PH"
         if holiday_obj:
-            if hasattr(holiday_obj.type, "name"):
-                h_type_code = holiday_obj.type.name
+            if hasattr(holiday_obj.category, "name"):
+                h_type_code = holiday_obj.category.name
             else:
-                h_type_code = str(holiday_obj.type).split('.')[-1]
+                h_type_code = str(holiday_obj.category).split('.')[-1]
 
         holiday_shift_info = ShiftInfoResponse(
             shift_id=None,
@@ -1470,7 +1471,7 @@ async def punch_out(
             if roster_entry:
                 is_wo_shift = roster_entry.shift_code == "WO"
                 # Check if roster explicitly says it's a holiday (GH/PH)
-                if roster_entry.shift_code in ["GH", "PH", "Gazetted Holiday", "Public Holiday"]:
+                if roster_entry.shift_code in ["PH", "NH", "Public Holiday", "National Holiday"]:
                     is_holiday_work = True
 
             # 2. Dynamic holiday check (Backup in case roster has a regular shift on a holiday)
@@ -2032,7 +2033,7 @@ async def get_detailed_shift_info(
         actual_name = h_name.replace("Holiday: ", "") if "Holiday: " in h_name else h_name
         
         # Use the holiday object returned by is_week_off_or_holiday
-        h_type_code = "GH"
+        h_type_code = "PH"
         if holiday_obj:
             if hasattr(holiday_obj.type, "name"):
                 h_type_code = holiday_obj.type.name

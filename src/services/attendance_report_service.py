@@ -1059,7 +1059,12 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                     if is_national or is_state_match:
                         is_holiday_for_emp = True
                         # Use category (NH/PH) for the label instead of type (FIXED)
-                        h_type_found = h.category
+                        if hasattr(h.category, "name"):
+                            h_type_found = h.category.name
+                        elif hasattr(h.category, "value"):
+                            h_type_found = h.category.value
+                        else:
+                            h_type_found = str(h.category).split('.')[-1]
                         break
 
             # NEW LOGIC: Check for special shifts (PH/GH/WO) and if worked
@@ -1076,11 +1081,13 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                     shift_upper = roster_entry.shift_code.upper()
                     # Only allow roster to override if it's also a holiday code 
                     # OR if we haven't found a holiday yet
-                    if shift_upper in ["PH", "GH"] or not is_holiday_for_emp:
+                    if shift_upper in ["PH", "GH", "NH"] or not is_holiday_for_emp:
                         if shift_upper == "PH":
                             shift_type = "PH"
                         elif shift_upper == "GH":
                             shift_type = "GH"
+                        elif shift_upper == "NH":
+                            shift_type = "NH"
                         elif shift_upper == "WO" and not is_holiday_for_emp:
                             shift_type = "WO"
 
@@ -1089,22 +1096,14 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                 punch_record = employee_punches[current_date]
                 hours_worked = float(punch_record.total_hours or 0) if punch_record.punch_in and punch_record.punch_out else 0
 
-                if shift_type in ["PH", "GH"]:
-                    # PH/GH: >=4 hours = PW (Public Holiday Worked), <4 hours = PH/GH
+                if shift_type in ["PH", "GH", "NH"]:
+                    # PH/GH/NH: >=4 hours = PW/NW, <4 hours = PH/GH/NH
                     if hours_worked >= 4.0:
-                        attendance_data_map[day_key] = "PW"
-                        total_present += 1  # PW counts as present
-                    else:
-                        attendance_data_map[day_key] = shift_type
-                        total_week_off += 1  # PH/GH counts as payable (like week off)
-                elif shift_type == "NH":
-                    # NH: >=4 hours = NW (National Holiday Worked), <4 hours = NH
-                    if hours_worked >= 4.0:
-                        attendance_data_map[day_key] = "NW"
+                        attendance_data_map[day_key] = "PW" if shift_type in ["PH", "GH"] else "NW"
                         total_present += 1
                     else:
-                        attendance_data_map[day_key] = "NH"
-                        total_week_off += 1  # NH counts as payable
+                        attendance_data_map[day_key] = shift_type
+                        total_week_off += 1
                 elif shift_type == "WO":
                     # WO: >=4 hours = WF (Week Off Worked), <4 hours = WO
                     if hours_worked >= 4.0:
