@@ -1951,11 +1951,54 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 "ERR_REQUEST_NOT_FOUND", f"Regularization request {request_id} not found"
             )
 
-        if request.status != RegularizationStatus.PENDING:
+        # HR can approve both PENDING and REVOKE_PENDING requests
+        if request.status not in [RegularizationStatus.PENDING, RegularizationStatus.REVOKE_PENDING]:
             raise RegularizationError(
                 "ERR_REQUEST_ALREADY_PROCESSED",
                 f"Request {request_id} is already {request.status.value if hasattr(request.status, 'value') else str(request.status)}",
             )
+
+        # If this is a revocation approval, handle the rollback logic
+        if request.status == RegularizationStatus.REVOKE_PENDING:
+            await self._execute_revocation(request, decision_reason)
+
+            # Find the specific ApprovalRequest for this revocation
+            rev_approval_result = await self.db.execute(
+                select(ApprovalRequest).where(
+                    and_(
+                        ApprovalRequest.entity_id == request.id.int % 2147483647,
+                        ApprovalRequest.entity_type == "regularization_revocation",
+                        ApprovalRequest.status == ApprovalStatus.PENDING
+                    )
+                )
+            )
+            rev_approval_request = rev_approval_result.scalar_one_or_none()
+            if rev_approval_request:
+                rev_approval_request.status = ApprovalStatus.APPROVED
+                rev_approval_request.completed_at = datetime.utcnow()
+                await mark_approval_notifications_actioned(self.db, rev_approval_request.id)
+
+            # Send HR-specific notifications
+            await self._send_revocation_approval_notifications(
+                request=request,
+                decision_reason=f"{decision_reason} (Approved by HR: {hr_user_id})"
+            )
+
+            await self.db.commit()
+
+            # Trigger attendance processing
+            try:
+                processing_service = AttendanceProcessingService(self.db)
+                await processing_service.process_daily_attendance(
+                    employee_id=request.employee_id,
+                    attendance_date=request.regularization_date
+                )
+                await self.db.commit()
+            except Exception:
+                pass
+
+            await self.db.refresh(request)
+            return request
 
         # Use approved times or fallback to proposed times
         final_punch_in = approved_punch_in or request.proposed_punch_in
@@ -2045,11 +2088,44 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 "ERR_REQUEST_NOT_FOUND", f"Regularization request {request_id} not found"
             )
 
-        if request.status != RegularizationStatus.PENDING:
+        # HR can reject both PENDING and REVOKE_PENDING requests
+        if request.status not in [RegularizationStatus.PENDING, RegularizationStatus.REVOKE_PENDING]:
             raise RegularizationError(
                 "ERR_REQUEST_ALREADY_PROCESSED",
                 f"Request {request_id} is already {request.status.value if hasattr(request.status, 'value') else str(request.status)}",
             )
+
+        # If this is a revocation rejection, restore status to APPROVED
+        if request.status == RegularizationStatus.REVOKE_PENDING:
+            request.status = RegularizationStatus.APPROVED
+            request.decision_reason = decision_reason
+            request.processed_at = datetime.utcnow()
+
+            # Find and update the associated ApprovalRequest
+            rev_approval_result = await self.db.execute(
+                select(ApprovalRequest).where(
+                    and_(
+                        ApprovalRequest.entity_id == request.id.int % 2147483647,
+                        ApprovalRequest.entity_type == "regularization_revocation",
+                        ApprovalRequest.status == ApprovalStatus.PENDING
+                    )
+                )
+            )
+            rev_approval_request = rev_approval_result.scalar_one_or_none()
+            if rev_approval_request:
+                rev_approval_request.status = ApprovalStatus.REJECTED
+                rev_approval_request.completed_at = datetime.utcnow()
+                await mark_approval_notifications_actioned(self.db, rev_approval_request.id)
+
+            # Send rejection notifications
+            await self._send_revocation_rejection_notifications(
+                request=request,
+                decision_reason=f"{decision_reason} (Rejected by HR: {hr_user_id})"
+            )
+
+            await self.db.commit()
+            await self.db.refresh(request)
+            return request
 
         # Update regularization request
         request.status = RegularizationStatus.REJECTED
