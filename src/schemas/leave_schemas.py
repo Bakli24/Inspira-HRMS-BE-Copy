@@ -25,7 +25,7 @@ class HolidayBase(BaseModel):
             if "OPTIONAL" in v or "FLOATING" in v:
                 return HolidayType.OPTIONAL
             # Default mapping for old values
-            if v in ["GH", "PH", "MANDATORY", "ALL"]:
+            if v in ["PH", "NH", "MANDATORY", "ALL"]:
                 return HolidayType.FIXED
         return v
 
@@ -109,7 +109,7 @@ class HolidayResponse(HolidayBase):
     is_mandatory: bool = Field(default=False, description="Whether holiday is mandatory/compulsory")
     is_optional: bool = Field(default=False, description="Whether holiday is optional")
     is_company_wide: bool = Field(default=True, description="Whether holiday is company-wide")
-    holiday_type: str | None = Field(None, description="Explicit GH/PH code")
+    holiday_type: str | None = Field(None, description="Explicit NH/PH code")
     class Config:
         from_attributes = True
 

@@ -520,6 +520,45 @@ async def get_regularization_request_details(
         raise HTTPException(status_code=500, detail=f"Failed to get request details: {str(e)}") from e
 
 
+@router.post("/{request_id}/revoke")
+@handle_db_transaction(
+    commit_transaction=True, success_message="Regularization request revoked successfully"
+)
+async def revoke_regularization_request(
+    request_id: UUID,
+    session: AsyncSession = Depends(get_async_session),
+    current_user: Employee = Depends(get_current_user),
+):
+    """
+    Revoke a regularization request.
+    Allows employees to cancel pending requests or rollback approved ones (if benefit not consumed).
+    """
+    try:
+        # Create service instance
+        service = RegularizationService(session)
+
+        # Revoke the request
+        is_hr = current_user.is_hr or current_user.is_admin
+        request = await service.revoke_regularization_request(
+            request_id=request_id,
+            employee_id=current_user.id,
+            is_hr=is_hr
+        )
+
+        # Convert to response format
+        response_request = await _convert_to_response_format(session, request)
+
+        return response_request
+
+    except RegularizationError as e:
+        error_response = RegularizationErrorResponse(
+            error_code=e.code, message=e.message, details=e.details
+        )
+        raise HTTPException(status_code=400, detail=error_response.model_dump(mode="json")) from e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to revoke request: {str(e)}") from e
+
+
 # Helper function to convert database model to response schema
 async def _convert_to_response_format(
     session: AsyncSession, request: RegularizationRequest

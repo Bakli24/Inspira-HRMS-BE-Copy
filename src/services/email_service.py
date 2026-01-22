@@ -1225,6 +1225,136 @@ def register_notification_templates():
         },
     )
 
+    # 7. Regularization Revocation Request Submitted (To Manager)
+    EmailTemplateService.register_template(
+        "regularization_revocation_submitted",
+        {
+            "subject": "[No Reply] OneInspira - Action Required: Revocation Request from {employee_name}",
+            "html_body": """
+        <html>
+        <head>
+            <style>
+                .oneInspira {
+                    font-weight: 600;
+                    background: linear-gradient(to right, #E52E3D, #FF6B6B);
+                    -webkit-background-clip: text;
+                    -webkit-text-fill-color: transparent;
+                    background-clip: text;
+                    position: relative;
+                    display: inline-block;
+                }
+            </style>
+        </head>
+        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0;">
+            <div style="max-width: 700px; margin: 0 auto; padding: 20px; background: #ffffff;">
+                <div style="background: linear-gradient(135deg, #E52E3D 0%, #FF6B6B 100%); padding: 20px; border-radius: 10px 10px 0 0; text-align: center;">
+                    <h1 style="color: white; margin: 0; font-size: 24px;">Revocation Request</h1>
+                    <p style="color: white; margin: 5px 0 0 0; opacity: 0.9;">Action Required: Manager Approval</p>
+                </div>
+                <div style="background: #f8f9fa; padding: 25px; border-radius: 0 0 10px 10px;">
+                    <p style="font-size: 16px;">Hi <strong>{manager_name}</strong>,</p>
+                    <p><strong>{employee_name}</strong> has submitted a request to <strong>REVOKE</strong> their approved regularization for <strong>{date}</strong>.</p>
+                    <div style="background: white; padding: 20px; border-radius: 8px; border: 1px solid #dee2e6; margin: 25px 0;">
+                        <h3 style="margin-top: 0; color: #E52E3D; border-bottom: 2px solid #FFD700; padding-bottom: 10px;">Request Details</h3>
+                        <table style="width: 100%; border-collapse: collapse;">
+                            <tr style="border-bottom: 1px solid #eee;"><td style="padding: 12px 0; font-weight: bold; width: 40%;">Regularization Date:</td><td style="padding: 12px 0;">{date}</td></tr>
+                            <tr style="border-bottom: 1px solid #eee;"><td style="padding: 12px 0; font-weight: bold;">Submitted On:</td><td style="padding: 12px 0;">{submission_date}</td></tr>
+                            <tr><td style="padding: 12px 0; font-weight: bold;">Employee ID:</td><td style="padding: 12px 0;">{employee_id}</td></tr>
+                        </table>
+                    </div>
+                    <div style="text-align: center; margin: 35px 0;">
+                        <a href="https://oneinspira.inspiraenterprise.com/" style="background: linear-gradient(135deg, #28a745, #20c997); color: white; padding: 15px 30px; text-decoration: none; border-radius: 8px; display: inline-block; font-weight: bold;">Review on OneInspira</a>
+                    </div>
+                </div>
+                <div style="text-align: center; padding: 20px; background: #f8f9fa; border-top: 1px solid #dee2e6;">
+                    <p style="color: #666; font-size: 14px; margin: 0;">Best regards,<br><strong class="oneInspira">one</strong><strong>Inspira HRMS Team</strong></p>
+                </div>
+            </div>
+        </body>
+        </html>
+        """,
+            "text_body": """
+        REVOCATION REQUEST - ACTION REQUIRED
+        Hi {manager_name},
+        {employee_name} has submitted a request to REVOKE their approved regularization for {date}.
+        Review on OneInspira: https://oneinspira.inspiraenterprise.com/
+        """,
+        },
+    )
+
+    # 8. Regularization Revocation Approved (To Employee)
+    EmailTemplateService.register_template(
+        "regularization_revocation_approved",
+        {
+            "subject": "[No Reply] OneInspira - Revocation Request Approved - {date}",
+            "html_body": """
+        <html>
+        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0;">
+            <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+                <div style="background: linear-gradient(135deg, #28a745 0%, #20c997 100%); color: white; padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
+                    <h1 style="margin: 0; font-size: 24px;">Revocation Approved</h1>
+                    <p style="margin: 10px 0 0 0;">Your regularization has been successfully revoked</p>
+                </div>
+                <div style="background: #f8f9fa; padding: 25px; border-radius: 0 0 10px 10px;">
+                    <p>Hi <strong>{employee_name}</strong>,</p>
+                    <p>Your request to revoke the regularization for <strong>{date}</strong> has been <strong>approved</strong>.</p>
+                    <div style="background: white; padding: 20px; border-radius: 8px; border-left: 4px solid #28a745; margin: 20px 0;">
+                        <table style="width: 100%; border-collapse: collapse;">
+                            <tr style="border-bottom: 1px solid #eee;"><td style="padding: 8px 0; font-weight: bold; width: 40%;">Date:</td><td style="padding: 8px 0;">{date}</td></tr>
+                            <tr style="border-bottom: 1px solid #eee;"><td style="padding: 8px 0; font-weight: bold;">Approved By:</td><td style="padding: 8px 0;">{manager_name}</td></tr>
+                            <tr style="border-bottom: 1px solid #eee;"><td style="padding: 8px 0; font-weight: bold;">Approved On:</td><td style="padding: 8px 0;">{approval_date}</td></tr>
+                            <tr><td style="padding: 8px 0; font-weight: bold;">Manager Note:</td><td style="padding: 8px 0;">{decision_reason}</td></tr>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </body>
+        </html>
+        """,
+            "text_body": """
+        Hi {employee_name},
+        Your revocation request for {date} has been APPROVED by {manager_name}.
+        """,
+        },
+    )
+
+    # 9. Regularization Revocation Rejected (To Employee)
+    EmailTemplateService.register_template(
+        "regularization_revocation_rejected",
+        {
+            "subject": "[No Reply] OneInspira - Revocation Request Rejected - {date}",
+            "html_body": """
+        <html>
+        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0;">
+            <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+                <div style="background: linear-gradient(135deg, #dc3545 0%, #ff6b6b 100%); color: white; padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
+                    <h1 style="margin: 0; font-size: 24px;">Revocation Rejected</h1>
+                    <p style="margin: 10px 0 0 0;">Your regularization remains in its current state</p>
+                </div>
+                <div style="background: #f8f9fa; padding: 25px; border-radius: 0 0 10px 10px;">
+                    <p>Hi <strong>{employee_name}</strong>,</p>
+                    <p>Your request to revoke the regularization for <strong>{date}</strong> was <strong>rejected</strong>.</p>
+                    <div style="background: white; padding: 20px; border-radius: 8px; border-left: 4px solid #dc3545; margin: 20px 0;">
+                        <table style="width: 100%; border-collapse: collapse;">
+                            <tr style="border-bottom: 1px solid #eee;"><td style="padding: 8px 0; font-weight: bold; width: 40%;">Date:</td><td style="padding: 8px 0;">{date}</td></tr>
+                            <tr style="border-bottom: 1px solid #eee;"><td style="padding: 8px 0; font-weight: bold;">Rejected By:</td><td style="padding: 8px 0;">{manager_name}</td></tr>
+                            <tr style="border-bottom: 1px solid #eee;"><td style="padding: 8px 0; font-weight: bold;">Rejected On:</td><td style="padding: 8px 0;">{rejection_date}</td></tr>
+                            <tr><td style="padding: 8px 0; font-weight: bold;">Rejection Reason:</td><td style="padding: 8px 0; color: #dc3545;">{decision_reason}</td></tr>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </body>
+        </html>
+        """,
+            "text_body": """
+        Hi {employee_name},
+        Your revocation request for {date} was REJECTED by {manager_name}.
+        Reason: {decision_reason}
+        """,
+        },
+    )
+
     # HR Punch Override Templates
     EmailTemplateService.register_template(
         "hr_override_request_submitted",

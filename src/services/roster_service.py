@@ -370,13 +370,13 @@ class RosterService(BaseService[RosterSubmission]):
                             h_type_for_emp = regional_holidays[current_date][employee_state]
 
                         if h_type_for_emp:
-                            # Force shift_code = h_type_for_emp (PH/GH) and is_holiday = True
+                            # Force shift_code = h_type_for_emp (PH/GH/NH) and is_holiday = True
                             shift_code = h_type_for_emp
 
                         if shift_code:  # Only process non-empty shifts
                             # Get shift UUID
                             shift_uuid = None
-                            if shift_code and shift_code not in ["WO", "Holiday", "PH", "GH", ""]:
+                            if shift_code and shift_code not in ["WO", "Holiday", "PH", "GH", "NH", ""]:
                                 shift_result = await self.db.execute(
                                     select(Shift.id).where(Shift.code == shift_code)
                                 )

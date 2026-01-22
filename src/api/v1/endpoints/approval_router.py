@@ -47,6 +47,8 @@ async def get_inbox(session: AsyncSession = Depends(get_async_session)):
             return "Comp-Off Avail Request"
         elif req.entity_type == "regularization":
             return "Punch Regularization"
+        elif req.entity_type == "regularization_revocation":
+            return "Revoke Regularization"
         else:
             return "Approval Request"
 
@@ -240,11 +242,56 @@ async def get_approval_details(
                     },
                 }
             )
+    elif request.entity_type.lower() == "regularization_revocation":
+        # Get regularization request details
+        from src.models.regularization import RegularizationRequest, RegularizationStatus
+
+        # For revocation, we find the request where hash(str(id)) matches entity_id
+        reg_result = await session.execute(
+            select(RegularizationRequest).where(
+                RegularizationRequest.status == RegularizationStatus.REVOKE_PENDING
+            )
+        )
+        # That's not precise enough. Let's use the hash logic again or search all REVOKE_PENDING
+        # Better: find the request that was recently updated to REVOKE_PENDING for this requester
+        reg_requests = reg_result.scalars().all()
+        reg_request = None
+        for r in reg_requests:
+            if r.id.int % 2147483647 == request.entity_id:
+                reg_request = r
+                break
+
+        if reg_request:
+            response_data.update(
+                {
+                    "type": "Revoke Regularization",
+                    "message": f"Employee is requesting to REVOKE their approved regularization for {reg_request.regularization_date.strftime('%Y-%m-%d')}.",
+                    "details": {
+                        "regularization_date": reg_request.regularization_date.isoformat(),
+                        "reason_code": (
+                            reg_request.reason_code.value
+                            if hasattr(reg_request.reason_code, "value")
+                            else str(reg_request.reason_code)
+                        ),
+                        "original_comment": reg_request.employee_comment,
+                        "approved_punch_in": (
+                            reg_request.approved_punch_in.strftime("%H:%M")
+                            if reg_request.approved_punch_in
+                            else None
+                        ),
+                        "approved_punch_out": (
+                            reg_request.approved_punch_out.strftime("%H:%M")
+                            if reg_request.approved_punch_out
+                            else None
+                        ),
+                    },
+                }
+            )
         else:
             response_data.update(
                 {
-                    "type": "Attendance Regularization",
-                    "message": "Employee is requesting attendance regularization. Please review and approve.",
+                    "type": "Revoke Regularization",
+                    "message": "Employee is requesting to revoke an approved regularization. Please review and approve.",
                 }
             )
 
@@ -297,12 +344,14 @@ async def update_approval_status(
 
         await handle_avail_compoff(session, data.approval_request_id, new_status, current_user.id)
 
-    elif entity_type == "regularization":
+        await handle_regularization(session, data.approval_request_id, new_status, current_user.id, data.comments)
+
+    elif entity_type == "regularization_revocation":
         from src.services.regularization_service import (
             handle_approval_status_change as handle_regularization,
         )
 
-        await handle_regularization(session, data.approval_request_id, new_status, current_user.id, data.comments)
+        await handle_regularization(session, data.approval_request_id, new_status, current_user.id, data.comments, is_revocation=True)
 
     elif entity_type == "hr_override":
         from src.services.hr_punch_override_service import HrPunchOverrideService
@@ -413,6 +462,13 @@ async def process_approval_action(
             )
 
             await handle_regularization(session, approval_id, new_status, current_user.id)
+
+        elif entity_type == "regularization_revocation":
+            from src.services.regularization_service import (
+                handle_approval_status_change as handle_regularization_rev,
+            )
+
+            await handle_regularization_rev(session, approval_id, new_status, current_user.id, comments, is_revocation=True)
 
         elif entity_type == "hr_override":
             from src.services.hr_punch_override_service import HrPunchOverrideService
