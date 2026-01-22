@@ -15,7 +15,7 @@ from decimal import Decimal
 from uuid import UUID
 
 import pytz
-from sqlalchemy import and_, desc, or_, select
+from sqlalchemy import and_, delete, desc, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -727,9 +727,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
         # Update approval request with regularization entity_id
         # Convert UUID to integer hash since entity_id expects integer
-        approval_request.entity_id = (
-            abs(hash(str(regularization_request.id))) % 2147483647
-        )  # Ensure it fits in Integer range
+        approval_request.entity_id = regularization_request.id.int % 2147483647
 
         # Send notifications but don't commit yet - let the caller handle commit
         await self._send_submission_notifications(regularization_request)
@@ -746,6 +744,70 @@ class RegularizationService(BaseService[RegularizationRequest]):
         )
         final_request = refreshed_result.scalar_one()
         return final_request
+
+    async def _execute_revocation(self, request: RegularizationRequest, decision_reason: str | None = None) -> None:
+        """Helper to execute revocation (rollback) details"""
+        from src.models.compoff import CompOffBalance, CompoffCreditRequest
+        from src.models.punch import PunchRecord
+        from sqlalchemy import select, update, delete, text
+        
+        # 1. Handle Comp-Off management
+        if request.punch_record_id:
+            balance_result = await self.db.execute(
+                select(CompOffBalance).where(CompOffBalance.source_punch_id == request.punch_record_id)
+            )
+            balance = balance_result.scalar_one_or_none()
+            if balance:
+                # Deactivate the balance record
+                balance.is_active = False
+                balance.updated_at = datetime.utcnow()
+
+            # Also cancel any PENDING credit requests
+            await self.db.execute(
+                update(CompoffCreditRequest)
+                .where(CompoffCreditRequest.source_punch_id == request.punch_record_id)
+                .values(status="CANCELLED", updated_at=datetime.utcnow())
+            )
+
+        # 2. Restore Quota
+        is_grace_period = RegularizationService.is_grace_period_active(request.regularization_date)
+        if request.reason_code != RegularizationReason.CLIENT_HOLIDAY and not is_grace_period:
+            quota = await self.get_or_create_quota(request.employee_id, request.regularization_date)
+            if quota.regularizations_used > 0:
+                quota.regularizations_used -= 1
+                quota.updated_at = datetime.utcnow()
+
+        # 3. Handle Punch Record removal
+        punch_id_to_delete = request.punch_record_id
+        if punch_id_to_delete:
+            # Nullify references first
+            await self.db.execute(
+                update(RegularizationRequest)
+                .where(RegularizationRequest.punch_record_id == punch_id_to_delete)
+                .values(punch_record_id=None)
+            )
+            
+            # Legacy cleanup
+            try:
+                await self.db.execute(
+                    text("UPDATE attendance_regularization_requests SET punch_record_id = NULL WHERE punch_record_id = :pid"),
+                    {"pid": punch_id_to_delete}
+                )
+            except Exception:
+                pass
+
+            await self.db.flush()
+            
+            # Delete the punch record
+            await self.db.execute(
+                delete(PunchRecord).where(PunchRecord.punch_id == punch_id_to_delete)
+            )
+
+        # 4. Final status updates
+        request.status = RegularizationStatus.REVOKED
+        if decision_reason:
+            request.decision_reason = decision_reason
+        request.processed_at = datetime.utcnow()
 
     async def approve_regularization_request(
         self,
@@ -764,6 +826,10 @@ class RegularizationService(BaseService[RegularizationRequest]):
         request_id = validate.validate_uuid(request_id, "Request ID")
         approver_id = validate.validate_uuid(approver_id, "Approver ID")
         validate.validate_required_field(decision_reason, "Decision Reason")
+        from sqlalchemy.orm import selectinload
+        from sqlalchemy import select, and_, update, delete, text
+        from src.models.compoff import CompOffBalance, CompoffCreditRequest
+
         # Get the request
         result = await self.db.execute(
             select(RegularizationRequest)
@@ -777,6 +843,50 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 "ERR_REQUEST_NOT_FOUND", f"Regularization request {request_id} not found"
             )
 
+        # If this is a revocation approval, handle the rollback logic
+        if request.status == RegularizationStatus.REVOKE_PENDING:
+            await self._execute_revocation(request, decision_reason)
+
+            # Find the specific ApprovalRequest for this revocation
+            # Note: We used entity_type="regularization_revocation"
+            rev_approval_result = await self.db.execute(
+                select(ApprovalRequest).where(
+                    and_(
+                        ApprovalRequest.entity_id == request.id.int % 2147483647,
+                        ApprovalRequest.entity_type == "regularization_revocation",
+                        ApprovalRequest.status == ApprovalStatus.PENDING
+                    )
+                )
+            )
+            rev_approval_request = rev_approval_result.scalar_one_or_none()
+            if rev_approval_request:
+                rev_approval_request.status = ApprovalStatus.APPROVED
+                rev_approval_request.completed_at = datetime.utcnow()
+                await mark_approval_notifications_actioned(self.db, rev_approval_request.id)
+
+            # Send notifications (in-app and email)
+            await self._send_revocation_approval_notifications(
+                request=request,
+                decision_reason=decision_reason
+            )
+
+            await self.db.commit()
+            
+            # 5. Recalculate Attendance
+            try:
+                processing_service = AttendanceProcessingService(self.db)
+                await processing_service.process_daily_attendance(
+                    employee_id=request.employee_id,
+                    attendance_date=request.regularization_date
+                )
+                await self.db.commit()
+            except Exception:
+                pass
+                
+            await self.db.refresh(request)
+            return request
+
+        # --- Standard Approval Logic for PENDING requests ---
         if request.status != RegularizationStatus.PENDING:
             raise RegularizationError(
                 "ERR_REQUEST_ALREADY_PROCESSED",
@@ -858,13 +968,13 @@ class RegularizationService(BaseService[RegularizationRequest]):
         return request
 
     async def reject_regularization_request(
-        self, request_id: UUID, approver_id: UUID, decision_reason: str
+        self, request_id: UUID, approver_id: UUID, decision_reason: str | None = None
     ) -> RegularizationRequest:
-        """Reject a regularization request with mandatory reason"""
+        """Reject a regularization request with optional reason"""
         # Validate inputs
         request_id = validate.validate_uuid(request_id, "Request ID")
         approver_id = validate.validate_uuid(approver_id, "Approver ID")
-        validate.validate_required_field(decision_reason, "Decision Reason")
+        # Validation for decision_reason is removed as it's now optional
         # Get the request
         result = await self.db.execute(
             select(RegularizationRequest)
@@ -873,11 +983,46 @@ class RegularizationService(BaseService[RegularizationRequest]):
         )
 
         request = result.scalar_one_or_none()
+
         if not request:
             raise RegularizationError(
                 "ERR_REQUEST_NOT_FOUND", f"Regularization request {request_id} not found"
             )
 
+        # If this is a revocation rejection, revert status to APPROVED
+        if request.status == RegularizationStatus.REVOKE_PENDING:
+            request.status = RegularizationStatus.APPROVED
+            request.decision_reason = f"Revocation Rejected: {decision_reason}"
+            request.processed_at = datetime.utcnow()
+
+            from sqlalchemy import and_
+            # Find the specific ApprovalRequest for this revocation
+            rev_approval_result = await self.db.execute(
+                select(ApprovalRequest).where(
+                    and_(
+                        ApprovalRequest.entity_id == request.id.int % 2147483647,
+                        ApprovalRequest.entity_type == "regularization_revocation",
+                        ApprovalRequest.status == ApprovalStatus.PENDING
+                    )
+                )
+            )
+            rev_approval_request = rev_approval_result.scalar_one_or_none()
+            if rev_approval_request:
+                rev_approval_request.status = ApprovalStatus.REJECTED
+                rev_approval_request.completed_at = datetime.utcnow()
+                await mark_approval_notifications_actioned(self.db, rev_approval_request.id)
+
+            # Notify employee that revocation was rejected (in-app and email)
+            await self._send_revocation_rejection_notifications(
+                request=request,
+                decision_reason=decision_reason
+            )
+
+            await self.db.commit()
+            await self.db.refresh(request)
+            return request
+
+        # --- Standard Rejection Logic for PENDING requests ---
         if request.status != RegularizationStatus.PENDING:
             raise RegularizationError(
                 "ERR_REQUEST_ALREADY_PROCESSED",
@@ -915,6 +1060,144 @@ class RegularizationService(BaseService[RegularizationRequest]):
         await self.db.refresh(request)
 
         return request
+
+    async def revoke_regularization_request(
+        self, request_id: UUID, employee_id: UUID, is_hr: bool = False
+    ) -> RegularizationRequest:
+        """
+        Revoke a regularization request.
+        Handles both PENDING (cancel) and APPROVED (rollback) states.
+        """
+        # Validate inputs
+        request_id = validate.validate_uuid(request_id, "Request ID")
+        employee_id = validate.validate_uuid(employee_id, "Employee ID")
+
+        # 1. Fetch the request
+        query = select(RegularizationRequest).options(selectinload(RegularizationRequest.employee)).where(RegularizationRequest.id == request_id)
+        
+        # If not HR, enforce ownership
+        if not is_hr:
+             query = query.where(RegularizationRequest.employee_id == employee_id)
+             
+        result = await self.db.execute(query)
+        request = result.scalar_one_or_none()
+        
+        if not request:
+            raise RegularizationError("ERR_REQUEST_NOT_FOUND", "Regularization request not found or not owned by you")
+
+        if request.status == RegularizationStatus.REVOKED:
+            return request # Already revoked
+
+        if request.status == RegularizationStatus.REJECTED:
+             raise RegularizationError("ERR_CANNOT_REVOKE_REJECTED", "Cannot revoke a rejected request")
+
+        # 2. Logic for PENDING requests (Cancel immediately)
+        if request.status == RegularizationStatus.PENDING:
+            if request.approval_request_id:
+                approval_result = await self.db.execute(
+                    select(ApprovalRequest).where(ApprovalRequest.id == request.approval_request_id)
+                )
+                approval_request = approval_result.scalar_one_or_none()
+                if approval_request:
+                    approval_request.status = ApprovalStatus.CANCELLED
+                    approval_request.completed_at = datetime.utcnow()
+            
+            request.status = RegularizationStatus.REVOKED
+            request.updated_at = datetime.utcnow()
+            await self.db.commit()
+            return request
+
+        # 3. Logic for APPROVED requests (Requires Manager Approval)
+        if request.status == RegularizationStatus.APPROVED:
+            # A. Check for utilized Comp-Off (Safety check before even requesting)
+            from src.models.compoff import CompOffBalance
+            
+            if request.punch_record_id:
+                balance_result = await self.db.execute(
+                    select(CompOffBalance).where(CompOffBalance.source_punch_id == request.punch_record_id)
+                )
+                balance = balance_result.scalar_one_or_none()
+                if balance and balance.credits_used > 0:
+                    raise RegularizationError(
+                        "ERR_COMPOFF_UTILIZED", 
+                        f"Cannot request revocation: {balance.credits_used} comp-off credits already utilized."
+                    )
+            
+            # HR Direct Revocation
+            if is_hr:
+                await self._execute_revocation(request, decision_reason="Revoked by HR Admin")
+                
+                # Send notifications
+                # We need to construct a mock ApprovalRequest-like object or notify employee directly
+                # However, reusing _send_revocation_approval_notifications might fail if it tries to fetch an approval request
+                # Looking at _send_revocation_approval_notifications logic:
+                # It fetches manager. It doesn't strictly need ApprovalRequest object unless it uses it for links.
+                # Let's inspect _send_revocation_approval_notifications separately or implement custom notification here.
+                
+                # For safety, let's implement a direct notification here
+                await create_async_notification(
+                    session=self.db,
+                    recipient_id=request.employee_id,
+                    title="Regularization Revoked by HR",
+                    message=f"Your regularization request for {request.regularization_date.strftime('%Y-%m-%d')} has been revoked by HR Admin.",
+                    notification_type="INFO",
+                    category="ATTENDANCE_REGULARIZATION"
+                )
+                # We could also email using email_service directly if imports available.
+                
+                await self.db.commit()
+                return request
+
+            # B. Create a new Approval Request for the revocation
+
+            # B. Create a new Approval Request for the revocation
+            # Note: We don't delete/rollback anything yet. We wait for manager approval.
+            
+            # Fetch employee again for manager info
+            employee_result = await self.db.execute(
+                select(Employee).where(Employee.id == employee_id)
+            )
+            employee = employee_result.scalar_one()
+
+            if not employee.manager_l1_id:
+                raise RegularizationError(
+                    "ERR_NO_MANAGER",
+                    "No manager found to approve your revocation request."
+                )
+
+            # Create approval request
+            revocation_approval = ApprovalRequest(
+                workflow_id=1,  # Using same regularization workflow
+                requester_id=employee_id,
+                entity_type="regularization_revocation", # Distinct type
+                entity_id=request.id.int % 2147483647,
+                status=ApprovalStatus.PENDING,
+                request_data='{"type": "regularization_revocation"}',
+            )
+            self.db.add(revocation_approval)
+            await self.db.flush()
+
+            # Update regularization request
+            request.status = RegularizationStatus.REVOKE_PENDING
+            # We don't overwrite approval_request_id because that tracks the original approval.
+            # However, for the inbox to work, we might need to link it.
+            # The inbox usually looks for ApprovalRequest objects.
+            
+            request.updated_at = datetime.utcnow()
+            
+            # Send notification to manager about revocation request
+            # We'll need a new notification helper or adapt existing one
+            await self._send_revocation_request_notifications(request, revocation_approval)
+
+            await self.db.commit()
+            await self.db.refresh(request)
+            return request
+
+        if request.status == RegularizationStatus.REVOKE_PENDING:
+            raise RegularizationError("ERR_REVOCATION_PENDING", "A revocation request is already pending approval for this regularization.")
+
+        return request
+
 
     async def _create_or_update_punch_record(
         self,
@@ -1312,6 +1595,151 @@ class RegularizationService(BaseService[RegularizationRequest]):
             import traceback
             traceback.print_exc()
 
+    async def _send_revocation_request_notifications(self, request: RegularizationRequest, approval_request: ApprovalRequest):
+        """Send notifications when a revocation request is submitted"""
+        from src.models.employee import Employee
+
+        # Get employee and manager details
+        employee_result = await self.db.execute(
+            select(Employee).where(Employee.id == request.employee_id)
+        )
+        employee = employee_result.scalar_one()
+
+        manager_result = await self.db.execute(
+            select(Employee).where(Employee.id == request.approver_id)
+        )
+        manager = manager_result.scalar_one()
+
+        employee_name = f"{employee.first_name} {employee.last_name}"
+        manager_name = f"{manager.first_name} {manager.last_name}"
+
+        # Notification to employee (Information tab)
+        await create_async_notification(
+            session=self.db,
+            recipient_id=request.employee_id,
+            title="Revocation Request Submitted",
+            message=f"You have requested to revoke your approved regularization for {request.regularization_date.strftime('%Y-%m-%d')}. Manager {manager_name} has been notified for approval.",
+            notification_type="READ",
+            category="ATTENDANCE_REGULARIZATION",
+            reference_type="regularization_request",
+            reference_id=request.id,
+        )
+
+        # Notification to manager (Action tab)
+        await create_async_notification(
+            session=self.db,
+            recipient_id=request.approver_id,
+            title="Revocation Approval Required",
+            message=f"Revocation Request: {employee_name} wants to revoke their approved regularization for {request.regularization_date.strftime('%Y-%m-%d')}.",
+            notification_type="ACTION",
+            category="ATTENDANCE_REGULARIZATION",
+            action_text="Review Revocation",
+            action_url=f"/approvals/inbox/{approval_request.id}",
+            reference_type="regularization_request",
+            reference_id=request.id,
+            approval_request_id=approval_request.id,
+        )
+
+        # Send email notification
+        try:
+             from src.services.workflow_email_service import WorkflowEmailService
+             email_service = WorkflowEmailService(self.db)
+             await email_service.send_regularization_revocation_submitted(
+                regularization_request=request,
+                employee=employee,
+                manager=manager
+             )
+        except Exception:
+             pass
+
+    async def _send_revocation_approval_notifications(self, request: RegularizationRequest, decision_reason: str):
+        """Send notifications when a revocation request is approved"""
+        from src.models.employee import Employee
+        
+        # Get employee details
+        employee_result = await self.db.execute(
+            select(Employee).where(Employee.id == request.employee_id)
+        )
+        employee = employee_result.scalar_one_or_none()
+        if not employee:
+            return
+
+        # Get manager details
+        manager_result = await self.db.execute(
+            select(Employee).where(Employee.id == request.approver_id)
+        )
+        manager = manager_result.scalar_one_or_none()
+        manager_name = f"{manager.first_name} {manager.last_name}" if manager else "Your Manager"
+
+        # In-app notification
+        await create_async_notification(
+            session=self.db,
+            recipient_id=request.employee_id,
+            title="Revocation Request Approved",
+            message=f"Your request to revoke regularization for {request.regularization_date.strftime('%Y-%m-%d')} was approved by {manager_name}.",
+            notification_type="READ",
+            category="ATTENDANCE_REGULARIZATION",
+            reference_type="regularization_request",
+            reference_id=request.id,
+        )
+
+        # Email notification
+        try:
+             from src.services.workflow_email_service import WorkflowEmailService
+             email_service = WorkflowEmailService(self.db)
+             await email_service.send_regularization_revocation_approved(
+                regularization_request=request,
+                employee=employee,
+                manager=manager,
+                decision_reason=decision_reason
+             )
+        except Exception:
+             pass
+
+    async def _send_revocation_rejection_notifications(self, request: RegularizationRequest, decision_reason: str):
+        """Send notifications when a revocation request is rejected"""
+        from src.models.employee import Employee
+        
+        # Get employee details
+        employee_result = await self.db.execute(
+            select(Employee).where(Employee.id == request.employee_id)
+        )
+        employee = employee_result.scalar_one_or_none()
+        if not employee:
+            return
+
+        # Get manager details
+        manager_result = await self.db.execute(
+            select(Employee).where(Employee.id == request.approver_id)
+        )
+        manager = manager_result.scalar_one_or_none()
+        manager_name = f"{manager.first_name} {manager.last_name}" if manager else "Your Manager"
+
+        # In-app notification
+        await create_async_notification(
+            session=self.db,
+            recipient_id=request.employee_id,
+            title="Revocation Request Rejected",
+            message=f"Your request to revoke regularization for {request.regularization_date.strftime('%Y-%m-%d')} was rejected by {manager_name}. Reason: {decision_reason}",
+            notification_type="READ",
+            category="ATTENDANCE_REGULARIZATION",
+            reference_type="regularization_request",
+            reference_id=request.id,
+        )
+
+        # Email notification
+        try:
+             from src.services.workflow_email_service import WorkflowEmailService
+             email_service = WorkflowEmailService(self.db)
+             await email_service.send_regularization_revocation_rejected(
+                regularization_request=request,
+                employee=employee,
+                manager=manager,
+                decision_reason=decision_reason
+             )
+        except Exception:
+             pass
+
     async def get_regularization_history(
         self, employee_id: UUID, limit: int = 20, offset: int = 0
     ) -> list[RegularizationRequest]:
@@ -1390,7 +1818,16 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
         # Status filter
         if status:
-            conditions.append(RegularizationRequest.status == status)
+            if status == RegularizationStatus.PENDING:
+                # If filtering by PENDING, include both PENDING and REVOKE_PENDING
+                conditions.append(
+                    or_(
+                        RegularizationRequest.status == RegularizationStatus.PENDING,
+                        RegularizationRequest.status == RegularizationStatus.REVOKE_PENDING
+                    )
+                )
+            else:
+                conditions.append(RegularizationRequest.status == status)
 
         # Employee email filter
         if employee_email:
@@ -1454,7 +1891,8 @@ class RegularizationService(BaseService[RegularizationRequest]):
         total_count = count_result.scalar()
 
         # Apply sorting and pagination
-        query = query.order_by(desc(RegularizationRequest.created_at))
+        # Sort by updated_at DESC so that revocation requests (which update the timestamp) appear at the top
+        query = query.order_by(desc(RegularizationRequest.updated_at))
         query = query.limit(limit).offset(offset)
 
         # Execute query
@@ -1902,13 +2340,13 @@ class RegularizationService(BaseService[RegularizationRequest]):
             pass
 
 
-# Compatibility function for approval router integration
 async def handle_approval_status_change(
     session: AsyncSession,
     approval_request_id: int,
     new_status: ApprovalStatus,
     approver_id: UUID = None,
     decision_reason: str = None,
+    is_revocation: bool = False,
 ):
     """
     Handle regularization approval status change.
@@ -1918,14 +2356,40 @@ async def handle_approval_status_change(
     if approver_id:
         approver_id = validate.validate_uuid(approver_id, "Approver ID")
 
-    # Get the regularization request by approval_request_id
-    result = await session.execute(
-        select(RegularizationRequest).where(
-            RegularizationRequest.approval_request_id == approval_request_id
+    # Get the regularization request
+    if not is_revocation:
+        result = await session.execute(
+            select(RegularizationRequest).where(
+                RegularizationRequest.approval_request_id == approval_request_id
+            )
         )
-    )
+        request = result.scalar_one_or_none()
+    else:
+        # For revocation, we need to find the request where hash(str(id)) matches entity_id
+        # We also look for the specific ApprovalRequest to get the entity_id
+        app_result = await session.execute(
+            select(ApprovalRequest).where(ApprovalRequest.id == approval_request_id)
+        )
+        app_req = app_result.scalar_one_or_none()
+        if not app_req:
+            raise ValueError(f"Approval request {approval_request_id} not found")
+        
+        # Get all REVOKE_PENDING requests for this requester
+        reg_result = await session.execute(
+            select(RegularizationRequest).where(
+                and_(
+                    RegularizationRequest.status == RegularizationStatus.REVOKE_PENDING,
+                    RegularizationRequest.employee_id == app_req.requester_id
+                )
+            )
+        )
+        reg_requests = reg_result.scalars().all()
+        request = None
+        for r in reg_requests:
+            if r.id.int % 2147483647 == app_req.entity_id:
+                request = r
+                break
 
-    request = result.scalar_one_or_none()
     if not request:
         raise ValueError(
             f"No regularization request found for approval_request_id {approval_request_id}"

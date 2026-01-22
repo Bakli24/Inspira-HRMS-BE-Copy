@@ -32,6 +32,8 @@ class RegularizationStatus(str, enum.Enum):
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
     CANCELLED = "CANCELLED"
+    REVOKED = "REVOKED"
+    REVOKE_PENDING = "REVOKE_PENDING"
 
 
 class RegularizationRequest(Base):
