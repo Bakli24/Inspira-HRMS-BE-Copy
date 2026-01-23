@@ -124,6 +124,17 @@ class LeaveService(BaseService[LeaveApplication]):
         self.db.add(holiday)
         await self.db.commit()
         await self.db.refresh(holiday)
+
+        # Trigger retroactive comp-off credits for employees who worked on this date
+        try:
+            from src.services.compoff_service import CompOffService
+            compoff_service = CompOffService(self.db)
+            await compoff_service.process_retroactive_holiday_credits(
+                holiday.holiday_date, holiday.state
+            )
+        except Exception as e:
+            print(f"⚠️ Error triggering retroactive comp-off credits: {e}")
+
         return holiday
 
     async def bulk_create_holidays(
@@ -263,6 +274,17 @@ class LeaveService(BaseService[LeaveApplication]):
         await self.db.commit()
         for h in holidays_processed:
             await self.db.refresh(h)
+            
+            # Trigger retroactive comp-off credits for each holiday
+            try:
+                from src.services.compoff_service import CompOffService
+                compoff_service = CompOffService(self.db)
+                await compoff_service.process_retroactive_holiday_credits(
+                    h.holiday_date, h.state
+                )
+            except Exception as e:
+                print(f"⚠️ Error triggering retroactive comp-off credits for {h.name}: {e}")
+                
         return holidays_processed
 
     async def get_holiday(self, holiday_id: UUID) -> Holiday | None:
@@ -425,6 +447,17 @@ class LeaveService(BaseService[LeaveApplication]):
         holiday.updated_by_id = updated_by_id
         await self.db.commit()
         await self.db.refresh(holiday)
+
+        # Trigger retroactive comp-off credits (in case date or states changed)
+        try:
+            from src.services.compoff_service import CompOffService
+            compoff_service = CompOffService(self.db)
+            await compoff_service.process_retroactive_holiday_credits(
+                holiday.holiday_date, holiday.state
+            )
+        except Exception as e:
+            print(f"⚠️ Error triggering retroactive comp-off credits: {e}")
+
         return holiday
 
     async def delete_holiday(self, holiday_id: UUID) -> bool:

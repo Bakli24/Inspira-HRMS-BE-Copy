@@ -207,8 +207,6 @@ class AttendanceProcessingService(BaseService[AttendanceRecord]):
             return "PRESENT"
         elif total_hours >= Decimal("4.0"):
             return "HALF_DAY"
-        elif total_hours > Decimal("0.0"):
-            return "PRESENT"  # Some work done, even if short
         else:
             return "ABSENT"
 
