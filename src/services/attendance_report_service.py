@@ -160,8 +160,8 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
     def _get_attendance_code_from_punch(self, punch_record: Optional[PunchRecord], has_half_day_leave: bool = False) -> str:
         """
         Convert punch record to attendance code based on business logic (aligned with punch history)
-        - PRESENT (P): Complete punch in-out for >= 7 hours OR approved CLIENT_HOLIDAY regularization
-        - HALF_DAY (0.5P/0.5L or 0.5P/0.5A): Punch in-out for 4-6.99 hours
+        - PRESENT (P): Complete punch in-out for >= 8 hours OR approved CLIENT_HOLIDAY regularization
+        - HALF_DAY (0.5P/0.5L or 0.5P/0.5A): Punch in-out for 4-7.99 hours
         - ABSENT (A): No punch, incomplete punch, or < 4 hours
 
         Args:
@@ -187,15 +187,17 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
 
         # Check if both punch in and out exist
         if not punch_record.punch_in or not punch_record.punch_out:
+            if has_half_day_leave:
+                return "0.5L"
             return "A"  # Incomplete punch is considered absent
 
         # Calculate total hours
         hours = float(punch_record.total_hours or 0)
 
-        if hours >= 7.0:
-            # Business Rule: If employee works 7+ hours, mark as full Present (P)
+        if hours >= 8.0:
+            # Business Rule: If employee works 8+ hours, mark as full Present (P)
             # This overrides any half-day leave - working full day cancels the half-day leave
-            return "P"  # Present - full day (>= 7 hours, aligned with punch history)
+            return "P"  # Present - full day (>= 8 hours, aligned with payroll logic)
         elif hours >= 4.0:
             # Half day (4-6.99 hours) - determine based on leave status
             if has_half_day_leave:
@@ -203,6 +205,9 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             else:
                 return "0.5P/0.5A"  # Half day worked + half day absent
         else:
+            # If worked < 4 hours but has half-day leave, mark as 0.5L (0.5 leave + 0.5 absent)
+            if has_half_day_leave:
+                return "0.5L"
             return "A"  # Absent - insufficient hours (< 4 hours)
 
     async def get_departments_list(self) -> List[str]:
@@ -1135,6 +1140,10 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                     total_half_present_with_leave += 1  # Half work + half leave = 1.0 payable
                 elif attendance_code == "0.5P/0.5A":
                     total_half_present_absent += 1  # Half work + half absent = 0.5 payable
+                    total_absent += 0.5             # Count 0.5 as absent
+                elif attendance_code == "0.5L":
+                    total_leave += 0.5
+                    total_absent += 0.5
                 else:
                     total_absent += 1
                 current_date += timedelta(days=1)
@@ -1144,6 +1153,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             if has_half_day_leave:
                 attendance_data_map[day_key] = "0.5L"
                 total_leave += 0.5  # Count as 0.5 day of leave
+                total_absent += 0.5 # Count as 0.5 day of absence
                 current_date += timedelta(days=1)
                 continue
 

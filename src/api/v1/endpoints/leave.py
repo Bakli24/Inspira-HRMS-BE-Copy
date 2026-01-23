@@ -277,22 +277,7 @@ async def update_holiday(
     if not holiday:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Holiday not found")
 
-    return HolidayResponse(
-        holiday_id=str(holiday.holiday_id),
-        name=holiday.name,
-        description=holiday.description,
-        holiday_date=holiday.holiday_date,
-        type=holiday.type,
-        state=holiday.state,
-        is_active=holiday.is_active,
-        is_recurring=holiday.is_recurring,
-        created_at=holiday.created_at,
-        updated_at=holiday.updated_at,
-        created_by_id=str(holiday.created_by_id) if holiday.created_by_id else None,
-        updated_by_id=str(holiday.updated_by_id) if holiday.updated_by_id else None,
-        state_names=holiday.state,
-        created_by_name=holiday.created_by.full_name if holiday.created_by else None,
-    )
+    return _format_holiday_response(holiday)
 
 
 @router.delete("/holidays/{holiday_id}")

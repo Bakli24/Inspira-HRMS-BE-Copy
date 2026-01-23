@@ -1,7 +1,7 @@
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator, validator
 
 from src.models.leave import HolidayCategory, HolidayType, LeaveStatus
 
@@ -16,7 +16,8 @@ class HolidayBase(BaseModel):
     type: HolidayType = Field(default=HolidayType.FIXED, description="Holiday type (FIXED/OPTIONAL)")
     category: HolidayCategory = Field(default=HolidayCategory.PH, description="Holiday category (NH/PH)")
 
-    @validator("type", pre=True)
+    @field_validator("type", mode="before")
+    @classmethod
     def validate_holiday_type(cls, v):
         if isinstance(v, str):
             v = v.strip().upper()
@@ -29,7 +30,8 @@ class HolidayBase(BaseModel):
                 return HolidayType.FIXED
         return v
 
-    @validator("category", pre=True)
+    @field_validator("category", mode="before")
+    @classmethod
     def validate_holiday_category(cls, v):
         if isinstance(v, str):
             v = v.strip().upper()
@@ -51,7 +53,8 @@ class HolidayCreate(HolidayBase):
 
     pass
 
-    @validator("holiday_date", pre=True)
+    @field_validator("holiday_date", mode="before")
+    @classmethod
     def validate_holiday_date(cls, v):
         # logging for debugging
         # print(f"DEBUG VALIDATOR | Input: {v} | Type: {type(v)}")
@@ -92,6 +95,53 @@ class HolidayUpdate(BaseModel):
     state: list[str] | None = Field(None)
     is_active: bool | None = Field(None)
     is_recurring: bool | None = Field(None)
+
+    @field_validator("type", mode="before")
+    @classmethod
+    def validate_holiday_type(cls, v):
+        if v is None:
+            return v
+        if isinstance(v, str):
+            v = v.strip().upper()
+            if "FIXED" in v or "COMPULSORY" in v:
+                return HolidayType.FIXED
+            if "OPTIONAL" in v or "FLOATING" in v:
+                return HolidayType.OPTIONAL
+            if v in ["PH", "NH", "MANDATORY", "ALL"]:
+                return HolidayType.FIXED
+        return v
+
+    @field_validator("category", mode="before")
+    @classmethod
+    def validate_holiday_category(cls, v):
+        if v is None:
+            return v
+        if isinstance(v, str):
+            v = v.strip().upper()
+            if "NH" in v or "NATIONAL" in v:
+                return HolidayCategory.NH
+            if "PH" in v or "PUBLIC" in v:
+                return HolidayCategory.PH
+        return v
+
+    @field_validator("holiday_date", mode="before")
+    @classmethod
+    def validate_holiday_date(cls, v):
+        if v is None or v == "":
+            return None
+        if isinstance(v, date) and not isinstance(v, datetime):
+            return v
+        if isinstance(v, datetime):
+            return v.date()
+        if isinstance(v, str):
+            v = v.strip()
+            # Try standard formats
+            for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d"):
+                try:
+                    return datetime.strptime(v, fmt).date()
+                except ValueError:
+                    continue
+        return v
 
 
 class HolidayResponse(HolidayBase):
