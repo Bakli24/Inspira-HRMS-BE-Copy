@@ -15,6 +15,8 @@ from src.models.compoff import CompOff, CompoffAvailRequest, CompOffBalance, Com
 from src.models.employee import Employee
 from src.models.leave import Holiday, LeaveApplication, LeaveStatus, LeaveType
 from src.models.punch import PunchRecord
+from src.models.location import Location
+from src.models.country import Country
 from src.services.base_service import BaseService
 from src.utils.validators import CommonValidators as validate
 
@@ -74,6 +76,65 @@ class CompOffService(BaseService[CompoffCreditRequest]):
 
         request_data["employee_id"] = employee_id
         return await create_compoff_avail_request(self.db, **request_data)
+
+    async def process_retroactive_holiday_credits(
+        self, holiday_date: date, states: List[str] = None
+    ) -> int:
+        """
+        Scan for employees who worked on a specific date and trigger comp-off credits
+        if that date is now marked as a holiday.
+        """
+        print(f"🔍 COMPOFF_RETROACTIVE: Processing credits for {holiday_date} (States: {states})")
+        
+        # 1. Find all complete punches on that date
+        # Grade validation and duplicate checks are handled inside auto_generate_compoff_credit_request
+        query = select(PunchRecord).where(
+            and_(
+                PunchRecord.date == holiday_date,
+                PunchRecord.punch_in.isnot(None),
+                PunchRecord.punch_out.isnot(None)
+            )
+        )
+        
+        # ALWAYS filter by country (India only) for comp-off credits
+        query = query.join(Employee, PunchRecord.employee_id == Employee.id).join(
+            Location, or_(
+                Employee.work_location_id == Location.id,
+                Employee.base_location_id == Location.id
+            )
+        ).join(Country, Location.country_id == Country.id).where(Country.iso_code_2 == "IN")
+
+        if states and len(states) > 0:
+            # Filter by employee state
+            # A holiday applies if any of its states match the employee's work or base state
+            # OR if the holiday is company-wide (empty state array - handled by caller not passing states)
+            query = query.where(Location.state.in_(states))
+            
+        result = await self.db.execute(query)
+        punches = result.scalars().all()
+        
+        print(f"🔍 COMPOFF_RETROACTIVE: Found {len(punches)} potential punches to check")
+        
+        count = 0
+        for punch in punches:
+            # 2. Trigger auto-generation
+            # This handles grade checks (M0-M3) and existing request checks
+            try:
+                res = await auto_generate_compoff_credit_request(
+                    session=self.db,
+                    employee_id=punch.employee_id,
+                    punch_in=punch.punch_in,
+                    punch_out=punch.punch_out,
+                    work_type="HOLIDAY",
+                    source_punch_id=punch.punch_id
+                )
+                if res:
+                    count += 1
+            except Exception as e:
+                print(f"❌ COMPOFF_RETROACTIVE: Error processing employee {punch.employee_id}: {e}")
+                
+        print(f"✅ COMPOFF_RETROACTIVE: Generated {count} retroactive credit requests")
+        return count
 
 
 # ------------------------------
@@ -308,15 +369,39 @@ async def auto_generate_compoff_credit_request(
     if source_punch_id:
         source_punch_id = validate.validate_uuid(source_punch_id, "Source Punch ID")
 
-    # Get employee details first to check grade eligibility
+    # Get employee details first to check grade and country eligibility
     employee_result = await session.execute(
-        select(Employee).options(selectinload(Employee.grade)).where(Employee.id == employee_id)
+        select(Employee).options(
+            selectinload(Employee.grade),
+            selectinload(Employee.work_location).selectinload(Location.country),
+            selectinload(Employee.base_location).selectinload(Location.country)
+        ).where(Employee.id == employee_id)
     )
     employee = employee_result.scalar_one_or_none()
     if not employee:
         raise ValueError(f"Employee {employee_id} not found")
 
-    # Check grade eligibility for auto comp-off generation
+    # 1. Check Country Eligibility (India Only)
+    # Check work location first, then fallback to base location
+    location = employee.work_location or employee.base_location
+    country_code = location.country.iso_code_2 if (location and location.country) else None
+    
+    if country_code != "IN":
+        # Create audit trail for rejected auto-trigger (Country restricted)
+        await create_compoff_auto_trigger_audit(
+            session=session,
+            employee_id=employee_id,
+            punch_in=punch_in,
+            punch_out=punch_out,
+            work_type=work_type,
+            rejection_reason=f"Comp-off credits are only applicable for employees based in India. Current region: {country_code or 'Unknown'}",
+            employee_grade_code=employee.grade.code if employee.grade else None,
+            source_punch_id=source_punch_id
+        )
+        print(f"🚫 COMPOFF_AUTO_TRIGGER: Employee {employee.employee_id} not eligible (Region: {country_code or 'Unknown'})")
+        return None
+
+    # 2. Check grade eligibility for auto comp-off generation
     eligible_grades = ["M0", "M1", "M2", "M3"]
     employee_grade_code = employee.grade.code if employee.grade else None
 
