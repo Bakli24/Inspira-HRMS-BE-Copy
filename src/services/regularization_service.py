@@ -945,7 +945,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
         # Try to generate comp-off credit request if applicable (WO/PH shifts)
         await self._try_generate_compoff_for_regularization(
-            request.employee_id, request.regularization_date, punch_record
+            request.employee_id, request.regularization_date, punch_record, request
         )
 
         # Send notifications before commit
@@ -1208,8 +1208,9 @@ class RegularizationService(BaseService[RegularizationRequest]):
         client_timezone: str = "Asia/Kolkata",
         reason_code: str | RegularizationReason | None = None,
     ) -> PunchRecord:
-        """Create or update punch record with regularized times"""
+        """Create or update punch record with regularized times and clean up duplicates"""
         import pytz
+        from sqlalchemy import delete
 
         # Get timezone object for conversion
         try:
@@ -1217,19 +1218,32 @@ class RegularizationService(BaseService[RegularizationRequest]):
         except Exception:
             # Fallback to IST if invalid timezone
             tz = pytz.timezone("Asia/Kolkata")
-        # Try to get existing punch record
+
+        # Fetch ALL existing punch records for the employee and date
+        # This is critical to avoid multiple punches for the same shift date
         result = await self.db.execute(
             select(PunchRecord)
             .where(and_(PunchRecord.employee_id == employee_id, PunchRecord.date == work_date))
             .order_by(PunchRecord.created_at.desc())
         )
+        punch_records = result.scalars().all()
 
-        punch_record = result.scalars().first()
+        # We will use the latest record if it exists, and delete all others
+        punch_record = None
+        if punch_records:
+            punch_record = punch_records[0]
+            # If there are multiple records, delete the others to prevent status conflicts
+            if len(punch_records) > 1:
+                other_ids = [p.punch_id for p in punch_records[1:]]
+                await self.db.execute(
+                    delete(PunchRecord).where(PunchRecord.punch_id.in_(other_ids))
+                )
+                print(f"🧹 REGULARIZATION: Cleaned up {len(other_ids)} extra punch records for {work_date}")
 
         if punch_record:
             # Update existing record
             if punch_in:
-                # Convert IST to UTC
+                # Convert Local to UTC
                 punch_in_local = tz.localize(datetime.combine(work_date, punch_in))
                 punch_record.punch_in = punch_in_local.astimezone(pytz.UTC)
 
@@ -1239,7 +1253,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 if punch_in and punch_out < punch_in:
                     punch_out_date = work_date + timedelta(days=1)
 
-                # Convert IST to UTC
+                # Convert Local to UTC
                 punch_out_local = tz.localize(datetime.combine(punch_out_date, punch_out))
                 punch_record.punch_out = punch_out_local.astimezone(pytz.UTC)
 
@@ -1264,7 +1278,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
             punch_out_datetime = None
 
             if punch_in:
-                # Convert IST to UTC
+                # Convert Local to UTC
                 punch_in_local = tz.localize(datetime.combine(work_date, punch_in))
                 punch_in_datetime = punch_in_local.astimezone(pytz.UTC)
 
@@ -1273,7 +1287,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 if punch_in and punch_out < punch_in:
                     punch_out_date = work_date + timedelta(days=1)
 
-                # Convert IST to UTC
+                # Convert Local to UTC
                 punch_out_local = tz.localize(datetime.combine(punch_out_date, punch_out))
                 punch_out_datetime = punch_out_local.astimezone(pytz.UTC)
 
@@ -1326,41 +1340,89 @@ class RegularizationService(BaseService[RegularizationRequest]):
         return shift_code, shift_type
 
     async def _try_generate_compoff_for_regularization(
-        self, employee_id: UUID, work_date: date, punch_record: PunchRecord
+        self, employee_id: UUID, work_date: date, punch_record: PunchRecord, regularization_request: RegularizationRequest = None
     ):
         """
         Attempt to generate comp-off credit request if the regularized date qualifies.
         Qualifies for comp-off if:
         - Shift type is WO (Work On) or PH (Public Holiday)
         - Employee meets grade eligibility (checked inside auto_generate_compoff_credit_request)
+        - CLIENT_HOLIDAY reason is NOT eligible for comp-off
         """
         try:
-            # Get shift information for the work date
+            # 1. CLIENT_HOLIDAY check: User explicitly mentioned this is not eligible for comp-off
+            if regularization_request and regularization_request.reason_code == RegularizationReason.CLIENT_HOLIDAY:
+                return
+
+            # 2. Get shift information from roster
             shift_code, shift_type = await self._get_shift_info_for_date(employee_id, work_date)
 
-            if not shift_type:
+            # Check if shift qualifies for comp-off (WO, PH, NH, GH) based on roster
+            compoff_eligible_types = ["WO", "PH", "NH", "GH", "Work On", "Public Holiday", "National Holiday", "General Holiday", "HOLIDAY"]
+            
+            is_holiday_type = False
+            is_wo_type = False
+
+            if shift_type in compoff_eligible_types or shift_code in compoff_eligible_types:
+                if any(x in (shift_type or "") or x in (shift_code or "") for x in ["WO", "Work On"]):
+                    is_wo_type = True
+                else:
+                    is_holiday_type = True
+            
+            # 3. Fallback: Check Holiday table if roster doesn't specify holiday status
+            # Important: We do NOT fallback to WO for weekends anymore if roster is missing
+            if not is_holiday_type and not is_wo_type:
+                from src.models.leave import Holiday
+                from src.models.location import Location
+                
+                # Get employee state for holiday check
+                emp_res = await self.db.execute(
+                    select(Employee).where(Employee.id == employee_id)
+                )
+                emp = emp_res.scalar_one_or_none()
+                emp_state = None
+                if emp:
+                    loc_id = emp.work_location_id or emp.base_location_id
+                    if loc_id:
+                        loc_res = await self.db.execute(select(Location.state).where(Location.id == loc_id))
+                        emp_state = loc_res.scalar_one_or_none()
+                
+                # Query holiday table
+                h_query = select(Holiday).where(
+                    and_(
+                        Holiday.holiday_date == work_date,
+                        Holiday.is_active == True
+                    )
+                )
+                h_res = await self.db.execute(h_query)
+                day_holidays = h_res.scalars().all()
+                
+                for h in day_holidays:
+                    is_national = not h.state or len(h.state) == 0 or "All States" in h.state
+                    is_state_match = emp_state and h.state and emp_state in h.state
+                    if is_national or is_state_match:
+                        is_holiday_type = True
+                        break
+
+            # If it's neither an explicit week-off nor a matched holiday, it's not eligible
+            if not is_holiday_type and not is_wo_type:
                 return
 
-            # Check if shift qualifies for comp-off (WO or PH)
-            compoff_eligible_types = ["WO", "PH", "Work On", "Public Holiday"]
-
-            if shift_type not in compoff_eligible_types and shift_code not in compoff_eligible_types:
-                return
-
-            # Check if punch record has both in and out times
+            # 4. Check if punch record has both in and out times
             if not punch_record.punch_in or not punch_record.punch_out:
                 return
 
             # Determine work_type for comp-off request
-            if shift_type in ["PH", "Public Holiday"] or shift_code in ["PH", "Public Holiday"]:
-                work_type = "PUBLIC_HOLIDAY"
-            elif shift_type in ["WO", "Work On"] or shift_code in ["WO", "Work On"]:
+            if is_holiday_type:
+                work_type = "HOLIDAY"
+            elif is_wo_type:
                 work_type = "WORK_ON"
             else:
-                work_type = shift_type.upper().replace(" ", "_")
+                # Should not reach here due to checks above
+                return
 
-            # Call auto_generate_compoff_credit_request
-            compoff_request = await auto_generate_compoff_credit_request(
+            # 5. Call auto_generate_compoff_credit_request
+            await auto_generate_compoff_credit_request(
                 session=self.db,
                 employee_id=employee_id,
                 punch_in=punch_record.punch_in,
@@ -2044,7 +2106,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
         # Try to generate comp-off credit request if applicable (WO/PH shifts)
         await self._try_generate_compoff_for_regularization(
-            request.employee_id, request.regularization_date, punch_record
+            request.employee_id, request.regularization_date, punch_record, request
         )
 
         # Send HR-specific notifications (to employee and all HR managers)

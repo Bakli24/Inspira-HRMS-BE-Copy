@@ -617,10 +617,11 @@ class HrPunchOverrideService:
         client_timezone: str = "Asia/Kolkata",
         reason_code: Optional[RegularizationReason] = None,
     ) -> PunchRecord:
-        """Create or update punch record with override times"""
+        """Create or update punch record with override times and clean up duplicates"""
         import pytz
         from decimal import Decimal
         from datetime import timedelta
+        from sqlalchemy import delete
 
         # Get timezone object for conversion
         try:
@@ -633,13 +634,25 @@ class HrPunchOverrideService:
         reason_val = str(reason_code.value if hasattr(reason_code, 'value') else reason_code)
         is_client_holiday = (reason_val == str(RegularizationReason.CLIENT_HOLIDAY.value))
 
-        # Get existing punch record for the date
+        # Get existing punch record(s) for the date
+        # CONSOLIDATION FIX: Fetch ALL punches to clean up duplicates
         result = await self.db.execute(
             select(PunchRecord)
             .where(and_(PunchRecord.employee_id == employee_id, PunchRecord.date == target_date))
             .order_by(PunchRecord.created_at.desc())
         )
-        punch_record = result.scalars().first()
+        punch_records = result.scalars().all()
+        
+        punch_record = None
+        if punch_records:
+            punch_record = punch_records[0]
+            # If there are multiple records, delete the others to prevent status conflicts
+            if len(punch_records) > 1:
+                other_ids = [p.punch_id for p in punch_records[1:]]
+                await self.db.execute(
+                    delete(PunchRecord).where(PunchRecord.punch_id.in_(other_ids))
+                )
+                print(f"🧹 HR_OVERRIDE: Cleaned up {len(other_ids)} redundant punch records for {target_date}")
 
         # Convert time to timezone-aware datetime (UTC)
         punch_in_dt = None

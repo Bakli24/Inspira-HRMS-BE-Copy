@@ -17,6 +17,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from src.core.config import get_settings
 from src.core.logging_config import get_logger
 from src.services.audit_retention_service import run_daily_maintenance
+from src.services.reminder_service import run_approval_reminders, run_missing_punch_notifications, run_late_punch_reminders
 from src.utils.validators import CommonValidators as validate
 
 logger = get_logger(__name__)
@@ -192,6 +193,33 @@ class SchedulerService:
             trigger=IntervalTrigger(hours=4),
             id="manager_role_assignment",
             name="Manager Role Assignment",
+            replace_existing=True,
+        )
+
+        # Daily pending approval reminders at 9:00 AM UTC
+        self.scheduler.add_job(
+            func=self._run_approval_reminders_job,
+            trigger=CronTrigger(hour=9, minute=0, second=0),
+            id="daily_approval_reminders",
+            name="Daily Pending Approval Reminders",
+            replace_existing=True,
+        )
+
+        # Daily missing punch notifications at 8:30 AM UTC
+        self.scheduler.add_job(
+            func=self._run_missing_punch_notifications_job,
+            trigger=CronTrigger(hour=8, minute=30, second=0),
+            id="daily_missing_punch_notifications",
+            name="Daily Missing Punch Notifications",
+            replace_existing=True,
+        )
+
+        # Late punch reminders every 30 minutes
+        self.scheduler.add_job(
+            func=self._run_late_punch_reminders_job,
+            trigger=IntervalTrigger(minutes=30),
+            id="late_punch_reminders_30min",
+            name="Late Punch Reminders (Every 30 Minutes)",
             replace_existing=True,
         )
 
@@ -376,6 +404,89 @@ class SchedulerService:
 
         except Exception as e:
             logger.error(f"Manager role assignment failed: {e}")
+            raise
+
+    async def _run_approval_reminders_job(self):
+        """Execute daily pending approval reminders"""
+        logger.info("Starting scheduled pending approval reminders")
+
+        try:
+            from src.db.database import get_async_session
+
+            async with get_async_session() as session:
+                result = await run_approval_reminders(session)
+                logger.info(
+                    f"Approval reminders completed: "
+                    f"{result['reminders_sent_emails']} emails sent to "
+                    f"{result['unique_approvers_contacted']} approvers"
+                )
+
+            # Store result for monitoring
+            self._add_to_history(
+                {
+                    "job_id": "daily_approval_reminders",
+                    "timestamp": datetime.utcnow().isoformat(),
+                    "status": "completed",
+                    "result": result,
+                }
+            )
+
+        except Exception as e:
+            logger.error(f"Approval reminders failed: {e}")
+            raise
+
+    async def _run_missing_punch_notifications_job(self):
+        """Execute daily missing punch notifications"""
+        logger.info("Starting scheduled missing punch notifications")
+
+        try:
+            from src.db.database import get_async_session
+
+            async with get_async_session() as session:
+                result = await run_missing_punch_notifications(session)
+                logger.info(
+                    f"Missing punch notifications completed: "
+                    f"{result['notifications_sent']} alerts sent for {result['date_processed']}"
+                )
+
+            # Store result for monitoring
+            self._add_to_history(
+                {
+                    "job_id": "daily_missing_punch_notifications",
+                    "timestamp": datetime.utcnow().isoformat(),
+                    "status": "completed",
+                    "result": result,
+                }
+            )
+
+        except Exception as e:
+            logger.error(f"Missing punch notifications failed: {e}")
+            raise
+
+    async def _run_late_punch_reminders_job(self):
+        """Execute late punch reminders"""
+        logger.debug("Starting scheduled late punch reminders")
+
+        try:
+            from src.db.database import get_async_session
+
+            async with get_async_session() as session:
+                result = await run_late_punch_reminders(session)
+                if result['notifications_sent'] > 0:
+                    logger.info(f"Late punch reminders sent: {result['notifications_sent']}")
+
+            # Store result for monitoring
+            self._add_to_history(
+                {
+                    "job_id": "late_punch_reminders_30min",
+                    "timestamp": datetime.utcnow().isoformat(),
+                    "status": "completed",
+                    "result": result,
+                }
+            )
+
+        except Exception as e:
+            logger.error(f"Late punch reminders failed: {e}")
             raise
 
     def add_job(self, func, trigger, job_id: str, name: str, **kwargs):
