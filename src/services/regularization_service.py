@@ -1208,8 +1208,9 @@ class RegularizationService(BaseService[RegularizationRequest]):
         client_timezone: str = "Asia/Kolkata",
         reason_code: str | RegularizationReason | None = None,
     ) -> PunchRecord:
-        """Create or update punch record with regularized times"""
+        """Create or update punch record with regularized times and clean up duplicates"""
         import pytz
+        from sqlalchemy import delete
 
         # Get timezone object for conversion
         try:
@@ -1217,19 +1218,32 @@ class RegularizationService(BaseService[RegularizationRequest]):
         except Exception:
             # Fallback to IST if invalid timezone
             tz = pytz.timezone("Asia/Kolkata")
-        # Try to get existing punch record
+
+        # Fetch ALL existing punch records for the employee and date
+        # This is critical to avoid multiple punches for the same shift date
         result = await self.db.execute(
             select(PunchRecord)
             .where(and_(PunchRecord.employee_id == employee_id, PunchRecord.date == work_date))
             .order_by(PunchRecord.created_at.desc())
         )
+        punch_records = result.scalars().all()
 
-        punch_record = result.scalars().first()
+        # We will use the latest record if it exists, and delete all others
+        punch_record = None
+        if punch_records:
+            punch_record = punch_records[0]
+            # If there are multiple records, delete the others to prevent status conflicts
+            if len(punch_records) > 1:
+                other_ids = [p.punch_id for p in punch_records[1:]]
+                await self.db.execute(
+                    delete(PunchRecord).where(PunchRecord.punch_id.in_(other_ids))
+                )
+                print(f"🧹 REGULARIZATION: Cleaned up {len(other_ids)} extra punch records for {work_date}")
 
         if punch_record:
             # Update existing record
             if punch_in:
-                # Convert IST to UTC
+                # Convert Local to UTC
                 punch_in_local = tz.localize(datetime.combine(work_date, punch_in))
                 punch_record.punch_in = punch_in_local.astimezone(pytz.UTC)
 
@@ -1239,7 +1253,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 if punch_in and punch_out < punch_in:
                     punch_out_date = work_date + timedelta(days=1)
 
-                # Convert IST to UTC
+                # Convert Local to UTC
                 punch_out_local = tz.localize(datetime.combine(punch_out_date, punch_out))
                 punch_record.punch_out = punch_out_local.astimezone(pytz.UTC)
 
@@ -1264,7 +1278,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
             punch_out_datetime = None
 
             if punch_in:
-                # Convert IST to UTC
+                # Convert Local to UTC
                 punch_in_local = tz.localize(datetime.combine(work_date, punch_in))
                 punch_in_datetime = punch_in_local.astimezone(pytz.UTC)
 
@@ -1273,7 +1287,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 if punch_in and punch_out < punch_in:
                     punch_out_date = work_date + timedelta(days=1)
 
-                # Convert IST to UTC
+                # Convert Local to UTC
                 punch_out_local = tz.localize(datetime.combine(punch_out_date, punch_out))
                 punch_out_datetime = punch_out_local.astimezone(pytz.UTC)
 
