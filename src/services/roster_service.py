@@ -382,10 +382,9 @@ class RosterService(BaseService[RosterSubmission]):
                                 )
                                 shift_uuid = shift_result.scalar_one_or_none()
 
-                            # Always set is_week_off = False - roster data is the source of truth
-                            # Only shift_code determines the actual schedule, not automatic weekend detection
-                            is_week_off = False  # Always False - roster data is authoritative
-                            is_holiday = shift_code in ["Holiday", "PH", "GH", "NH"]
+                            # Determine if this is a week-off or holiday based on shift code
+                            is_week_off = shift_code == "WO"
+                            is_holiday = shift_code in ["Holiday", "PH", "NH", "Public Holiday", "National Holiday"]
 
                             # DISABLED: Week-off config validation - data stored as-is
                             # Special case: if no explicit shift is assigned but it's a configured week-off day,
@@ -524,6 +523,56 @@ class RosterService(BaseService[RosterSubmission]):
                         continue
 
                 await self.db.commit()
+
+                # NEW: Retroactive comp-off generation for WO/Holiday assignments
+                try:
+                    from src.services.compoff_service import auto_generate_compoff_credit_request
+                    from src.models.punch import PunchRecord
+
+                    # Extract unique dates and employee IDs to fetch punches
+                    affected_dates = list(set(e["roster_date"] for e in entries_to_create))
+                    affected_emp_ids = list(set(e["employee_id"] for e in entries_to_create))
+
+                    # Fetch all existing punches for these employees and dates
+                    punch_query = select(PunchRecord).where(
+                        and_(
+                            PunchRecord.employee_id.in_(affected_emp_ids),
+                            PunchRecord.date.in_(affected_dates),
+                            PunchRecord.punch_in.isnot(None),
+                            PunchRecord.punch_out.isnot(None)
+                        )
+                    )
+                    punch_result = await self.db.execute(punch_query)
+                    punches = punch_result.scalars().all()
+                    
+                    # Create a map for O(1) lookup: (emp_id, date) -> punch
+                    punch_map = {(p.employee_id, p.date): p for p in punches}
+
+                    # Check each eligible entry (WO or Holiday)
+                    for entry_data in entries_to_create:
+                        if entry_data["is_week_off"] or entry_data["is_holiday"]:
+                            punch = punch_map.get((entry_data["employee_id"], entry_data["roster_date"]))
+                            if punch:
+                                # Trigger comp-off credit request (auto_generate handles grade and country checks)
+                                work_type = "HOLIDAY" if entry_data["is_holiday"] else "WORK_ON"
+                                await auto_generate_compoff_credit_request(
+                                    session=self.db,
+                                    employee_id=entry_data["employee_id"],
+                                    punch_in=punch.punch_in,
+                                    punch_out=punch.punch_out,
+                                    work_type=work_type,
+                                    source_punch_id=punch.punch_id
+                                )
+                    # Final commit for comp-off requests
+                    await self.db.commit()
+                except Exception as compoff_error:
+                    # Log error but don't fail the roster submission
+                    await self._log_processing_step(
+                        submission.id,
+                        "compoff_trigger_failed",
+                        f"Failed to trigger retroactive comp-offs: {str(compoff_error)}",
+                        "WARNING"
+                    )
 
             # Update submission statistics
             submission.successful_entries = successful_entries

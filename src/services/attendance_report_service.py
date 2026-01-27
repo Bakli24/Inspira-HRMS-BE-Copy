@@ -629,18 +629,16 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
 
         try:
             # Calculate payroll period dates (21st to 20th), now with 1-12 month indexing
+            # Rule: Month M covers (M-1) 21st to (M) 20th
             if month == 1:
                 # January: previous year's Dec 21 to Jan 20
                 start_date = date(year - 1, 12, 21)
                 end_date = date(year, 1, 20)
-            elif month == 12:
-                # December: Dec 21 to next year's Jan 20
-                start_date = date(year, 12, 21)
-                end_date = date(year + 1, 1, 20)
             else:
-                # General case: month X => start on X-21, end on next month-20
-                start_date = date(year, month, 21)
-                end_date = date(year, month + 1, 20)
+                # Other months: previous month's 21st to current month's 20th
+                # e.g. February (2) => Jan 21 to Feb 20
+                start_date = date(year, month - 1, 21)
+                end_date = date(year, month, 20)
 
             # Build base query for employees - include active employees AND those who left during/after this period
             employee_query = select(Employee).where(
@@ -997,7 +995,7 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
             # NEW LOGIC: Check if date is outside employee's tenure
             # If employee hasn't joined yet OR has already left, mark as null
             is_before_joining = emp.date_joined and current_date < emp.date_joined
-            is_after_exit = emp.date_of_exit and current_date > emp.date_of_exit
+            is_after_exit = (emp.date_of_exit and current_date > emp.date_of_exit) or (emp.termination_date and current_date > emp.termination_date) or (not emp.is_active and not emp.date_of_exit and not emp.termination_date)
             
             if is_before_joining or is_after_exit:
                 attendance_data_map[day_key] = None

@@ -1672,4 +1672,346 @@ oneInspira HRMS Team
         },
     )
 
-register_notification_templates()
+    # Approval Reminder Template
+    EmailTemplateService.register_template(
+        "approval_reminder",
+        {
+            "subject": "[No Reply] OneInspira - Action Required: Pending Approvals Reminder",
+            "html_body": """
+        <html>
+        <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <meta name="color-scheme" content="light dark">
+            <style>
+                @media (prefers-color-scheme: dark) {{
+                    .email-container {{ background: #1a1a1a !important; color: #ffffff !important; }}
+                    .email-header {{ background: linear-gradient(135deg, #E52E3D 0%, #FF6B6B 100%) !important; }}
+                    .email-content {{ background: #2d2d2d !important; color: #ffffff !important; }}
+                    .email-table {{ background: #3a3a3a !important; border: 1px solid #555 !important; }}
+                    .email-row {{ border-bottom: 1px solid #555 !important; }}
+                    .email-label {{ color: #cccccc !important; }}
+                    .email-value {{ color: #ffffff !important; }}
+                    .email-tip {{ background: #1e3a5f !important; color: #87ceeb !important; }}
+                    .email-footer {{ background: #2d2d2d !important; border-top: 1px solid #555 !important; color: #cccccc !important; }}
+                }}
+                .oneInspira {{
+                    font-weight: 600;
+                    background: linear-gradient(to right, #E52E3D, #FF6B6B);
+                    -webkit-background-clip: text;
+                    -webkit-text-fill-color: transparent;
+                    background-clip: text;
+                    position: relative;
+                    display: inline-block;
+                }}
+                .oneInspira::after {{
+                    content: '';
+                    position: absolute;
+                    bottom: -2px;
+                    left: 0;
+                    width: 75%;
+                    height: 2px;
+                    background: #FFD700;
+                }}
+            </style>
+        </head>
+        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0;">
+            <div class="email-container" style="max-width: 700px; margin: 0 auto; padding: 20px; background: #ffffff;">
+                <div class="email-header" style="background: linear-gradient(135deg, #E52E3D 0%, #FF6B6B 100%); padding: 20px; border-radius: 10px 10px 0 0; text-align: center;">
+                    <h1 style="color: white; margin: 0; font-size: 24px;">Approval Reminder</h1>
+                    <p style="color: white; margin: 5px 0 0 0; opacity: 0.9;">Action Required: Pending Requests > 5 Days</p>
+                </div>
+                <div class="email-content" style="background: #f8f9fa; padding: 25px; border-radius: 0 0 10px 10px;">
+                    <p style="font-size: 16px;">Hi <strong>{manager_name}</strong>,</p>
+                    <p>This is a reminder that you have pending requests waiting for your decision in the <strong>oneInspira</strong> portal.</p>
+                    
+                    <div class="email-table" style="background: white; padding: 20px; border-radius: 8px; border: 1px solid #dee2e6; margin: 25px 0;">
+                        <h3 style="margin-top: 0; color: #E52E3D; border-bottom: 2px solid #FFD700; padding-bottom: 10px;">Summary</h3>
+                        <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
+                            <tr class="email-row" style="border-bottom: 1px solid #eee;">
+                                <td class="email-label" style="padding: 12px 0; font-weight: bold; color: #555; width: 40%;">📊 Pending Requests:</td>
+                                <td class="email-value" style="padding: 12px 0; color: #E52E3D; font-weight: 600; font-size: 18px;">{pending_count}</td>
+                            </tr>
+                            <tr>
+                                <td class="email-label" style="padding: 12px 0; font-weight: bold; color: #555;">⏳ Aging Threshold:</td>
+                                <td class="email-value" style="padding: 12px 0; color: #333; font-weight: 600;">5+ Days</td>
+                            </tr>
+                        </table>
+                    </div>
+
+                    <div style="text-align: center; margin: 35px 0;">
+                        <a href="https://oneinspira.inspiraenterprise.com/approvals/inbox" style="background: linear-gradient(135deg, #28a745, #20c997); color: white; padding: 15px 30px; text-decoration: none; border-radius: 8px; display: inline-block; font-weight: bold; font-size: 16px; box-shadow: 0 4px 15px rgba(40, 167, 69, 0.3); text-align: center; min-width: 200px;">
+                            Review & Take Action
+                        </a>
+                    </div>
+
+                    <div class="email-tip" style="background: #e7f3ff; padding: 15px; border-radius: 5px; margin: 25px 0;">
+                        <p style="margin: 0; color: #0056b3; font-size: 14px;">
+                            <strong>Tip:</strong> Timely approvals help your team members manage their attendance, leaves, and other workflow tasks effectively.
+                        </p>
+                    </div>
+                </div>
+                <div class="email-footer" style="text-align: center; padding: 20px; background: #f8f9fa; border-top: 1px solid #dee2e6;">
+                    <p style="color: #666; font-size: 14px; margin: 0;">
+                        Best regards,<br>
+                        <strong class="oneInspira">one</strong><strong>Inspira HRMS Team</strong><br>
+                        <em>This is an automated notification. Please do not reply to this email.</em>
+                    </p>
+                    <p style="color: #999; font-size: 12px; margin-top: 10px;">
+                        © 2025 oneInspira Enterprise Solutions. All rights reserved.
+                    </p>
+                </div>
+            </div>
+        </body>
+        </html>
+            """,
+            "text_body": """
+APPROVAL REMINDER - ACTION REQUIRED
+
+Hi {manager_name},
+
+This is a reminder that you have {pending_count} pending request(s) waiting for your approval in the OneInspira portal.
+
+Some of these requests have been pending for more than 5 days. Please review them at your earliest convenience to ensure smooth workflow processing.
+
+View Pending Approvals: https://oneinspira.inspiraenterprise.com/approvals/inbox
+
+Best regards,
+oneInspira HRMS Team
+            """,
+        },
+    )
+
+    # Missing Punch Template
+    EmailTemplateService.register_template(
+        "missing_punch_notification",
+        {
+            "subject": "[No Reply] OneInspira - ALERT: Missing Punch Record for {date}",
+            "html_body": """
+        <html>
+        <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <meta name="color-scheme" content="light dark">
+            <style>
+                @media (prefers-color-scheme: dark) {{
+                    .email-container {{ background: #1a1a1a !important; color: #ffffff !important; }}
+                    .email-header {{ background: linear-gradient(135deg, #E52E3D 0%, #FF6B6B 100%) !important; }}
+                    .email-content {{ background: #2d2d2d !important; color: #ffffff !important; }}
+                    .email-table {{ background: #3a3a3a !important; border: 1px solid #555 !important; }}
+                    .email-row {{ border-bottom: 1px solid #555 !important; }}
+                    .email-label {{ color: #cccccc !important; }}
+                    .email-value {{ color: #ffffff !important; }}
+                    .email-tip {{ background: #1e3a5f !important; color: #87ceeb !important; }}
+                    .email-footer {{ background: #2d2d2d !important; border-top: 1px solid #555 !important; color: #cccccc !important; }}
+                }}
+                .oneInspira {{
+                    font-weight: 600;
+                    background: linear-gradient(to right, #E52E3D, #FF6B6B);
+                    -webkit-background-clip: text;
+                    -webkit-text-fill-color: transparent;
+                    background-clip: text;
+                    position: relative;
+                    display: inline-block;
+                }}
+                .oneInspira::after {{
+                    content: '';
+                    position: absolute;
+                    bottom: -2px;
+                    left: 0;
+                    width: 75%;
+                    height: 2px;
+                    background: #FFD700;
+                }}
+            </style>
+        </head>
+        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0;">
+            <div class="email-container" style="max-width: 700px; margin: 0 auto; padding: 20px; background: #ffffff;">
+                <div class="email-header" style="background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%); padding: 20px; border-radius: 10px 10px 0 0; text-align: center;">
+                    <h1 style="color: white; margin: 0; font-size: 24px;">Attendance Alert</h1>
+                    <p style="color: white; margin: 5px 0 0 0; opacity: 0.9;">Missing Punch Recorded</p>
+                </div>
+                <div class="email-content" style="background: #f8f9fa; padding: 25px; border-radius: 0 0 10px 10px;">
+                    <p style="font-size: 16px;">Hi <strong>{employee_name}</strong>,</p>
+                    <p>Our records show that you were scheduled for a shift on <strong>{date}</strong>, but no punch-in or punch-out events were recorded.</p>
+                    
+                    <div class="email-table" style="background: white; padding: 20px; border-radius: 8px; border: 1px solid #dee2e6; margin: 25px 0;">
+                        <h3 style="margin-top: 0; color: #1e3c72; border-bottom: 2px solid #FFD700; padding-bottom: 10px;">Shift Details</h3>
+                        <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
+                            <tr class="email-row" style="border-bottom: 1px solid #eee;">
+                                <td class="email-label" style="padding: 12px 0; font-weight: bold; color: #555; width: 40%;">📅 Date:</td>
+                                <td class="email-value" style="padding: 12px 0; color: #333; font-weight: bold;">{date}</td>
+                            </tr>
+                            <tr class="email-row" style="border-bottom: 1px solid #eee;">
+                                <td class="email-label" style="padding: 12px 0; font-weight: bold; color: #555;">⏰ Assigned Shift:</td>
+                                <td class="email-value" style="padding: 12px 0; color: #333;">{shift_name} ({shift_time})</td>
+                            </tr>
+                            <tr>
+                                <td class="email-label" style="padding: 12px 0; font-weight: bold; color: #555;">📌 Status:</td>
+                                <td class="email-value" style="padding: 12px 0; color: #d9534f; font-weight: bold;">MISSING PUNCH</td>
+                            </tr>
+                        </table>
+                    </div>
+
+                    <div style="text-align: center; margin: 35px 0;">
+                        <a href="https://oneinspira.inspiraenterprise.com/attendance/regularization" style="background: linear-gradient(135deg, #1e3c72, #2a5298); color: white; padding: 15px 30px; text-decoration: none; border-radius: 8px; display: inline-block; font-weight: bold; font-size: 16px; box-shadow: 0 4px 15px rgba(30, 60, 114, 0.3); text-align: center; min-width: 200px;">
+                            Regularize Now
+                        </a>
+                    </div>
+
+                    <div class="email-tip" style="background: #fff3cd; padding: 15px; border-radius: 5px; margin: 25px 0;">
+                        <p style="margin: 0; color: #856404; font-size: 14px;">
+                            <strong>Note:</strong> If you did work on this day, please submit a regularization request immediately to avoid being marked as absent. If you were on leave, please ensure your leave request is submitted and approved.
+                        </p>
+                    </div>
+                </div>
+                <div class="email-footer" style="text-align: center; padding: 20px; background: #f8f9fa; border-top: 1px solid #dee2e6;">
+                    <p style="color: #666; font-size: 14px; margin: 0;">
+                        Best regards,<br>
+                        <strong class="oneInspira">one</strong><strong>Inspira HRMS Team</strong><br>
+                        <em>This is an automated notification. Please do not reply to this email.</em>
+                    </p>
+                    <p style="color: #999; font-size: 12px; margin-top: 10px;">
+                        © 2025 oneInspira Enterprise Solutions. All rights reserved.
+                    </p>
+                </div>
+            </div>
+        </body>
+        </html>
+            """,
+            "text_body": """
+MISSING PUNCH ALERT - OneInspira
+
+Hi {employee_name},
+
+Our records show that you were scheduled for a shift on {date}, but no punch events were recorded.
+
+Shift: {shift_name} ({shift_time})
+Status: MISSING PUNCH
+
+If you worked on this day, please regularize your attendance immediately: 
+https://oneinspira.inspiraenterprise.com/attendance/regularization
+
+Best regards,
+oneInspira HRMS Team
+            """,
+        },
+    )
+
+    # Late Punch In Reminder Template
+    EmailTemplateService.register_template(
+        "late_punch_reminder",
+        {
+            "subject": "[No Reply] OneInspira - REMINDER: Please Record Your Punch In",
+            "html_body": """
+        <html>
+        <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <meta name="color-scheme" content="light dark">
+            <style>
+                @media (prefers-color-scheme: dark) {{
+                    .email-container {{ background: #1a1a1a !important; color: #ffffff !important; }}
+                    .email-header {{ background: linear-gradient(135deg, #f0ad4e 0%, #eea236 100%) !important; }}
+                    .email-content {{ background: #2d2d2d !important; color: #ffffff !important; }}
+                    .email-table {{ background: #3a3a3a !important; border: 1px solid #555 !important; }}
+                    .email-row {{ border-bottom: 1px solid #555 !important; }}
+                    .email-label {{ color: #cccccc !important; }}
+                    .email-value {{ color: #ffffff !important; }}
+                    .email-footer {{ background: #2d2d2d !important; border-top: 1px solid #555 !important; color: #cccccc !important; }}
+                }}
+                .oneInspira {{
+                    font-weight: 600;
+                    background: linear-gradient(to right, #E52E3D, #FF6B6B);
+                    -webkit-background-clip: text;
+                    -webkit-text-fill-color: transparent;
+                    background-clip: text;
+                    position: relative;
+                    display: inline-block;
+                }}
+                .oneInspira::after {{
+                    content: '';
+                    position: absolute;
+                    bottom: -2px;
+                    left: 0;
+                    width: 75%;
+                    height: 2px;
+                    background: #FFD700;
+                }}
+            </style>
+        </head>
+        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0;">
+            <div class="email-container" style="max-width: 700px; margin: 0 auto; padding: 20px; background: #ffffff;">
+                <div class="email-header" style="background: linear-gradient(135deg, #f0ad4e 0%, #eea236 100%); padding: 20px; border-radius: 10px 10px 0 0; text-align: center;">
+                    <h1 style="color: white; margin: 0; font-size: 24px;">Punch In Reminder</h1>
+                    <p style="color: white; margin: 5px 0 0 0; opacity: 0.9;">Scheduled Shift Started > 1 Hour Ago</p>
+                </div>
+                <div class="email-content" style="background: #f8f9fa; padding: 25px; border-radius: 0 0 10px 10px;">
+                    <p style="font-size: 16px;">Hi <strong>{employee_name}</strong>,</p>
+                    <p>Our records show that your scheduled shift <strong>{shift_name}</strong> has started, but no punch-in has been recorded yet.</p>
+                    
+                    <div class="email-table" style="background: white; padding: 20px; border-radius: 8px; border: 1px solid #dee2e6; margin: 25px 0;">
+                        <h3 style="margin-top: 0; color: #8a6d3b; border-bottom: 2px solid #FFD700; padding-bottom: 10px;">Shift Details</h3>
+                        <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
+                            <tr class="email-row" style="border-bottom: 1px solid #eee;">
+                                <td class="email-label" style="padding: 12px 0; font-weight: bold; color: #555; width: 40%;">📅 Date:</td>
+                                <td class="email-value" style="padding: 12px 0; color: #333; font-weight: bold;">{date}</td>
+                            </tr>
+                            <tr class="email-row" style="border-bottom: 1px solid #eee;">
+                                <td class="email-label" style="padding: 12px 0; font-weight: bold; color: #555;">⏰ Scheduled Start:</td>
+                                <td class="email-value" style="padding: 12px 0; color: #333;">{shift_start_time}</td>
+                            </tr>
+                            <tr>
+                                <td class="email-label" style="padding: 12px 0; font-weight: bold; color: #555;">🕒 Current Time:</td>
+                                <td class="email-value" style="padding: 12px 0; color: #d9534f; font-weight: bold;">{current_time}</td>
+                            </tr>
+                        </table>
+                    </div>
+
+                    <div style="text-align: center; margin: 35px 0;">
+                        <a href="https://oneinspira.inspiraenterprise.com/home" style="background: linear-gradient(135deg, #f0ad4e, #eea236); color: white; padding: 15px 30px; text-decoration: none; border-radius: 8px; display: inline-block; font-weight: bold; font-size: 16px; box-shadow: 0 4px 15px rgba(240, 173, 78, 0.3); text-align: center; min-width: 200px;">
+                            Punch In Now
+                        </a>
+                    </div>
+
+                    <div class="email-tip" style="background: #fcf8e3; padding: 15px; border-radius: 5px; margin: 25px 0;">
+                        <p style="margin: 0; color: #8a6d3b; font-size: 14px;">
+                            <strong>Note:</strong> Timely punch-ins ensure accurate attendance and payroll processing. If you are facing any technical issues with the portal, please inform your manager or HR team immediately.
+                        </p>
+                    </div>
+                </div>
+                <div class="email-footer" style="text-align: center; padding: 20px; background: #f8f9fa; border-top: 1px solid #dee2e6;">
+                    <p style="color: #666; font-size: 14px; margin: 0;">
+                        Best regards,<br>
+                        <strong class="oneInspira">one</strong><strong>Inspira HRMS Team</strong><br>
+                        <em>This is an automated notification. Please do not reply to this email.</em>
+                    </p>
+                    <p style="color: #999; font-size: 12px; margin-top: 10px;">
+                        © 2025 oneInspira Enterprise Solutions. All rights reserved.
+                    </p>
+                </div>
+            </div>
+        </body>
+        </html>
+            """,
+            "text_body": """
+PUNCH IN REMINDER - OneInspira
+
+Hi {employee_name},
+
+Our records show that your scheduled shift {shift_name} has started, but no punch-in has been recorded yet.
+
+Scheduled Start: {shift_start_time}
+Current Time: {current_time}
+
+To avoid attendance issues, please punch in as soon as possible: 
+https://oneinspira.inspiraenterprise.com/home
+
+Best regards,
+oneInspira HRMS Team
+            """,
+        },
+    )
+
+    register_notification_templates()
+    register_workflow_templates()

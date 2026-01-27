@@ -404,8 +404,8 @@ def calculate_attendance_status(
     2. PUBLIC_HOLIDAY/NATIONAL_HOLIDAY/WEEK_OFF: Special roster shifts take precedence over leave
     3. LEAVE: User has approved leave (only on regular working days)
     4. PUNCHED_IN: Only punch in, no punch out
-    5. PRESENT: Complete punch in/out with >= 7 hours
-    6. HALF_DAY: Complete punch in/out with 4-6.99 hours
+    5. PRESENT: Complete punch in/out with >= 8 hours
+    6. HALF_DAY: Complete punch in/out with 4-7.99 hours
     7. ABSENT: Complete punch in/out with < 4 hours (on regular working days) OR no punch in
 
     Args:
@@ -478,9 +478,9 @@ def calculate_attendance_status(
                 return "WF"
 
         # Regular status
-        if total_hours >= 7.0:
+        if total_hours >= 8.0:
             return "PRESENT"
-        elif 4.0 <= total_hours < 7.0:
+        elif 4.0 <= total_hours < 8.0:
             return "HALF_DAY"
         else:  # < 4 hours
             # If working on WO/PH/GH/NH with <4 hours, keep the day type status
@@ -1729,7 +1729,7 @@ async def get_attendance_history(
     holidays_dict = {h.holiday_date: h for h in holiday_result.scalars().all()}
 
     # Get all unique dates from BOTH roster entries AND punch records
-    all_dates = set(roster_entries.keys()) | set(punch_records_dict.keys())
+    all_dates = set(roster_entries.keys()) | set(punch_records_dict.keys()) | set(holidays_dict.keys()) | set(holidays_dict.keys())
     all_dates = sorted(all_dates, reverse=True)
 
     # Calculate total count before pagination
@@ -1742,6 +1742,12 @@ async def get_attendance_history(
     # Convert to attendance records format
     attendance_records = []
     for attendance_date in paginated_dates:
+        # Check if date is outside employee tenure
+        is_before_joining = current_user.date_joined and attendance_date < current_user.date_joined
+        is_after_exit = (current_user.date_of_exit and attendance_date > current_user.date_of_exit) or (current_user.termination_date and attendance_date > current_user.termination_date) or (not current_user.is_active and not current_user.date_of_exit and not current_user.termination_date)
+        if is_before_joining or is_after_exit:
+            continue
+
         # Get roster entry and punch record for this date
         roster_entry = roster_entries.get(attendance_date)
         punch_record = punch_records_dict.get(attendance_date)
@@ -1786,9 +1792,11 @@ async def get_attendance_history(
             )
         else:
             # No punch record - determine status from roster/leave only
-            # Priority: WO/PH/GH takes precedence over leave (can't take leave on non-working days)
+            # Priority: WO/NH/PH/GH takes precedence over leave (can't take leave on non-working days)
             if roster_shift_code == "PH":
                 attendance_status = "PUBLIC_HOLIDAY"
+            elif roster_shift_code == "NH":
+                attendance_status = "NATIONAL_HOLIDAY"
             elif roster_shift_code == "GH":
                 attendance_status = "GENERAL_HOLIDAY"
             elif roster_shift_code == "WO":
@@ -2522,7 +2530,7 @@ async def get_employee_attendance_history(
     holidays_dict = {h.holiday_date: h for h in holiday_result.scalars().all()}
 
     # Get all unique dates from BOTH roster entries AND punch records
-    all_dates = set(roster_entries.keys()) | set(punch_records_dict.keys())
+    all_dates = set(roster_entries.keys()) | set(punch_records_dict.keys()) | set(holidays_dict.keys()) | set(holidays_dict.keys())
     all_dates = sorted(all_dates, reverse=True)
 
     # Update total count to reflect all dates (roster + punch)
@@ -2534,6 +2542,12 @@ async def get_employee_attendance_history(
     # Convert to attendance records format
     attendance_records = []
     for attendance_date in paginated_dates:
+        # Check if date is outside employee tenure
+        is_before_joining = employee.date_joined and attendance_date < employee.date_joined
+        is_after_exit = (employee.date_of_exit and attendance_date > employee.date_of_exit) or (employee.termination_date and attendance_date > employee.termination_date) or (not employee.is_active and not employee.date_of_exit and not employee.termination_date)
+        if is_before_joining or is_after_exit:
+            continue
+
         # Get roster entry and punch record for this date
         roster_entry = roster_entries.get(attendance_date)
         punch_record = punch_records_dict.get(attendance_date)
@@ -2579,9 +2593,11 @@ async def get_employee_attendance_history(
             )
         else:
             # No punch record - determine status from roster/leave only
-            # Priority: WO/PH/GH takes precedence over leave (can't take leave on non-working days)
+            # Priority: WO/NH/PH/GH takes precedence over leave (can't take leave on non-working days)
             if roster_shift_code == "PH":
                 attendance_status = "PUBLIC_HOLIDAY"
+            elif roster_shift_code == "NH":
+                attendance_status = "NATIONAL_HOLIDAY"
             elif roster_shift_code == "GH":
                 attendance_status = "GENERAL_HOLIDAY"
             elif roster_shift_code == "WO":
