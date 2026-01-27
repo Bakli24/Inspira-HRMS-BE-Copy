@@ -199,7 +199,15 @@ class AttendanceProcessingService(BaseService[AttendanceRecord]):
         # Determine based on hours worked
         if total_hours >= Decimal("8.0"):
             # Check if late or early out
+            # LOGIC IMPROVEMENT: Prioritize REGULARIZED punches or ignore flags if any record is REGULARIZED
+            has_regularized = any(record.punch_status == "REGULARIZED" for record in punch_records)
+            
             for record in punch_records:
+                # If the day has a REGULARIZED punch, we ignore 'is_late'/'is_early_out' from other 'VALID' (natural) punches
+                # because they are likely incorrect (hence why regularization was needed)
+                if has_regularized and record.punch_status != "REGULARIZED":
+                    continue
+                    
                 if record.is_late:
                     return "LATE"
                 if record.is_early_out:
