@@ -1012,14 +1012,14 @@ class AttendanceReportService(BaseService[AttendanceRecord]):
                     is_comp_off = True
                     break
 
-            # Check roster entry for comp off mapping
+            # Check roster entry for comp off mapping (EXACT MATCH to prevent false positives like "UCO")
             if not is_comp_off and current_date in employee_rosters:
                 roster_entry = employee_rosters[current_date]
-                if roster_entry.shift_code and any(
-                    co in roster_entry.shift_code.upper()
-                    for co in ["CO", "COMP OFF", "COMPOFF", "COMP-OFF"]
-                ):
-                    is_comp_off = True
+                if roster_entry.shift_code:
+                    shift_upper = roster_entry.shift_code.upper().strip()
+                    # Use exact matching to avoid matching "UCO" as "CO"
+                    if shift_upper in ["CO", "COMP OFF", "COMPOFF", "COMP-OFF"]:
+                        is_comp_off = True
 
             if is_comp_off:
                 attendance_data_map[day_key] = "CO"
