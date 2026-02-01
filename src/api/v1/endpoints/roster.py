@@ -15,6 +15,8 @@ from src.models.leave import Holiday, HolidayType
 from src.models.location import Location
 from src.models.roster import RosterStatus
 from src.models.shift import Shift
+from src.models.delegation import Delegation
+from src.core.enums import ModuleEnum
 from src.schemas.roster_schemas import (  # Enhanced schemas; Override schemas
     RosterConflictCheckRequest,
     RosterConflictCheckResponse,
@@ -59,9 +61,58 @@ async def test_roster_endpoint():
             "/roster/validate",
             "/roster/map-shifts",
             "/roster/validation-schema",
+            "/roster/holidays",
         ],
     }
     return APIResponse.success(data=test_data, message="Roster endpoint is accessible")
+
+
+async def check_roster_permission(
+    current_user: Employee, db: AsyncSession
+) -> bool:
+    """
+    Check if user has permission to manage rosters.
+    Includes SHIFT module delegation check.
+    """
+    if current_user.is_hr or current_user.is_manager or current_user.is_admin:
+        return True
+    
+    # Check for active SHIFT delegation
+    current_time = datetime.utcnow()
+    delegation_query = select(Delegation.id).where(
+        and_(
+            Delegation.delegate_id == current_user.id,
+            Delegation.module == ModuleEnum.SHIFT,
+            Delegation.is_active == True,
+            Delegation.start_date <= current_time,
+            or_(
+                Delegation.end_date.is_(None),
+                Delegation.end_date >= current_time
+            )
+        )
+    )
+    result = await db.execute(delegation_query)
+    return result.scalar_one_or_none() is not None
+
+
+async def is_delegate_for(delegate_id: UUID, delegator_id: UUID, db: AsyncSession) -> bool:
+    """Check if delegate_id is an active delegate for delegator_id for SHIFT module"""
+    current_time = datetime.utcnow()
+    query = select(Delegation.id).where(
+        and_(
+            Delegation.delegate_id == delegate_id,
+            Delegation.delegator_id == delegator_id,
+            Delegation.module == ModuleEnum.SHIFT,
+            Delegation.is_active == True,
+            Delegation.start_date <= current_time,
+            or_(
+                Delegation.end_date.is_(None),
+                Delegation.end_date >= current_time
+            )
+        )
+    )
+    result = await db.execute(query)
+    return result.scalar_one_or_none() is not None
 
 
 @router.post("/validate", response_model=RosterValidationResponse)
@@ -80,11 +131,11 @@ async def validate_roster_data(
     4. Returns detailed validation results with recommendations
     """
 
-    # Check user permissions (HR or Manager only)
-    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
+    # Check user permissions (HR, Admin, Manager, or Delegate)
+    if not await check_roster_permission(current_user, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied. This feature requires HR or Manager permissions.",
+            detail="Access denied. This feature requires HR, Manager, or delegated permissions.",
         )
 
     validation_errors = []
@@ -93,6 +144,7 @@ async def validate_roster_data(
     total_rows = len(request.roster_data)
 
     # Access Control: Validate manager access to employees in roster data
+    service = RosterService(db)
     # Extract unique employee IDs from roster data
     employee_ids_in_roster = list(set(
         row.get("EMP_ID", "").strip()
@@ -100,50 +152,22 @@ async def validate_roster_data(
         if row.get("EMP_ID", "").strip()
     ))
 
-    # Validate manager access if not HR/Admin
-    if not (current_user.is_hr or current_user.is_admin):
-        # Get all direct reportees for this manager
-        if current_user.is_manager:
-            direct_reportees_result = await db.execute(
-                select(Employee.employee_id).where(
-                    and_(
-                        Employee.manager_l1_id == current_user.id,
-                        Employee.is_active == True
-                    )
-                )
-            )
-            manager_reportee_ids = set(direct_reportees_result.scalars().all())
+    # Validate manager access
+    is_valid_access, error_msg, invalid_ids = await service._validate_manager_access_to_employees(
+        current_user, employee_ids_in_roster
+    )
 
-            # Check which employee IDs are not in manager's direct reports
-            invalid_employee_ids = [
-                emp_id for emp_id in employee_ids_in_roster
-                if emp_id not in manager_reportee_ids
-            ]
-
-            if invalid_employee_ids:
-                validation_errors.append(
-                    ValidationError(
-                        row_number=0,
-                        field="manager_access",
-                        error=f"Access denied. Managers can only manage rosters for their direct reportees. Invalid employees: {', '.join(invalid_employee_ids)}",
-                        current_value=None,
-                        suggested_value="Remove employees that are not your direct reportees from the roster",
-                    )
-                )
-                recommendations.append(
-                    f"As a manager, you can only upload rosters for your direct reportees. Please remove these employees: {', '.join(invalid_employee_ids)}"
-                )
-        else:
-            # Regular employees cannot manage rosters for others
-            validation_errors.append(
-                ValidationError(
-                    row_number=0,
-                    field="user_permissions",
-                    error="Access denied. You do not have permission to manage rosters for other employees.",
-                    current_value=None,
-                    suggested_value="Contact HR or your manager to upload rosters",
-                )
+    if not is_valid_access:
+        validation_errors.append(
+            ValidationError(
+                row_number=0,
+                field="manager_access",
+                error=error_msg,
+                current_value=None,
+                suggested_value="Remove employees that are not in your management scope from the roster",
             )
+        )
+        recommendations.append(error_msg)
 
     # Get all existing employee IDs for batch validation
     employee_result = await db.execute(
@@ -246,7 +270,17 @@ async def validate_roster_data(
                     empty_shift_fields.append(field_name)
                 else:
                     shift_code = str(shift_value).strip()
-                    if shift_code and shift_code not in valid_shift_codes and shift_code not in ["WO", "Holiday", "PH", "GH", "NH"]:
+                    
+                    # Check for restricted holiday codes
+                    if shift_code in ["PH", "GH", "NH", "Holiday"]:
+                        shift_errors.append(
+                            f"Cannot use holiday code '{shift_code}' in {field_name}. Holidays are managed centrally. Use a shift code instead."
+                        )
+                        invalid_shifts.add(shift_code)
+                        continue  # Skip further validation for this field
+                    
+                    # Validate against allowed shift codes (only WO is allowed as special code)
+                    if shift_code and shift_code not in valid_shift_codes and shift_code not in ["WO"]:
                         shift_errors.append(f"Invalid shift code '{shift_code}' in {field_name}")
                         invalid_shifts.add(shift_code)
 
@@ -259,10 +293,11 @@ async def validate_roster_data(
 
         if shift_errors:
             row_errors.extend(shift_errors)
-            # Add specific recommendation for invalid shifts
-            if invalid_shifts:
+            # Add specific recommendation for invalid shifts (excluding holiday codes which have their own message)
+            non_holiday_invalid_shifts = invalid_shifts - {"PH", "GH", "NH", "Holiday"}
+            if non_holiday_invalid_shifts:
                 recommendations.append(
-                    f"Invalid shift codes found: {', '.join(invalid_shifts)}. Valid codes are: {', '.join(sorted([s for s in valid_shift_codes if s]))}"
+                    f"Invalid shift codes found: {', '.join(non_holiday_invalid_shifts)}. Valid codes are: {', '.join(sorted([s for s in valid_shift_codes if s]))}"
                 )
 
         # Add row errors to main error list
@@ -401,11 +436,11 @@ async def check_roster_conflicts(
     - Summary statistics of conflicts
     """
 
-    # Check user permissions (HR or Manager only)
-    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
+    # Check user permissions
+    if not await check_roster_permission(current_user, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied. This feature requires HR or Manager permissions.",
+            detail="Access denied. This feature requires HR, Manager, or delegated permissions.",
         )
 
     try:
@@ -447,7 +482,7 @@ async def submit_roster(
     """
 
     # Check user permissions
-    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
+    if not await check_roster_permission(current_user, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied. This feature requires HR or Manager permissions.",
@@ -593,7 +628,7 @@ async def submit_roster_with_file(
     This endpoint processes the validated roster data and saves the original Excel file.
     """
     # Check user permissions
-    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
+    if not await check_roster_permission(current_user, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied. This feature requires HR or Manager permissions.",
@@ -696,7 +731,7 @@ async def map_roster_shifts(
     """
 
     # Check user permissions
-    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
+    if not await check_roster_permission(current_user, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied. This feature requires HR or Manager permissions.",
@@ -746,7 +781,7 @@ async def get_validation_schema(
     """
 
     # Check user permissions
-    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
+    if not await check_roster_permission(current_user, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied. This feature requires HR or Manager permissions.",
@@ -829,7 +864,7 @@ async def get_holidays_for_roster(
         # Explicit location requested (usually by Admin/Manager)
         loc_res = await db.execute(select(Location.state).where(Location.id == location_id))
         query_state = loc_res.scalar_one_or_none()
-    elif not (current_user.is_hr or current_user.is_admin or current_user.is_manager):
+    elif not await check_roster_permission(current_user, db):
         # Regular user: Determine state from profile (Work > Base)
         target_loc_id = current_user.work_location_id or current_user.base_location_id
         if target_loc_id:
@@ -954,7 +989,7 @@ async def validate_roster_override(
     """
 
     # Check user permissions (HR or Manager only)
-    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
+    if not await check_roster_permission(current_user, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied. Roster override requires HR or Manager permissions.",
@@ -1114,7 +1149,7 @@ async def confirm_roster_override(
     """
 
     # Check user permissions (HR or Manager only)
-    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
+    if not await check_roster_permission(current_user, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied. Roster override requires HR or Manager permissions.",
@@ -1188,7 +1223,7 @@ async def get_roster_submissions(
     """
 
     # Check user permissions
-    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
+    if not await check_roster_permission(current_user, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied. This feature requires Manager or HR permissions.",
@@ -1264,7 +1299,7 @@ async def get_roster_submission(
     """Get specific roster submission details."""
 
     # Check user permissions
-    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
+    if not await check_roster_permission(current_user, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied. This feature requires Manager or HR permissions.",
@@ -1278,12 +1313,12 @@ async def get_roster_submission(
             status_code=status.HTTP_404_NOT_FOUND, detail="Roster submission not found"
         )
 
-    # Access control: non-HR users can only see their own submissions
+    # Access control: non-HR users can only see their own submissions or delegated ones
     if not (current_user.is_hr or current_user.is_admin):
-        if submission.submitted_by_id != current_user.id:
+        if submission.submitted_by_id != current_user.id and not await is_delegate_for(current_user.id, submission.submitted_by_id, db):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied. You can only view your own submissions.",
+                detail="Access denied. You can only view your own or delegated submissions.",
             )
 
     return RosterSubmissionResponse(
@@ -1335,7 +1370,7 @@ async def get_roster_entries(
     """Get roster entries with filtering."""
 
     # Check user permissions
-    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
+    if not await check_roster_permission(current_user, db):
         # Regular employees can only see their own entries
         if employee_id and UUID(employee_id) != current_user.id:
             raise HTTPException(
@@ -1407,7 +1442,7 @@ async def get_roster_statistics(
     """Get roster statistics for dashboard."""
 
     # Check user permissions
-    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
+    if not await check_roster_permission(current_user, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied. This feature requires Manager or HR permissions.",
@@ -1435,7 +1470,7 @@ async def get_employee_current_shift(
 
     # Access control: employees can only see their own shifts
     # HR and managers can see any employee's shifts
-    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
+    if not await check_roster_permission(current_user, db):
         if employee_uuid != current_user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -1499,7 +1534,7 @@ async def get_roster_submission_entries(
     """
 
     # Check user permissions
-    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
+    if not await check_roster_permission(current_user, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied. This feature requires Manager or HR permissions.",
@@ -1514,12 +1549,12 @@ async def get_roster_submission_entries(
             status_code=status.HTTP_404_NOT_FOUND, detail="Roster submission not found"
         )
 
-    # Access control: non-HR users can only see their own submissions
+    # Access control: non-HR users can only see their own submissions or delegated ones
     if not (current_user.is_hr or current_user.is_admin):
-        if submission.submitted_by_id != current_user.id:
+        if submission.submitted_by_id != current_user.id and not await is_delegate_for(current_user.id, submission.submitted_by_id, db):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied. You can only view entries for your own submissions.",
+                detail="Access denied. You can only view entries for your own or delegated submissions.",
             )
 
     # Get entries for this submission
@@ -1582,7 +1617,7 @@ async def update_roster_submission_entries(
     """
 
     # Check user permissions
-    if not (current_user.is_hr or current_user.is_manager or current_user.is_admin):
+    if not await check_roster_permission(current_user, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied. This feature requires Manager or HR permissions.",
@@ -1597,12 +1632,12 @@ async def update_roster_submission_entries(
             status_code=status.HTTP_404_NOT_FOUND, detail="Roster submission not found"
         )
 
-    # Access control: non-HR users can only edit their own submissions
+    # Access control: non-HR users can only edit their own submissions or delegated ones
     if not (current_user.is_hr or current_user.is_admin):
-        if submission.submitted_by_id != current_user.id:
+        if submission.submitted_by_id != current_user.id and not await is_delegate_for(current_user.id, submission.submitted_by_id, db):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied. You can only edit your own submissions.",
+                detail="Access denied. You can only edit your own or delegated submissions.",
             )
 
     try:

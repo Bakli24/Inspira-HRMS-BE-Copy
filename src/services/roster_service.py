@@ -100,9 +100,31 @@ class RosterService(BaseService[RosterSubmission]):
         # Apply filters
         conditions = [RosterSubmission.is_active == True]
 
-        # Access control: non-HR users can only see their own submissions
+        # Access control: non-HR users can only see their own submissions or delegated ones
         if not is_hr_or_admin and current_user_id:
-            conditions.append(RosterSubmission.submitted_by_id == current_user_id)
+            from src.models.delegation import Delegation
+            from src.core.enums import ModuleEnum
+            current_time = datetime.utcnow()
+            
+            delegator_subquery = select(Delegation.delegator_id).where(
+                and_(
+                    Delegation.delegate_id == current_user_id,
+                    Delegation.module == ModuleEnum.SHIFT,
+                    Delegation.is_active == True,
+                    Delegation.start_date <= current_time,
+                    or_(
+                        Delegation.end_date.is_(None),
+                        Delegation.end_date >= current_time
+                    )
+                )
+            )
+            
+            conditions.append(
+                or_(
+                    RosterSubmission.submitted_by_id == current_user_id,
+                    RosterSubmission.submitted_by_id.in_(delegator_subquery)
+                )
+            )
 
         if query_params.status:
             conditions.append(RosterSubmission.status == query_params.status)
@@ -686,14 +708,34 @@ class RosterService(BaseService[RosterSubmission]):
         # Apply filters
         conditions = []
 
-        # Access control: non-HR users can only see entries from their submissions or their own entries
+        # Access control: non-HR users can only see entries from their submissions or their own entries or delegated ones
         if not is_hr_or_admin and current_user_id:
+            from src.models.delegation import Delegation
+            from src.core.enums import ModuleEnum
+            current_time = datetime.utcnow()
+            
+            delegator_subquery = select(Delegation.delegator_id).where(
+                and_(
+                    Delegation.delegate_id == current_user_id,
+                    Delegation.module == ModuleEnum.SHIFT,
+                    Delegation.is_active == True,
+                    Delegation.start_date <= current_time,
+                    or_(
+                        Delegation.end_date.is_(None),
+                        Delegation.end_date >= current_time
+                    )
+                )
+            )
+            
             conditions.append(
                 or_(
                     RosterEntry.employee_id == current_user_id,
                     RosterEntry.roster_submission.has(
-                        RosterSubmission.submitted_by_id == current_user_id
-                    ),
+                        or_(
+                            RosterSubmission.submitted_by_id == current_user_id,
+                            RosterSubmission.submitted_by_id.in_(delegator_subquery)
+                        )
+                    )
                 )
             )
 
@@ -939,14 +981,34 @@ class RosterService(BaseService[RosterSubmission]):
         if current_user.is_hr or current_user.is_admin:
             return True, "", []
 
-        # For managers, check if all employees are their direct reportees
-        if current_user.is_manager:
+        # For non-HR/Admin, check if they are a manager or a delegate
+        if True:  # We check for both manager and delegate status below
             try:
-                # Get all direct reportees for this manager
+                # Support delegation for SHIFT module
+                from src.models.delegation import Delegation
+                from src.core.enums import ModuleEnum
+                current_time = datetime.utcnow()
+                delegator_ids_query = select(Delegation.delegator_id).where(
+                    and_(
+                        Delegation.delegate_id == current_user.id,
+                        Delegation.module == ModuleEnum.SHIFT,
+                        Delegation.is_active == True,
+                        Delegation.start_date <= current_time,
+                        or_(
+                            Delegation.end_date.is_(None),
+                            Delegation.end_date >= current_time
+                        )
+                    )
+                )
+
+                # Get all direct reportees for this manager PLUS reportees of their delegators
                 direct_reportees_result = await self.db.execute(
                     select(Employee.employee_id).where(
                         and_(
-                            Employee.manager_l1_id == current_user.id,
+                            or_(
+                                Employee.manager_l1_id == current_user.id,
+                                Employee.manager_l1_id.in_(delegator_ids_query)
+                            ),
                             Employee.is_active == True
                         )
                     )
@@ -960,7 +1022,7 @@ class RosterService(BaseService[RosterSubmission]):
                 ]
 
                 if invalid_employee_ids:
-                    return False, f"Access denied. Managers can only manage rosters for their direct reportees. Invalid employees: {', '.join(invalid_employee_ids)}", invalid_employee_ids
+                    return False, f"Access denied. You can only manage rosters for your direct reportees or employees delegated to you. Invalid employees: {', '.join(invalid_employee_ids)}", invalid_employee_ids
 
                 return True, "", []
 

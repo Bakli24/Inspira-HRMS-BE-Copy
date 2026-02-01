@@ -31,6 +31,30 @@ from src.utils.pagination import (
 router = APIRouter(prefix="/employees", tags=["employees"])
 
 
+@router.get("/my-reports/lookup")
+async def get_my_reports(
+    current_user: Employee = Depends(get_current_active_user),
+    session: AsyncSession = Depends(get_async_read_session),
+):
+    """Get all active direct reports for the current user"""
+    result = await session.execute(
+        select(Employee).where(
+            and_(
+                Employee.manager_l1_id == current_user.id,
+                Employee.is_active == True
+            )
+        )
+    )
+    reports = result.scalars().all()
+    return [{
+        "id": str(r.id),
+        "employee_id": r.employee_id,
+        "full_name": r.full_name,
+        "email": r.email,
+        "job_title": r.job_title
+    } for r in reports]
+
+
 @router.get("")
 async def list_employees(
     pagination: PaginationParams = Depends(create_pagination_params),

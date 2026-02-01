@@ -20,6 +20,7 @@ class NotificationType(str, Enum):
 
     ACTION = "ACTION"  # Requires user action
     READ = "READ"  # Information/status update
+    INFO = "INFO"  # Informational alert
 
 
 class NotificationCategory(str, Enum):

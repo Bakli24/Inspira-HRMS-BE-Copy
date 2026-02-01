@@ -8,6 +8,8 @@ from sqlalchemy import and_, desc, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.approval import ApprovalRequest, ApprovalStatus
+from src.models.delegation import Delegation
+from src.core.enums import ModuleEnum
 
 # Import attendance report models to fix relationship resolution
 from src.models.attendance_report import AttendanceRemarks
@@ -92,13 +94,59 @@ class NotificationService(BaseService[Notification]):
         limit: int = 50,
         offset: int = 0,
     ) -> list[Notification]:
-        """Get notifications for a user"""
+        """Get notifications for a user, including delegated notifications"""
         # Validate inputs
         user_id = validate.validate_uuid(user_id, "User ID")
 
         from sqlalchemy import select
 
-        query = select(Notification).where(Notification.recipient_id == user_id)
+        # BASE CONDITION: Notifications for the user themselves
+        recipient_condition = Notification.recipient_id == user_id
+
+        # DELEGATION CONDITIONS: Notifications for delegators in relevant categories
+        current_time = datetime.utcnow()
+        
+        # Mapping of notification category to delegation module
+        category_to_module = {
+            NotificationCategory.ATTENDANCE_REGULARIZATION: ModuleEnum.REGULARIZATION,
+            NotificationCategory.COMP_OFF: ModuleEnum.COMP_OFF,
+            NotificationCategory.LEAVE_APPLICATION: ModuleEnum.LEAVES,
+            NotificationCategory.SHIFT_MANAGEMENT: ModuleEnum.SHIFT,
+            NotificationCategory.ROSTER_UPDATE: ModuleEnum.SHIFT,
+        }
+
+        delegation_conditions = []
+        for cat, mod in category_to_module.items():
+            # Subquery to find delegators for this specific module
+            delegator_subquery = (
+                select(Delegation.delegator_id)
+                .where(
+                    and_(
+                        Delegation.delegate_id == user_id,
+                        Delegation.module == mod,
+                        Delegation.is_active == True,
+                        Delegation.start_date <= current_time,
+                        or_(
+                            Delegation.end_date.is_(None),
+                            Delegation.end_date >= current_time
+                        )
+                    )
+                )
+            )
+            delegation_conditions.append(
+                and_(
+                    Notification.category == cat,
+                    Notification.recipient_id.in_(delegator_subquery)
+                )
+            )
+
+        # Build full query
+        query = select(Notification).where(
+            or_(
+                recipient_condition,
+                *delegation_conditions
+            )
+        )
 
         if notification_type:
             query = query.where(Notification.notification_type == notification_type)
@@ -122,17 +170,54 @@ class NotificationService(BaseService[Notification]):
         return list(result.scalars().all())
 
     async def get_action_notifications(self, user_id: UUID) -> list[Notification]:
-        """Get pending action notifications for a user"""
+        """Get pending action notifications for a user, including delegated ones"""
         # Validate inputs
         user_id = validate.validate_uuid(user_id, "User ID")
 
         from sqlalchemy import select
 
+        # Delegation mapping
+        category_to_module = {
+            NotificationCategory.ATTENDANCE_REGULARIZATION: ModuleEnum.REGULARIZATION,
+            NotificationCategory.COMP_OFF: ModuleEnum.COMP_OFF,
+            NotificationCategory.LEAVE_APPLICATION: ModuleEnum.LEAVES,
+            NotificationCategory.SHIFT_MANAGEMENT: ModuleEnum.SHIFT,
+            NotificationCategory.ROSTER_UPDATE: ModuleEnum.SHIFT,
+        }
+        
+        current_time = datetime.utcnow()
+        delegation_conditions = []
+        for cat, mod in category_to_module.items():
+            delegator_subquery = (
+                select(Delegation.delegator_id)
+                .where(
+                    and_(
+                        Delegation.delegate_id == user_id,
+                        Delegation.module == mod,
+                        Delegation.is_active == True,
+                        Delegation.start_date <= current_time,
+                        or_(
+                            Delegation.end_date.is_(None),
+                            Delegation.end_date >= current_time
+                        )
+                    )
+                )
+            )
+            delegation_conditions.append(
+                and_(
+                    Notification.category == cat,
+                    Notification.recipient_id.in_(delegator_subquery)
+                )
+            )
+
         query = (
             select(Notification)
             .where(
                 and_(
-                    Notification.recipient_id == user_id,
+                    or_(
+                        Notification.recipient_id == user_id,
+                        *delegation_conditions
+                    ),
                     Notification.notification_type == NotificationType.ACTION,
                     Notification.is_actioned == False,
                     or_(
@@ -193,15 +278,42 @@ class NotificationService(BaseService[Notification]):
         return False
 
     async def get_notification_counts(self, user_id: UUID) -> dict[str, int]:
-        """Get notification counts for a user"""
+        """Get notification counts for a user, including delegated ones"""
         # Validate inputs
         user_id = validate.validate_uuid(user_id, "User ID")
 
         from sqlalchemy import select
 
+        # Delegation setup
+        category_to_module = {
+            NotificationCategory.ATTENDANCE_REGULARIZATION: ModuleEnum.REGULARIZATION,
+            NotificationCategory.COMP_OFF: ModuleEnum.COMP_OFF,
+            NotificationCategory.LEAVE_APPLICATION: ModuleEnum.LEAVES,
+            NotificationCategory.SHIFT_MANAGEMENT: ModuleEnum.SHIFT,
+            NotificationCategory.ROSTER_UPDATE: ModuleEnum.SHIFT,
+        }
+        current_time = datetime.utcnow()
+        delegation_conditions = []
+        for cat, mod in category_to_module.items():
+            delegator_subquery = select(Delegation.delegator_id).where(
+                and_(
+                    Delegation.delegate_id == user_id,
+                    Delegation.module == mod,
+                    Delegation.is_active == True,
+                    Delegation.start_date <= current_time,
+                    or_(
+                        Delegation.end_date.is_(None),
+                        Delegation.end_date >= current_time
+                    )
+                )
+            )
+            delegation_conditions.append(and_(Notification.category == cat, Notification.recipient_id.in_(delegator_subquery)))
+
+        recipient_or_delegated = or_(Notification.recipient_id == user_id, *delegation_conditions)
+
         unread_query = select(func.count(Notification.id)).where(
             and_(
-                Notification.recipient_id == user_id,
+                recipient_or_delegated,
                 Notification.is_read == False,
                 or_(
                     Notification.expires_at.is_(None),
@@ -214,7 +326,7 @@ class NotificationService(BaseService[Notification]):
 
         actions_query = select(func.count(Notification.id)).where(
             and_(
-                Notification.recipient_id == user_id,
+                recipient_or_delegated,
                 Notification.notification_type == NotificationType.ACTION,
                 Notification.is_actioned == False,
                 or_(
@@ -232,18 +344,45 @@ class NotificationService(BaseService[Notification]):
         }
 
     async def get_notification_counts_by_category(self, user_id: UUID) -> dict[str, int]:
-        """Get unread notification counts by category for a user"""
+        """Get unread notification counts by category for a user, including delegated ones"""
         # Validate inputs
         user_id = validate.validate_uuid(user_id, "User ID")
 
         from sqlalchemy import select
+
+        # Delegation setup
+        category_to_module = {
+            NotificationCategory.ATTENDANCE_REGULARIZATION: ModuleEnum.REGULARIZATION,
+            NotificationCategory.COMP_OFF: ModuleEnum.COMP_OFF,
+            NotificationCategory.LEAVE_APPLICATION: ModuleEnum.LEAVES,
+            NotificationCategory.SHIFT_MANAGEMENT: ModuleEnum.SHIFT,
+            NotificationCategory.ROSTER_UPDATE: ModuleEnum.SHIFT,
+        }
+        current_time = datetime.utcnow()
+        delegation_conditions = []
+        for cat, mod in category_to_module.items():
+            delegator_subquery = select(Delegation.delegator_id).where(
+                and_(
+                    Delegation.delegate_id == user_id,
+                    Delegation.module == mod,
+                    Delegation.is_active == True,
+                    Delegation.start_date <= current_time,
+                    or_(
+                        Delegation.end_date.is_(None),
+                        Delegation.end_date >= current_time
+                    )
+                )
+            )
+            delegation_conditions.append(and_(Notification.category == cat, Notification.recipient_id.in_(delegator_subquery)))
+
+        recipient_or_delegated = or_(Notification.recipient_id == user_id, *delegation_conditions)
 
         # Query to get counts grouped by category
         counts_query = (
             select(Notification.category, func.count(Notification.id).label("count"))
             .where(
                 and_(
-                    Notification.recipient_id == user_id,
+                    recipient_or_delegated,
                     Notification.is_read == False,
                     or_(
                         Notification.expires_at.is_(None),

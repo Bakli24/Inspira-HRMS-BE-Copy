@@ -28,6 +28,8 @@ from src.models import (
     roster,
     shift,
     group_term_insurance,
+    delegation,
+    notification,
 )
 
 settings = get_settings()

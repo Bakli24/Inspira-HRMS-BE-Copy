@@ -3,6 +3,7 @@ from .approval import ApprovalRequest, ApprovalStepAction, ApprovalWorkflow
 from .attendance_report import AttendanceRemarks
 from .compoff import CompOff, CompoffAvailRequest, CompOffBalance, CompoffCreditRequest
 from .country import Country
+from .delegation import Delegation
 from .departments import Department  # Import from dedicated departments.py
 from .employee import Employee, EmployeeRole
 from .grade import Grade
@@ -46,6 +47,7 @@ __all__ = [
     "Employee",
     "EmployeeRole",
     "LegalEmployer",  # Added LegalEmployer to __all__
+    "Delegation",
     # Notification models
     "Notification",
     # Shift management models

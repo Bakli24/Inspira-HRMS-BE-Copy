@@ -119,6 +119,15 @@ class PermissionEvaluator(BaseService[Permission]):
                 context,
             )
 
+            if not has_permission:
+                # Check for delegation
+                delegation_permission, delegation_reason = await self._check_delegated_permission(
+                    user_id, module, action, resource_type, resource_id, context
+                )
+                if delegation_permission:
+                    has_permission = True
+                    reason = delegation_reason
+
             result = "GRANTED" if has_permission else "DENIED"
             if audit:
                 await self._audit_permission_check(
@@ -135,6 +144,54 @@ class PermissionEvaluator(BaseService[Permission]):
                     user_id, module, action, "ERROR", reason, resource_type, resource_id
                 )
             return False, reason
+
+    async def _check_delegated_permission(
+        self,
+        user_id: str,
+        module: ModuleEnum,
+        action: PermissionLevelEnum,
+        resource_type: str | None = None,
+        resource_id: str | None = None,
+        context: dict[str, Any] | None = None,
+    ) -> tuple[bool, str]:
+        """Check if the user has permission through delegation from another user"""
+        from src.models.delegation import Delegation
+        current_time = datetime.utcnow()
+        
+        # Find active delegations for this user and module
+        delegations_result = await self.db.execute(
+            select(Delegation).where(
+                and_(
+                    Delegation.delegate_id == user_id,
+                    Delegation.module == module,
+                    Delegation.is_active == True,
+                    Delegation.start_date <= current_time,
+                    or_(
+                        Delegation.end_date.is_(None),
+                        Delegation.end_date >= current_time
+                    )
+                )
+            )
+        )
+        delegations = delegations_result.scalars().all()
+        
+        for delegation in delegations:
+            # Check if the delegator has the required permission
+            # We call check_permission recursively with audit=False to avoid infinite loops or double auditing
+            delegator_has_perm, reason = await self.check_permission(
+                str(delegation.delegator_id),
+                module,
+                action,
+                resource_type,
+                resource_id,
+                context,
+                audit=False
+            )
+            
+            if delegator_has_perm:
+                return True, f"Permission granted via delegation from {delegation.delegator_id}: {reason}"
+                
+        return False, "No delegated permission found"
 
     async def _get_user_permissions(self, user: Employee) -> list[dict[str, Any]]:
         """Get all effective permissions for a user through their roles"""

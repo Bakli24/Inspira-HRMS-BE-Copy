@@ -2,7 +2,7 @@
 API endpoints for CompOff workflow system (legacy and new endpoints)
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import List, Optional
 from uuid import UUID
@@ -18,6 +18,7 @@ from src.db.database import get_async_session
 from src.models.approval import ApprovalRequest, ApprovalStatus
 from src.models.compoff import CompOff, CompoffAvailRequest, CompOffBalance, CompoffCreditRequest
 from src.models.employee import Employee
+from src.models.delegation import Delegation
 from src.schemas.compoff_schemas import (  # Legacy schemas; New schemas; HR schemas
     ApprovalStatusUpdate,
     AvailCompOffRequest,
@@ -687,6 +688,16 @@ async def get_manager_compoff_requests(
         offset=max(offset, 0)   # Ensure non-negative
     )
 
+    # Prepare aliases for approver and manager names
+
+    # Prepare aliases for approver and manager names
+    Approver = aliased(Employee)
+    Manager = aliased(Employee)
+
+    # Fetch total counts first
+    total_credit_count = 0
+    total_avail_count = 0
+
     credit_requests = []
     avail_requests = []
 
@@ -698,16 +709,23 @@ async def get_manager_compoff_requests(
             Employee.last_name.label("emp_last_name"),
             Employee.employee_id.label("emp_id_display"),
             Employee.id.label("emp_id"),
-            ApprovalRequest.request_data
+            Employee.manager_l1_id.label("emp_manager_id"),
+            ApprovalRequest.request_data.label("request_data"),
+            Approver.first_name.label("approver_first_name"),
+            Approver.last_name.label("approver_last_name"),
+            Manager.first_name.label("mgr_first_name"),
+            Manager.last_name.label("mgr_last_name")
         ).join(
             Employee, CompoffCreditRequest.employee_id == Employee.id
         ).join(
             ApprovalRequest, CompoffCreditRequest.approval_request_id == ApprovalRequest.id, isouter=True
+        ).join(
+            Approver, CompoffCreditRequest.approver_id == Approver.id, isouter=True
+        ).join(
+            Manager, Employee.manager_l1_id == Manager.id, isouter=True
         )
 
-        # Apply filters for credit requests
         credit_conditions = []
-
         if filters.status:
             credit_conditions.append(CompoffCreditRequest.status == filters.status.upper())
 
@@ -717,29 +735,63 @@ async def get_manager_compoff_requests(
             )
 
         if filters.approver_id:
-            # Show requests that:
-            # 1. Were already approved/rejected by this manager
-            # 2. ARE PENDING and have this manager as manager_l1_id
+            current_time = datetime.utcnow()
+            
+            # Subquery to find who is acting as a delegate for the current user (I am the manager)
+            delegate_subquery = select(Delegation.delegate_id).where(
+                and_(
+                    Delegation.delegator_id == filters.approver_id,
+                    Delegation.module == ModuleEnum.COMP_OFF,
+                    Delegation.is_active == True,
+                    Delegation.start_date <= current_time,
+                    or_(
+                        Delegation.end_date.is_(None),
+                        Delegation.end_date >= current_time
+                    )
+                )
+            )
+
+            # Subquery to find who the current user is delegating for (I am the delegate)
+            delegator_subquery = select(Delegation.delegator_id).where(
+                and_(
+                    Delegation.delegate_id == filters.approver_id,
+                    Delegation.module == ModuleEnum.COMP_OFF,
+                    Delegation.is_active == True,
+                    Delegation.start_date <= current_time,
+                    or_(
+                        Delegation.end_date.is_(None),
+                        Delegation.end_date >= current_time
+                    )
+                )
+            )
+            
             credit_conditions.append(
                 or_(
                     CompoffCreditRequest.approver_id == filters.approver_id,
+                    CompoffCreditRequest.approver_id.in_(delegate_subquery),
                     and_(
                         CompoffCreditRequest.status == "PENDING",
-                        Employee.manager_l1_id == filters.approver_id
+                        or_(
+                            Employee.manager_l1_id == filters.approver_id,
+                            Employee.manager_l1_id.in_(delegator_subquery)
+                        )
                     )
                 )
             )
 
         if filters.date_from:
             credit_conditions.append(CompoffCreditRequest.created_at >= filters.date_from)
-
         if filters.date_to:
-            # Add one day to include the entire end date
-            end_date = datetime.combine(filters.date_to, datetime.max.time())
+            end_date = datetime.combine(filters.date_to, datetime.max.time()).replace(tzinfo=timezone.utc)
             credit_conditions.append(CompoffCreditRequest.created_at <= end_date)
 
         if credit_conditions:
             credit_query = credit_query.where(and_(*credit_conditions))
+
+        # Get total count before limit/offset
+        count_query = select(func.count()).select_from(credit_query.subquery())
+        count_result = await session.execute(count_query)
+        total_credit_count = count_result.scalar() or 0
 
         credit_query = credit_query.order_by(desc(CompoffCreditRequest.created_at))
         credit_query = credit_query.limit(filters.limit).offset(filters.offset)
@@ -747,33 +799,15 @@ async def get_manager_compoff_requests(
         credit_result = await session.execute(credit_query)
         credit_data = credit_result.all()
 
-        # Process credit requests
         for row in credit_data:
-            req = row[0]  # CompoffCreditRequest object
-
-            # Get approver name if available
+            req = row[0]
+            
+            # Determine approver name
             approver_name = None
-            if req.approver_id:
-                approver_result = await session.execute(
-                    select(Employee.first_name, Employee.last_name)
-                    .where(Employee.id == req.approver_id)
-                )
-                approver_row = approver_result.first()
-                if approver_row:
-                    approver_name = f"{approver_row.first_name} {approver_row.last_name}"
-            elif req.status == "PENDING":
-                # Fallback to manager name for pending requests
-                requester_result = await session.execute(
-                    select(Employee.manager_l1_id).where(Employee.id == row.emp_id)
-                )
-                manager_id = requester_result.scalar_one_or_none()
-                if manager_id:
-                    mgr_name_result = await session.execute(
-                        select(Employee.first_name, Employee.last_name).where(Employee.id == manager_id)
-                    )
-                    mgr_row = mgr_name_result.first()
-                    if mgr_row:
-                        approver_name = f"{mgr_row.first_name} {mgr_row.last_name}"
+            if row.approver_first_name:
+                approver_name = f"{row.approver_first_name} {row.approver_last_name}"
+            elif req.status == "PENDING" and row.mgr_first_name:
+                approver_name = f"{row.mgr_first_name} {row.mgr_last_name}"
 
             credit_requests.append(CompoffRequestWithApprover(
                 request_id=req.id,
@@ -794,7 +828,7 @@ async def get_manager_compoff_requests(
                 approved_at=req.approved_at,
                 rejection_reason=req.rejection_reason,
                 updated_at=req.updated_at,
-                request_data=row.request_data
+                request_data=str(row.request_data) if row.request_data else None
             ))
 
     # Fetch avail requests if requested
@@ -805,16 +839,23 @@ async def get_manager_compoff_requests(
             Employee.last_name.label("emp_last_name"),
             Employee.employee_id.label("emp_id_display"),
             Employee.id.label("emp_id"),
-            ApprovalRequest.request_data
+            Employee.manager_l1_id.label("emp_manager_id"),
+            ApprovalRequest.request_data.label("request_data"),
+            Approver.first_name.label("approver_first_name"),
+            Approver.last_name.label("approver_last_name"),
+            Manager.first_name.label("mgr_first_name"),
+            Manager.last_name.label("mgr_last_name")
         ).join(
             Employee, CompoffAvailRequest.employee_id == Employee.id
         ).join(
             ApprovalRequest, CompoffAvailRequest.approval_request_id == ApprovalRequest.id, isouter=True
+        ).join(
+            Approver, CompoffAvailRequest.approver_id == Approver.id, isouter=True
+        ).join(
+            Manager, Employee.manager_l1_id == Manager.id, isouter=True
         )
 
-        # Apply filters for avail requests
         avail_conditions = []
-
         if filters.status:
             avail_conditions.append(CompoffAvailRequest.status == filters.status.upper())
 
@@ -824,29 +865,63 @@ async def get_manager_compoff_requests(
             )
 
         if filters.approver_id:
-            # Show requests that:
-            # 1. Were already approved/rejected by this manager
-            # 2. ARE PENDING and have this manager as manager_l1_id
+            current_time = datetime.utcnow()
+            
+            # Subquery to find who is acting as a delegate for the current user (I am the manager)
+            delegate_subquery = select(Delegation.delegate_id).where(
+                and_(
+                    Delegation.delegator_id == filters.approver_id,
+                    Delegation.module == ModuleEnum.COMP_OFF,
+                    Delegation.is_active == True,
+                    Delegation.start_date <= current_time,
+                    or_(
+                        Delegation.end_date.is_(None),
+                        Delegation.end_date >= current_time
+                    )
+                )
+            )
+
+            # Subquery to find who the current user is delegating for (I am the delegate)
+            delegator_subquery = select(Delegation.delegator_id).where(
+                and_(
+                    Delegation.delegate_id == filters.approver_id,
+                    Delegation.module == ModuleEnum.COMP_OFF,
+                    Delegation.is_active == True,
+                    Delegation.start_date <= current_time,
+                    or_(
+                        Delegation.end_date.is_(None),
+                        Delegation.end_date >= current_time
+                    )
+                )
+            )
+
             avail_conditions.append(
                 or_(
                     CompoffAvailRequest.approver_id == filters.approver_id,
+                    CompoffAvailRequest.approver_id.in_(delegate_subquery),
                     and_(
                         CompoffAvailRequest.status == "PENDING",
-                        Employee.manager_l1_id == filters.approver_id
+                        or_(
+                            Employee.manager_l1_id == filters.approver_id,
+                            Employee.manager_l1_id.in_(delegator_subquery)
+                        )
                     )
                 )
             )
 
         if filters.date_from:
             avail_conditions.append(CompoffAvailRequest.created_at >= filters.date_from)
-
         if filters.date_to:
-            # Add one day to include the entire end date
-            end_date = datetime.combine(filters.date_to, datetime.max.time())
+            end_date = datetime.combine(filters.date_to, datetime.max.time()).replace(tzinfo=timezone.utc)
             avail_conditions.append(CompoffAvailRequest.created_at <= end_date)
 
         if avail_conditions:
             avail_query = avail_query.where(and_(*avail_conditions))
+
+        # Get total count before limit/offset
+        count_query = select(func.count()).select_from(avail_query.subquery())
+        count_result = await session.execute(count_query)
+        total_avail_count = count_result.scalar() or 0
 
         avail_query = avail_query.order_by(desc(CompoffAvailRequest.created_at))
         avail_query = avail_query.limit(filters.limit).offset(filters.offset)
@@ -854,33 +929,15 @@ async def get_manager_compoff_requests(
         avail_result = await session.execute(avail_query)
         avail_data = avail_result.all()
 
-        # Process avail requests
         for row in avail_data:
-            req = row[0]  # CompoffAvailRequest object
-
-            # Get approver name if available
+            req = row[0]
+            
+            # Determine approver name
             approver_name = None
-            if req.approver_id:
-                approver_result = await session.execute(
-                    select(Employee.first_name, Employee.last_name)
-                    .where(Employee.id == req.approver_id)
-                )
-                approver_row = approver_result.first()
-                if approver_row:
-                    approver_name = f"{approver_row.first_name} {approver_row.last_name}"
-            elif req.status == "PENDING":
-                # Fallback to manager name for pending requests
-                requester_result = await session.execute(
-                    select(Employee.manager_l1_id).where(Employee.id == row.emp_id)
-                )
-                manager_id = requester_result.scalar_one_or_none()
-                if manager_id:
-                    mgr_name_result = await session.execute(
-                        select(Employee.first_name, Employee.last_name).where(Employee.id == manager_id)
-                    )
-                    mgr_row = mgr_name_result.first()
-                    if mgr_row:
-                        approver_name = f"{mgr_row.first_name} {mgr_row.last_name}"
+            if row.approver_first_name:
+                approver_name = f"{row.approver_first_name} {row.approver_last_name}"
+            elif req.status == "PENDING" and row.mgr_first_name:
+                approver_name = f"{row.mgr_first_name} {row.mgr_last_name}"
 
             total_days = (req.end_date - req.start_date).days + 1
 
@@ -903,7 +960,7 @@ async def get_manager_compoff_requests(
                 approved_at=req.approved_at,
                 rejection_reason=req.rejection_reason,
                 updated_at=req.updated_at,
-                request_data=row.request_data
+                request_data=str(row.request_data) if row.request_data else None
             ))
 
     # Combine and sort all requests by creation date
@@ -911,22 +968,17 @@ async def get_manager_compoff_requests(
     combined_requests.sort(key=lambda x: x.created_at, reverse=True)
 
     # Create summary
-    total_count = len(combined_requests)
-    pending_count = len([r for r in combined_requests if r.status == "PENDING"])
-    approved_count = len([r for r in combined_requests if r.status == "APPROVED"])
-    rejected_count = len([r for r in combined_requests if r.status == "REJECTED"])
-
     summary = {
-        "total_requests": total_count,
-        "pending_requests": pending_count,
-        "approved_requests": approved_count,
-        "rejected_requests": rejected_count,
-        "credit_requests_count": len(credit_requests),
-        "avail_requests_count": len(avail_requests)
+        "total_requests": total_credit_count + total_avail_count,
+        "pending_requests": len([r for r in combined_requests if r.status == "PENDING"]), # This is only for the current page
+        "approved_requests": len([r for r in combined_requests if r.status == "APPROVED"]),
+        "rejected_requests": len([r for r in combined_requests if r.status == "REJECTED"]),
+        "credit_requests_count": total_credit_count,
+        "avail_requests_count": total_avail_count
     }
 
     return ManagerCompoffRequestsResponse(
-        total_count=total_count,
+        total_count=total_credit_count + total_avail_count,
         credit_requests=credit_requests,
         avail_requests=avail_requests,
         combined_requests=combined_requests,
@@ -946,6 +998,7 @@ async def bulk_process_compoff_requests(
 ):
     """
     Process multiple comp-off requests (approve/reject) in bulk.
+    Includes security checks to ensure the approver has authority (direct or delegated).
     """
     import json
     results = []
@@ -960,28 +1013,68 @@ async def bulk_process_compoff_requests(
     except (ValueError, KeyError):
         raise ValueError(f"Invalid status: {data.status.value}")
 
+    # For non-HR/Admins, we need to check if they have permission to approve these specific requests
+    is_hr_admin = current_user.is_hr or current_user.is_admin
+    authorized_delegator_ids = []
+    
+    if not is_hr_admin:
+        current_time = datetime.utcnow()
+        delegation_query = select(Delegation.delegator_id).where(
+            and_(
+                Delegation.delegate_id == current_user.id,
+                Delegation.module == ModuleEnum.COMP_OFF,
+                Delegation.is_active == True,
+                Delegation.start_date <= current_time,
+                or_(
+                    Delegation.end_date.is_(None),
+                    Delegation.end_date >= current_time
+                )
+            )
+        )
+        delegation_result = await session.execute(delegation_query)
+        authorized_delegator_ids = delegation_result.scalars().all()
+
     for approval_id in data.approval_request_ids:
         try:
-            # First, update comments in the approval request data so the service can pick it up
-            if data.reason:
-                result = await session.execute(
-                    select(ApprovalRequest).where(ApprovalRequest.id == approval_id)
+            # Get the approval request and its associated data
+            result = await session.execute(
+                select(ApprovalRequest, Employee.manager_l1_id)
+                .join(Employee, ApprovalRequest.requester_id == Employee.id)
+                .where(ApprovalRequest.id == approval_id)
+            )
+            row = result.first()
+            if not row:
+                results.append({"approval_id": approval_id, "status": "error", "message": "Request not found"})
+                continue
+                
+            approval_req = row[0]
+            requester_manager_id = row[1]
+            
+            # Security check: Does this user have authority?
+            if not is_hr_admin:
+                can_approve = (
+                    requester_manager_id == current_user.id or 
+                    requester_manager_id in authorized_delegator_ids
                 )
-                approval_req = result.scalar_one_or_none()
-                if approval_req:
-                    try:
-                        request_data_dict = (
-                            json.loads(approval_req.request_data)
-                            if approval_req.request_data
-                            else {}
-                        )
-                    except (json.JSONDecodeError, TypeError):
-                        request_data_dict = {}
+                if not can_approve:
+                    results.append({"approval_id": approval_id, "status": "error", "message": "Unauthorized: Not the direct manager or authorized delegate"})
+                    continue
 
-                    request_data_dict["approval_comments"] = data.reason
-                    request_data_dict["approved_by"] = str(current_user.id)
-                    approval_req.request_data = json.dumps(request_data_dict)
-                    await session.flush()
+            # Update comments in the approval request data so the service can pick it up
+            if data.reason:
+                try:
+                    request_data_dict = (
+                        json.loads(approval_req.request_data)
+                        if approval_req.request_data
+                        else {}
+                    )
+                except (json.JSONDecodeError, TypeError):
+                    request_data_dict = {}
+
+                request_data_dict["approval_comments"] = data.reason
+                request_data_dict["approved_by"] = str(current_user.id)
+                approval_req.request_data = json.dumps(request_data_dict)
+                await session.flush()
 
             # Process the status change using existing service logic
             await handle_approval_status_change(
