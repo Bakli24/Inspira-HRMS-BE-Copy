@@ -1756,8 +1756,8 @@ async def get_attendance_history(
         
         # Check if it's a holiday dynamically
         holiday_obj = holidays_dict.get(attendance_date)
-        if holiday_obj and (not roster_shift_code or roster_shift_code in ["GENERAL", "MORNING", "NOON", "EVENING", "NIGHT"]):
-            # Use holiday category if roster is generic or missing
+        if holiday_obj:
+            # Use holiday category - holidays always take precedence over roster shifts
             roster_shift_code = holiday_obj.category.value if hasattr(holiday_obj.category, "value") else str(holiday_obj.category)
 
         # Check if user has approved leave for this date
@@ -2557,8 +2557,8 @@ async def get_employee_attendance_history(
         
         # Check if it's a holiday dynamically
         holiday_obj = holidays_dict.get(attendance_date)
-        if holiday_obj and (not roster_shift_code or roster_shift_code in ["GENERAL", "MORNING", "NOON", "EVENING", "NIGHT"]):
-            # Use holiday category if roster is generic or missing
+        if holiday_obj:
+            # Use holiday category - holidays always take precedence over roster shifts
             roster_shift_code = holiday_obj.category.value if hasattr(holiday_obj.category, "value") else str(holiday_obj.category)
 
         # Check if user has approved leave for this date

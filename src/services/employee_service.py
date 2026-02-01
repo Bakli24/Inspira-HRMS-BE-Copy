@@ -120,6 +120,15 @@ class EmployeeService(BaseService[Employee]):
         await self.db.commit()
         await self._invalidate_employee_cache(employee_id)
 
+        # Trigger manager role assignment if manager was updated
+        if "manager_l1_id" in update_data and update_data["manager_l1_id"]:
+            try:
+                from src.services.manager_role_assignment_service import ManagerRoleAssignmentService
+                role_service = ManagerRoleAssignmentService(self.db)
+                await role_service.process_single_manager(update_data["manager_l1_id"])
+            except Exception as e:
+                logger.error(f"Failed to trigger manager role assignment: {e}")
+
         logger.info(f"Updated employee {employee_id} and invalidated cache")
         return employee
 
@@ -140,6 +149,16 @@ class EmployeeService(BaseService[Employee]):
         # Use BaseService create method
         employee = await self.create(employee_data)
         await self.db.commit()
+
+        # Trigger manager role assignment if manager is assigned
+        if employee.manager_l1_id:
+            try:
+                from src.services.manager_role_assignment_service import ManagerRoleAssignmentService
+                role_service = ManagerRoleAssignmentService(self.db)
+                # Fire and forget / background task ideally, but for now await to ensure consistency
+                await role_service.process_single_manager(employee.manager_l1_id)
+            except Exception as e:
+                logger.error(f"Failed to trigger manager role assignment: {e}")
 
         logger.info(f"Created new employee {employee.id}")
         return employee

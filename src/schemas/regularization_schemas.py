@@ -279,6 +279,8 @@ class HRRegularizationResponse(BaseModel):
     submitted_at: datetime
     processed_at: Optional[datetime]
     approval_request_id: Optional[int] = Field(None, description="Internal approval request ID")
+    requester_id: Optional[UUID] = Field(None, description="ID of user who created this request (for HR-raised requests)")
+    requester_info: Optional[EmployeeInfo] = Field(None, description="Info of user who created this request")
 
 
 class HRAllRegularizationsResponse(BaseModel):

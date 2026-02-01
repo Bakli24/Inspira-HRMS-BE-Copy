@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.v1.dependencies.auth import get_current_hr_manager_user, get_current_user, get_current_manager_user
@@ -786,6 +787,26 @@ async def get_all_regularization_requests_for_hr(
                     else:
                         processed_at = processed_at.astimezone(client_tz)
 
+            # Get requester info if this is an HR-raised request
+            requester_id = None
+            requester_info = None
+            if req.approval_request:
+                requester_id = req.approval_request.requester_id
+                # Fetch requester employee info
+                if requester_id:
+                    requester_result = await session.execute(
+                        select(Employee).where(Employee.id == requester_id)
+                    )
+                    requester = requester_result.scalar_one_or_none()
+                    if requester:
+                        requester_info = EmployeeInfo(
+                            id=requester.id,
+                            employee_id=requester.employee_id,
+                            first_name=requester.first_name,
+                            last_name=requester.last_name,
+                            email=requester.email,
+                        )
+
             response_req = HRRegularizationResponse(
                 id=req.id,
                 employee_id=req.employee_id,
@@ -807,6 +828,8 @@ async def get_all_regularization_requests_for_hr(
                 submitted_at=submitted_at,
                 processed_at=processed_at,
                 approval_request_id=req.approval_request_id,
+                requester_id=requester_id,
+                requester_info=requester_info,
             )
             response_requests.append(response_req)
 

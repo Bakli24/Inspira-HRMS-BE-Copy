@@ -37,6 +37,7 @@ class NotificationResponse(BaseModel):
     reference_type: Optional[str] = None
     reference_id: Optional[UUID] = None
     sender_id: Optional[UUID] = None
+    recipient_id: Optional[UUID] = None
 
     model_config = {"from_attributes": True}
 

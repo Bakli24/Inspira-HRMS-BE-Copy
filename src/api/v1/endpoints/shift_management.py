@@ -16,7 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.api.v1.dependencies.auth import get_current_user
-from src.core.enums import AuditActionEnum
+from src.core.enums import AuditActionEnum, ModuleEnum
+from src.models.delegation import Delegation
 from src.db.database import get_async_session
 from src.models.employee import Employee
 from src.models.notification import (
@@ -216,14 +217,45 @@ async def check_shift_management_permission(
     if current_user.is_admin or current_user.is_hr:
         return True
 
-    # Manager can manage direct reports
-    if current_user.is_manager and target_employee_id and db:
-        result = await db.execute(
-            select(Employee.id).where(
-                and_(Employee.id == target_employee_id, Employee.manager_l1_id == current_user.id)
+    # Manager can manage direct reports or delegated reports
+    if target_employee_id and db:
+        # Check if direct manager
+        if current_user.is_manager:
+            result = await db.execute(
+                select(Employee.id).where(
+                    and_(Employee.id == target_employee_id, Employee.manager_l1_id == current_user.id)
+                )
+            )
+            if result.scalar_one_or_none():
+                return True
+
+        # Check for delegation
+        current_time = datetime.utcnow()
+        delegator_ids_query = (
+            select(Delegation.delegator_id)
+            .where(
+                and_(
+                    Delegation.delegate_id == current_user.id,
+                    Delegation.module == ModuleEnum.SHIFT,
+                    Delegation.is_active == True,
+                    Delegation.start_date <= current_time,
+                    or_(
+                        Delegation.end_date.is_(None),
+                        Delegation.end_date >= current_time
+                    )
+                )
             )
         )
-        return result.scalar_one_or_none() is not None
+        
+        delegated_result = await db.execute(
+            select(Employee.id).where(
+                and_(
+                    Employee.id == target_employee_id,
+                    Employee.manager_l1_id.in_(delegator_ids_query)
+                )
+            )
+        )
+        return delegated_result.scalar_one_or_none() is not None
 
     return False
 
@@ -290,15 +322,36 @@ async def get_employees_for_shift_management(
     if current_user.is_hr or current_user.is_admin:
         # HR and Admin can see all employees
         pass
-    elif current_user.is_manager:
-        # Managers can only see their direct reports
-        query = query.where(Employee.manager_l1_id == current_user.id)
-    else:
-        # Regular employees can't access this endpoint
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Insufficient permissions for shift management",
+    elif current_user.is_manager or True: # Check for delegation even if not a manager
+        # Managers can see their reports, Delegates can see their delegators' reports
+        current_time = datetime.utcnow()
+        delegator_ids_query = (
+            select(Delegation.delegator_id)
+            .where(
+                and_(
+                    Delegation.delegate_id == current_user.id,
+                    Delegation.module == ModuleEnum.SHIFT,
+                    Delegation.is_active == True,
+                    Delegation.start_date <= current_time,
+                    or_(
+                        Delegation.end_date.is_(None),
+                        Delegation.end_date >= current_time
+                    )
+                )
+            )
         )
+        
+        query = query.where(
+            or_(
+                Employee.manager_l1_id == current_user.id,
+                Employee.manager_l1_id.in_(delegator_ids_query)
+            )
+        )
+        
+        # Check if they have ANY access (either manager or delegate)
+        # If they don't have manager role AND no delegations, they'll get an empty list
+        # We could still keep the 403 but the 'or True' with the filter is safer if we want to allow 
+        # people who are ONLY delegates but not managers in their own right.
 
     # Apply filters
     if search:

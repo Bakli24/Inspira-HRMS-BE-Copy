@@ -95,6 +95,7 @@ async def get_notifications(
             reference_type=notif.reference_type,
             reference_id=notif.reference_id,
             sender_id=notif.sender_id,
+            recipient_id=notif.recipient_id,
         )
         for notif in notifications
     ]
@@ -161,6 +162,7 @@ async def get_action_notifications(
             reference_type=notif.reference_type,
             reference_id=notif.reference_id,
             sender_id=notif.sender_id,
+            recipient_id=notif.recipient_id,
         )
         for notif in notifications
     ]
@@ -203,6 +205,7 @@ async def get_notification_categories(
         "notification_types": [
             {"value": "ACTION", "display_name": "Action Required"},
             {"value": "READ", "display_name": "Information"},
+            {"value": "INFO", "display_name": "Alert"},
         ],
         "priorities": [
             {"value": "LOW", "display_name": "Low"},

@@ -10,6 +10,7 @@ from src.api.v1.endpoints import (
     audit,
     auth,
     compoff_router,
+    compoff_export,
     dev_tools,
     grade,
     group_mediclaim_policy_router,
@@ -18,12 +19,14 @@ from src.api.v1.endpoints import (
     legal_employer,
     notifications,
     punch,
+    punch_export,
     rbac,
     regularization,
     roster,
     scheduler,
     shift_management,
     emergency_contact_router,
+    delegation,
 )
 from src.core.config import get_settings
 from src.db.database import get_async_session
@@ -144,12 +147,12 @@ api_router.include_router(dev_tools.router)
 api_router.include_router(roster.router)
 api_router.include_router(leave.router)
 api_router.include_router(punch.router)
+api_router.include_router(punch_export.router_punch_export, prefix="/punch", tags=["Punch Management"])
+api_router.include_router(compoff_export.router_compoff, prefix="/punch", tags=["Punch Management"])
 api_router.include_router(audit.router)
 # Workflow router removed - using lightweight approval.py system
 api_router.include_router(notifications.router)
 api_router.include_router(attendance_report.router)
-# Temporary backward compatibility for frontend - TODO: Remove once frontend is updated
-api_router.include_router(attendance_report.router, prefix="/api")
 api_router.include_router(legal_employer.router)
 api_router.include_router(grade.router)
 api_router.include_router(
@@ -167,3 +170,5 @@ api_router.include_router(group_mediclaim_policy_router.router)
 api_router.include_router(scheduler.router)
 # Emergency Contact router
 api_router.include_router(emergency_contact_router.router, prefix="/emergency-contacts", tags=["emergency-contacts"])
+# Delegation router
+api_router.include_router(delegation.router)

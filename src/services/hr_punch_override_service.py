@@ -143,6 +143,30 @@ class HrPunchOverrideService:
         await self.db.flush()
         print(f"🔍 HR_OVERRIDE: Approval request created, ID: {approval_request.id}")
 
+        # Create RegularizationRequest for Explorer visibility
+        # Calculate payroll cycle (year and month) from target_date
+        payroll_year = target_date.year
+        payroll_month = target_date.month
+        
+        print("🔍 HR_OVERRIDE: Creating RegularizationRequest for Explorer visibility...")
+        regularization_request = RegularizationRequest(
+            employee_id=employee_id,
+            approver_id=employee.manager_l1_id,
+            regularization_date=target_date,
+            reason_code=reason_code or RegularizationReason.FORGOT_TO_PUNCH_IN,
+            employee_comment=f"[HR Override] {override_reason}",
+            proposed_punch_in=proposed_punch_in,
+            proposed_punch_out=proposed_punch_out,
+            status=RegularizationStatus.PENDING,
+            approval_request_id=approval_request.id,
+            payroll_cycle_year=payroll_year,
+            payroll_cycle_month=payroll_month,
+            submitted_at=datetime.utcnow(),
+        )
+        self.db.add(regularization_request)
+        await self.db.flush()
+        print(f"🔍 HR_OVERRIDE: RegularizationRequest created, ID: {regularization_request.id}")
+
         # Send notifications
         print("🔍 HR_OVERRIDE: Sending notifications...")
         await self._send_submission_notifications(
@@ -385,6 +409,13 @@ class HrPunchOverrideService:
                 f"User {approver_id} is not authorized to approve this request",
             )
 
+        # Prevent self-approval
+        if approval_request.requester_id == approver_id:
+            raise HrOverrideError(
+                "ERR_SELF_APPROVAL",
+                "You cannot approve your own request. Please ask another manager or HR to approve.",
+            )
+
         # Get HR user
         hr_user_result = await self.db.execute(
             select(Employee).where(Employee.id == hr_user_id)
@@ -415,6 +446,24 @@ class HrPunchOverrideService:
         # Sync notifications: mark any action-required notifications as actioned
         await mark_approval_notifications_actioned(self.db, approval_request.id)
 
+        # Update RegularizationRequest status
+        print("🔍 HR_OVERRIDE_APPROVE: Updating RegularizationRequest status...")
+        reg_result = await self.db.execute(
+            select(RegularizationRequest).where(
+                RegularizationRequest.approval_request_id == approval_request.id
+            )
+        )
+        reg_request = reg_result.scalar_one_or_none()
+        if reg_request:
+            reg_request.status = RegularizationStatus.APPROVED
+            reg_request.processed_at = datetime.utcnow()
+            reg_request.decision_reason = decision_reason
+            reg_request.approved_punch_in = proposed_punch_in
+            reg_request.approved_punch_out = proposed_punch_out
+            reg_request.punch_record_id = punch_record.punch_id
+            print(f"🔍 HR_OVERRIDE_APPROVE: RegularizationRequest {reg_request.id} updated to APPROVED")
+        else:
+            print("⚠️ HR_OVERRIDE_APPROVE: No RegularizationRequest found for this approval")
 
         # Add to request_data for history
         request_data["decision_reason"] = decision_reason
@@ -525,6 +574,13 @@ class HrPunchOverrideService:
                 f"User {approver_id} is not authorized to reject this request",
             )
 
+        # Prevent self-approval
+        if approval_request.requester_id == approver_id:
+            raise HrOverrideError(
+                "ERR_SELF_APPROVAL",
+                "You cannot reject your own request. Please ask another manager or HR to take action.",
+            )
+
         # Get HR user
         hr_user_result = await self.db.execute(
             select(Employee).where(Employee.id == hr_user_id)
@@ -540,6 +596,21 @@ class HrPunchOverrideService:
         # Sync notifications: mark any action-required notifications as actioned
         await mark_approval_notifications_actioned(self.db, approval_request.id)
 
+        # Update RegularizationRequest status
+        print("🔍 HR_OVERRIDE_REJECT: Updating RegularizationRequest status...")
+        reg_result = await self.db.execute(
+            select(RegularizationRequest).where(
+                RegularizationRequest.approval_request_id == approval_request.id
+            )
+        )
+        reg_request = reg_result.scalar_one_or_none()
+        if reg_request:
+            reg_request.status = RegularizationStatus.REJECTED
+            reg_request.processed_at = datetime.utcnow()
+            reg_request.decision_reason = decision_reason
+            print(f"🔍 HR_OVERRIDE_REJECT: RegularizationRequest {reg_request.id} updated to REJECTED")
+        else:
+            print("⚠️ HR_OVERRIDE_REJECT: No RegularizationRequest found for this approval")
 
         # Add to request_data for history
         request_data["decision_reason"] = decision_reason
