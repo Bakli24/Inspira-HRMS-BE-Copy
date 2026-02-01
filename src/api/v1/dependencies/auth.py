@@ -101,11 +101,34 @@ async def get_current_hr_user(
 
 async def get_current_manager_user(
     current_user: Employee = Depends(get_current_user),
+    db: AsyncSession = Depends(get_async_session),
 ) -> Employee:
-    """Get current manager user (must be manager, HR, or admin)"""
-    if not (current_user.is_manager or current_user.is_hr or current_user.is_admin):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Manager access required")
-    return current_user
+    """Get current manager user (must be manager, HR, admin, or have active delegation)"""
+    if current_user.is_manager or current_user.is_hr or current_user.is_admin:
+        return current_user
+    
+    # Check for active delegation
+    from src.models.delegation import Delegation
+    from sqlalchemy import and_, or_
+    from datetime import datetime
+    
+    current_time = datetime.utcnow()
+    query = select(Delegation.id).where(
+        and_(
+            Delegation.delegate_id == current_user.id,
+            Delegation.is_active == True,
+            Delegation.start_date <= current_time,
+            or_(
+                Delegation.end_date.is_(None),
+                Delegation.end_date >= current_time
+            )
+        )
+    )
+    result = await db.execute(query)
+    if result.first():
+        return current_user
+
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Manager access required")
 
 
 async def get_current_hr_manager_user(

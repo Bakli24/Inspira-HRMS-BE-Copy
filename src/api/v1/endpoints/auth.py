@@ -1,5 +1,5 @@
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import bcrypt
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -7,7 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 from slowapi import Limiter
 from slowapi.util import get_remote_address
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -19,6 +19,7 @@ from src.core.config import get_settings
 from src.core.enums import AuditActionEnum
 from src.core.security import create_access_token, verify_password, verify_token
 from src.db.database import get_async_session
+from src.models.delegation import Delegation
 from src.models.departments import Department
 from src.models.employee import Employee, EmployeeRole
 from src.models.location import Location
@@ -156,6 +157,19 @@ async def login(
             },
         )
 
+        # Check for active delegations to this user
+        delegations_result = await db.execute(
+            select(Delegation.module).where(
+                and_(
+                    Delegation.delegate_id == user.id,
+                    Delegation.is_active == True,
+                    Delegation.start_date <= datetime.utcnow(),
+                    or_(Delegation.end_date == None, Delegation.end_date >= datetime.utcnow())
+                )
+            )
+        )
+        delegated_modules = [d.name for d in delegations_result.scalars().all()]
+
         # Prepare user data (simplified - roles loading has schema issues)
         user_data = {
             "id": str(user.id),
@@ -164,16 +178,18 @@ async def login(
             "full_name": user.full_name,
             "first_name": user.first_name,
             "last_name": user.last_name,
-            "display_name": user.display_name or user.full_name,
+            "display_name": user.preferred_name or user.display_name or user.full_name,
             "employee_id": user.employee_id,
             "is_admin": user.is_admin,
             "is_hr": user.is_hr,
             "is_manager": user.is_manager,
             "is_system_user": user.is_system_user,
             "department": user.department.name if user.department else None,
-            "position": getattr(user, "position", None),  # Safe access to position field
+            "position": user.job_title,
             "phone": user.phone,
             "roles": [],  # Empty for now due to schema mismatch
+            "delegated_modules": delegated_modules,
+            "has_delegation": len(delegated_modules) > 0
         }
 
         return LoginResponse(
@@ -291,6 +307,19 @@ async def get_current_user_info(
                 detail="User not found or inactive",
             )
 
+        # Check for active delegations to this user
+        delegations_result = await db.execute(
+            select(Delegation.module).where(
+                and_(
+                    Delegation.delegate_id == user.id,
+                    Delegation.is_active == True,
+                    Delegation.start_date <= datetime.utcnow(),
+                    or_(Delegation.end_date == None, Delegation.end_date >= datetime.utcnow())
+                )
+            )
+        )
+        delegated_modules = [d.name if hasattr(d, 'name') else str(d) for d in delegations_result.scalars().all()]
+
         # Return user info (simplified - roles loading has schema issues)
         return {
             "id": str(user.id),
@@ -299,16 +328,18 @@ async def get_current_user_info(
             "full_name": user.full_name,
             "first_name": user.first_name,
             "last_name": user.last_name,
-            "display_name": user.display_name or user.full_name,
+            "display_name": user.preferred_name or user.display_name or user.full_name,
             "employee_id": user.employee_id,
             "is_admin": user.is_admin,
             "is_hr": user.is_hr,
             "is_manager": user.is_manager,
             "is_system_user": user.is_system_user,
             "department": user.department.name if user.department else None,
-            "position": getattr(user, "position", None),  # Safe access to position field
+            "position": user.job_title,
             "phone": user.phone,
             "roles": [],  # Empty for now due to schema mismatch
+            "delegated_modules": delegated_modules,
+            "has_delegation": len(delegated_modules) > 0
         }
 
     except HTTPException:

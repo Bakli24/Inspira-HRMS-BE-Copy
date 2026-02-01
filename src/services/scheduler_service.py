@@ -18,6 +18,7 @@ from src.core.config import get_settings
 from src.core.logging_config import get_logger
 from src.services.audit_retention_service import run_daily_maintenance
 from src.services.reminder_service import run_approval_reminders, run_missing_punch_notifications, run_late_punch_reminders
+from src.db.database import AsyncSessionLocal
 from src.utils.validators import CommonValidators as validate
 
 logger = get_logger(__name__)
@@ -411,9 +412,7 @@ class SchedulerService:
         logger.info("Starting scheduled pending approval reminders")
 
         try:
-            from src.db.database import get_async_session
-
-            async with get_async_session() as session:
+            async with AsyncSessionLocal() as session:
                 result = await run_approval_reminders(session)
                 logger.info(
                     f"Approval reminders completed: "
@@ -440,9 +439,7 @@ class SchedulerService:
         logger.info("Starting scheduled missing punch notifications")
 
         try:
-            from src.db.database import get_async_session
-
-            async with get_async_session() as session:
+            async with AsyncSessionLocal() as session:
                 result = await run_missing_punch_notifications(session)
                 logger.info(
                     f"Missing punch notifications completed: "
@@ -468,9 +465,7 @@ class SchedulerService:
         logger.debug("Starting scheduled late punch reminders")
 
         try:
-            from src.db.database import get_async_session
-
-            async with get_async_session() as session:
+            async with AsyncSessionLocal() as session:
                 result = await run_late_punch_reminders(session)
                 if result['notifications_sent'] > 0:
                     logger.info(f"Late punch reminders sent: {result['notifications_sent']}")

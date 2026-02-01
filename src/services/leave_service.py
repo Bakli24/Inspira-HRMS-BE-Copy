@@ -652,6 +652,7 @@ class LeaveService(BaseService[LeaveApplication]):
         year: int | None = None,
         skip: int = 0,
         limit: int = 100,
+        manager_id: UUID | None = None, # Added manager_id for team filtering
     ) -> tuple[list[LeaveApplication], int]:
         """Get leave applications with filtering"""
         query = select(LeaveApplication).options(
@@ -665,6 +666,34 @@ class LeaveService(BaseService[LeaveApplication]):
 
         if employee_id:
             conditions.append(LeaveApplication.employee_id == employee_id)
+        elif manager_id:
+            # Filter for manager's team or delegated teams
+            from src.models.delegation import Delegation
+            from src.core.enums import ModuleEnum
+            
+            # Subquery for delegators
+            current_time = datetime.utcnow()
+            delegator_subquery = select(Delegation.delegator_id).where(
+                and_(
+                    Delegation.delegate_id == manager_id,
+                    Delegation.module == ModuleEnum.LEAVES,
+                    Delegation.is_active == True,
+                    Delegation.start_date <= current_time,
+                    or_(
+                        Delegation.end_date.is_(None),
+                        Delegation.end_date >= current_time
+                    )
+                )
+            )
+            
+            # Join with Employee to check manager_l1_id
+            query = query.join(Employee, LeaveApplication.employee_id == Employee.id)
+            conditions.append(
+                or_(
+                    Employee.manager_l1_id == manager_id,
+                    Employee.manager_l1_id.in_(delegator_subquery)
+                )
+            )
 
         if leave_type:
             conditions.append(LeaveApplication.leave_type == leave_type)

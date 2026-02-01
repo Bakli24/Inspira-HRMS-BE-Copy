@@ -434,6 +434,7 @@ async def get_leave_applications(
         year=year,
         skip=skip,
         limit=limit,
+        manager_id=current_user.id if not (current_user.is_hr or current_user.is_admin) else None
     )
 
     application_responses = [

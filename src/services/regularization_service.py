@@ -893,11 +893,35 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 f"Request {request_id} is already {request.status.value if hasattr(request.status, 'value') else str(request.status)}",
             )
 
-        if request.approver_id != approver_id:
-            raise RegularizationError(
-                "ERR_UNAUTHORIZED_APPROVER",
-                f"User {approver_id} is not authorized to approve this request",
+        # Prevent self-approval for HR-raised requests
+        if request.approval_request_id:
+            approval_result = await self.db.execute(
+                select(ApprovalRequest).where(ApprovalRequest.id == request.approval_request_id)
             )
+            approval_req = approval_result.scalar_one_or_none()
+            if approval_req and approval_req.requester_id == approver_id:
+                raise RegularizationError(
+                    "ERR_SELF_APPROVAL",
+                    "You cannot approve your own request. Please ask another manager or HR to approve.",
+                )
+
+        if request.approver_id != approver_id:
+            # Check for delegation
+            from src.services.delegation_service import DelegationService
+            from src.core.enums import ModuleEnum
+            
+            delegation_service = DelegationService(self.db)
+            is_delegated = await delegation_service.check_delegation(
+                delegator_id=request.approver_id,
+                delegate_id=approver_id,
+                module=ModuleEnum.REGULARIZATION
+            )
+            
+            if not is_delegated:
+                raise RegularizationError(
+                    "ERR_UNAUTHORIZED_APPROVER",
+                    f"User {approver_id} is not authorized to approve this request",
+                )
 
         # Use approved times or fallback to proposed times
         final_punch_in = approved_punch_in or request.proposed_punch_in
@@ -1029,11 +1053,35 @@ class RegularizationService(BaseService[RegularizationRequest]):
                 f"Request {request_id} is already {request.status.value if hasattr(request.status, 'value') else str(request.status)}",
             )
 
-        if request.approver_id != approver_id:
-            raise RegularizationError(
-                "ERR_UNAUTHORIZED_APPROVER",
-                f"User {approver_id} is not authorized to reject this request",
+        # Prevent self-approval for HR-raised requests
+        if request.approval_request_id:
+            approval_result = await self.db.execute(
+                select(ApprovalRequest).where(ApprovalRequest.id == request.approval_request_id)
             )
+            approval_req = approval_result.scalar_one_or_none()
+            if approval_req and approval_req.requester_id == approver_id:
+                raise RegularizationError(
+                    "ERR_SELF_APPROVAL",
+                    "You cannot reject your own request. Please ask another manager or HR to take action.",
+                )
+
+        if request.approver_id != approver_id:
+            # Check for delegation
+            from src.services.delegation_service import DelegationService
+            from src.core.enums import ModuleEnum
+            
+            delegation_service = DelegationService(self.db)
+            is_delegated = await delegation_service.check_delegation(
+                delegator_id=request.approver_id,
+                delegate_id=approver_id,
+                module=ModuleEnum.REGULARIZATION
+            )
+            
+            if not is_delegated:
+                raise RegularizationError(
+                    "ERR_UNAUTHORIZED_APPROVER",
+                    f"User {approver_id} is not authorized to reject this request",
+                )
 
         # Update regularization request
         request.status = RegularizationStatus.REJECTED
@@ -1821,6 +1869,9 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
     async def get_pending_approvals(self, manager_id: UUID) -> list[RegularizationRequest]:
         """Get pending regularization requests for a manager"""
+        from src.models.delegation import Delegation
+        from src.core.enums import ModuleEnum
+        
         # Validate inputs
         manager_id = validate.validate_uuid(manager_id, "Manager ID")
         result = await self.db.execute(
@@ -1828,7 +1879,23 @@ class RegularizationService(BaseService[RegularizationRequest]):
             .options(selectinload(RegularizationRequest.employee))
             .where(
                 and_(
-                    RegularizationRequest.approver_id == manager_id,
+                    or_(
+                        RegularizationRequest.approver_id == manager_id,
+                        RegularizationRequest.approver_id.in_(
+                            select(Delegation.delegator_id).where(
+                                and_(
+                                    Delegation.delegate_id == manager_id,
+                                    Delegation.module == ModuleEnum.REGULARIZATION,
+                                    Delegation.is_active == True,
+                                    Delegation.start_date <= datetime.utcnow(),
+                                    or_(
+                                        Delegation.end_date.is_(None),
+                                        Delegation.end_date >= datetime.utcnow()
+                                    )
+                                )
+                            )
+                        )
+                    ),
                     RegularizationRequest.status == RegularizationStatus.PENDING,
                 )
             )
@@ -1862,6 +1929,7 @@ class RegularizationService(BaseService[RegularizationRequest]):
             .options(
                 selectinload(RegularizationRequest.employee),
                 selectinload(RegularizationRequest.approver),
+                selectinload(RegularizationRequest.approval_request),
             )
         )
 
@@ -1870,7 +1938,33 @@ class RegularizationService(BaseService[RegularizationRequest]):
 
         # Role-based filtering: Managers only see their reportees' requests
         if not (current_user.is_hr or current_user.is_admin):
-            conditions.append(RegularizationRequest.approver_id == current_user.id)
+            from src.models.delegation import Delegation
+            from src.core.enums import ModuleEnum
+            from datetime import datetime
+            current_time = datetime.utcnow()
+            
+            delegator_subquery = (
+                select(Delegation.delegator_id)
+                .where(
+                    and_(
+                        Delegation.delegate_id == current_user.id,
+                        Delegation.module == ModuleEnum.REGULARIZATION,
+                        Delegation.is_active == True,
+                        Delegation.start_date <= current_time,
+                        or_(
+                            Delegation.end_date.is_(None),
+                            Delegation.end_date >= current_time
+                        )
+                    )
+                )
+            )
+            
+            conditions.append(
+                or_(
+                    RegularizationRequest.approver_id == current_user.id,
+                    RegularizationRequest.approver_id.in_(delegator_subquery)
+                )
+            )
 
         # Date filters
         if from_date:

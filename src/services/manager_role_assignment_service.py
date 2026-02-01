@@ -369,6 +369,35 @@ class ManagerRoleAssignmentService(BaseService[Employee]):
             logger.error(f"Error checking role assignment eligibility for {manager.employee_id}: {e}")
             return False, f"Error checking eligibility: {e}"
 
+    async def process_single_manager(self, manager_id: UUID) -> bool:
+        """Process a single manager immediately (called by EmployeeService)"""
+        try:
+            # Get the manager
+            manager = await self._get_manager_employee(manager_id)
+            if not manager:
+                logger.warning(f"Manager {manager_id} not found for immediate processing")
+                return False
+
+            # Get MANAGER role
+            manager_role = await self._get_manager_role()
+            if not manager_role:
+                logger.error("MANAGER role not found")
+                return False
+
+            # Check eligibility
+            should_assign, reason = await self._should_assign_manager_role(manager, manager_role)
+            
+            if should_assign:
+                await self._assign_manager_role(manager, manager_role)
+                return True
+            else:
+                logger.info(f"Manager {manager.employee_id} not eligible for role: {reason}")
+                return False
+                
+        except Exception as e:
+            logger.error(f"Error processing single manager {manager_id}: {e}")
+            return False
+
     async def _assign_manager_role(self, manager: Employee, manager_role: Role):
         """Assign MANAGER role to the manager and set is_manager=True"""
         try:
@@ -381,11 +410,17 @@ class ManagerRoleAssignmentService(BaseService[Employee]):
                 assigned_at=datetime.utcnow()
             )
 
-            # Also set is_manager=True on the Employee record
-            manager.is_manager = True
-
-            # Add role assignment and update employee record
+            # Add role assignment
             self.db.add(employee_role)
+            
+            # Explicitly update the Employee record in the database
+            from sqlalchemy import update
+            await self.db.execute(
+                update(Employee)
+                .where(Employee.id == manager.id)
+                .values(is_manager=True)
+            )
+
             await self.db.commit()
 
             logger.info(f"Successfully assigned MANAGER role and set is_manager=True for {manager.employee_id}")
