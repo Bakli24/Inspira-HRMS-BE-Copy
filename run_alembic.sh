@@ -11,7 +11,7 @@ echo "Running Alembic with Vault secrets: uv run alembic ${ALEMBIC_CMD}"
 echo ""
 
 docker exec oneinspira-backend-prod bash -c '
-export VAULT_ADDR=http://vault-server:8200/
+export VAULT_ADDR=https://vault-server:8200/
 export VAULT_SKIP_VERIFY=true
 export PATH=/app/bin:$PATH
 
