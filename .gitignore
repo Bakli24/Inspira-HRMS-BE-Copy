@@ -241,3 +241,16 @@ cookies.txt
 alembic/versions/*.backup
 
 oracle_processed_data.csv
+
+# Local database
+local.db
+
+# Excel / data files
+scripts/excel file/
+
+# Local docker override
+docker-compose.override.yml
+
+# Python virtual environment
+.venv/
+
