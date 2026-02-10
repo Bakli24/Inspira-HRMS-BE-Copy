@@ -1,3 +1,4 @@
+from __future__ import annotations  # needed for forward references
 from datetime import date, datetime
 from typing import Optional
 import uuid
@@ -5,6 +6,9 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from src.db.database import Base
+from sqlalchemy.orm import relationship
+from src.models import Employee  # adjust the import path based on your project
+
 
 class GroupTermInsurance(Base):
     """
@@ -25,3 +29,5 @@ class GroupTermInsurance(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime | None] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    employee: Mapped["Employee"] = relationship("Employee", back_populates="term_dependants")

@@ -34,7 +34,12 @@ from src.core.enums import (
 )
 from src.db.database import Base
 from src.services.encryption_service import EncryptedType
+from typing import TYPE_CHECKING, List
 
+if TYPE_CHECKING:
+    # Only imported for type hints, no runtime import -> avoids circular import
+    from src.models.group_mediclaim_policy import GroupMediclaimPolicy
+    from src.models.group_term_insurance import GroupTermInsurance
 
 class Employee(Base):
     """Comprehensive employee model with industry-standard fields"""
@@ -394,7 +399,13 @@ class Employee(Base):
         lazy="select",  # Rarely accessed
         overlaps="direct_reports,skip_reports,hr_managed_employees,manager_l1,manager_l2,hr_partner",
     )
-
+    # Created new relationship fields here to connect to employee
+    mediclaim_dependants: Mapped[list["GroupMediclaimPolicy"]] = relationship(
+        "GroupMediclaimPolicy", back_populates="employee"
+    )
+    term_dependants: Mapped[list["GroupTermInsurance"]] = relationship(
+        "GroupTermInsurance", back_populates="employee"
+    )
     # Constraints and indexes
     __table_args__ = (
         UniqueConstraint("email", name="_employee_email_unique"),
